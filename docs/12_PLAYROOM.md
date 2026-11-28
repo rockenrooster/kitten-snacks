@@ -23,9 +23,11 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
 | Button | What it does |
 |---|---|
 | **+ / −** with the count | adds or takes away one kitten; held down, five a second, then twenty. A new kitten tumbles in from the side with a little hop; one taken away waves (hop) and trots off the table |
-| **Snack** (opens a tray of 8) | then a tap on the floor drops that snack there. The snacks are the game's own pixel foods (the hand-drawn pictures: jam heart cookie, pink donut, cupcake, cherries, cream puff, ...; plus "Giant cake": the birthday cake at twice the size, and "Surprise": any of the 100) |
-| **Toy** (opens a tray) | yarn ball, sparkle wand, bubbles (below) |
-| **Nap** | everyone curls up in one cuddle pile in the middle (the win's pile, `pile.ts`); a lullaby; a tap anywhere wakes them |
+| **Snack** (a tray: a two-row strip that scrolls) | then a tap on the floor drops that snack there. 22 of the game's own pixel foods (jam heart cookie, pink donut, macaron, cake pop, ice cream cone, gummy bear, bubble tea, sundae, kitten teapot, birthday cake, ...), **treats** (a handful of single nibbles scattered round the tap) and "Surprise" (any of the 100) |
+| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, sparkle wand, bubbles (below) |
+| **Dress up** (a tray; the button shows the dress in the hand) | bow, flower crown, party hat, crown: a tap on a kitten puts it on (the same again takes it off); a drag across the crowd dresses every kitten it passes. What they wear is saved |
+| **Zoom** (top) and **pinch** | the magnifier steps 1x, 2x, 3x (looking where the last touch was); two fingers zoom about their middle and pan. Up close the camera tilts down less, so faces and dress-up show. A tool waits 0.09 s after a finger goes down, so the second finger of a pinch calls it off |
+| **Nap** (top) | everyone curls up in one cuddle pile in the middle (the win's pile, `pile.ts`); a lullaby; a tap anywhere wakes them |
 | **Back** | to the title |
 
 ## Snacks
@@ -36,8 +38,13 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
   block, exactly as in the game (wiggle, pounce, nibble, the block pops, crumbs, the sneeze now and then). A snack that
   is gone leaves crumbs; the kittens sit back round-bellied (`full_sit`, `full` 1) and some lie down where they are.
 - Many kittens, one snack: the ones that find no free side wait their turn bouncing (`wiggle`), or bonk heads.
-- Hunger: each kitten's tummy fills with every block (8 blocks: full, round). A full kitten is sleepy and ignores the
-  next snack for 20 s; it naps if left alone.
+- Hunger: each kitten's tummy fills with every block (8 blocks: full, round). Built 2026-11-28 after the owner's
+  report ("they get stuck eating a few pieces at the end I never finish"): after 8 blocks a kitten sits back with a
+  heart, takes a short break (shorter when few kittens share the work) and goes back for more while food is on the
+  table; the belly stays round and digests once the table is clear. A kitten eats from the open side nearest to it and
+  finds a way round the food along free cells when the straight way is blocked; waiting kittens bounce, then sit and
+  knead, then take a break; at most 1.5 kittens a block left (and six more) crowd a snack. `node tools/room_probe.ts
+  [kittens] [seconds] [seeds]` times every tray snack (12 kittens: 6 to 27 s, the last pieces within 2.5 s).
 
 ## Toys
 
@@ -82,6 +89,12 @@ gentle pulse on a pet, on a pickup, on a snack landing.
   the buttons, 300 kittens step in under 4 ms on the PC) and a headless run like `bonk_probe`.
 - Reduced motion: no stampede (they walk), no zoomies, no camera push.
 
-## Not in the first version
+## Dress-up (built 2026-11-28)
 
-Hats and bows (the kitten has no attachment points yet), naming kittens, photos, more toys. Asked for later.
+`src/assets/art/dress.ts`: each accessory is a small mesh on the kitten's head part, posed from the kitten's own pose
+texture (critters.ts), so it nods, hops and sleeps with it; one draw per kind, of only the kittens wearing it. Cloth
+(the bow, the hat) takes one of six tints in turn; the hat has stripes and a pom-pom, the crown is gold with gems.
+
+## Not in yet
+
+Naming kittens, photos, more toys. Asked for later.

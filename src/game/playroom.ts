@@ -44,8 +44,11 @@ export interface Pet {
   clipAt: number;
   /** eye override (EYES ids: 1 happy, 2 sleepy, 4 wide), or -1 to follow the clip */
   eyes: number;
-  /** blocks eaten lately */
+  /** blocks eaten lately (the belly's roundness, up to TUMMY; it digests one every 20 s) */
   tummy: number;
+  /** blocks since its last sit-back, and when its break after that is over (hungry again) */
+  bites: number;
+  fedUntil: number;
   /** the cell of the block it is eating or going for, -1 */
   block: number;
   /** the other kitten of a bonk, a cuddle or a chase, -1 */
@@ -58,6 +61,15 @@ export interface Pet {
   heartAt: number;
   /** the bubble it is after, -1 */
   bubble: number;
+  /** its way round the food to the block it goes for: cells in order, the next one at `leg` (empty: straight) */
+  route: number[];
+  leg: number;
+  /** seconds it has gone for its block without getting anywhere; when it began waiting its turn */
+  stall: number;
+  waitAt: number;
+  /** dress-up: what it wears (0 nothing, 1 bow, 2 flower crown, 3 party hat, 4 crown) and the cloth's tint 0..5 */
+  dress: number;
+  tint: number;
   gone: boolean;
 }
 
@@ -109,7 +121,9 @@ export type RoomEvent =
   | { type: 'finished'; x: number; z: number }
   | { type: 'fx'; fx: string; x: number; z: number }
   /** a bubble popped (by a kitten: `batted`) */
-  | { type: 'bubble'; x: number; y: number; z: number; batted: boolean };
+  | { type: 'bubble'; x: number; y: number; z: number; batted: boolean }
+  /** a kitten put something on (kind 0: took it off) */
+  | { type: 'dress'; x: number; z: number; kind: number };
 
 /** A seeded generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -185,6 +199,21 @@ export class Room {
   private bonkAt = -10;
   /** a block of every kitten's tummy is digested every 20 s */
   private digest = 0;
+  /** kittens at the food (noticed, on their way, eating, waiting): counted each step, and as more join */
+  private diners = 0;
+
+  /** Room at the food for one more: about one and a half kittens a block left, and six more. */
+  private roomAtFood(): boolean {
+    let left = 0;
+    for (const s of this.snacks.values()) left += s.blocks;
+    return this.diners < left * 1.5 + 6;
+  }
+
+  private countDiners(): void {
+    let n = 0;
+    for (const p of this.kittens) if (p.act === 'notice' || p.act === 'seek' || p.act === 'eat' || p.act === 'queue') n++;
+    this.diners = n;
+  }
   private bucket = new Map<number, number[]>();
   private readonly minX: number;
   private readonly maxX: number;
@@ -288,10 +317,14 @@ export class Room {
       for (const s of this.snacks.values()) if (!oldest || s.born < oldest.born) oldest = s;
       if (oldest) this.removeSnack(oldest.id);
     }
-    // everyone hungry notices, the nearest first; the room stampedes
-    for (const p of this.kittens) {
+    // the hungry notice, the nearest first, as many as there is room for; the room stampedes
+    this.countDiners();
+    const order = this.kittens.slice().sort((a, b) => Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz));
+    for (const p of order) {
       if (p.gone || p.act === 'held' || p.act === 'drop' || p.act === 'leave' || p.act === 'enter' || this.napping) continue;
-      if (p.tummy >= TUMMY - 2) continue;
+      if (this.time < p.fedUntil || p.act === 'notice' || p.act === 'seek' || p.act === 'eat' || p.act === 'queue') continue;
+      if (!this.roomAtFood()) break;
+      this.diners++;
       const d = Math.hypot(p.x - mx, p.z - mz);
       const delay = 0.08 + d * 0.05 + this.random() * 0.25 + (p.act === 'sleep' ? 0.8 + this.random() : 0);
       if (p.act === 'sleep' && this.random() < 0.5) continue;
@@ -362,17 +395,18 @@ export class Room {
     }
   }
 
-  /** A block a kitten can reach: an empty side on the open table. Returns that side's direction 0..3, or -1. */
-  private openSide(i: number): number {
+  /** The sides of block i a kitten can eat it from (empty, on the open table): a mask of directions 0..3. */
+  private openSides(i: number): number {
     if (this.outsideStale) this.flood();
     const x = i % this.w;
     const y = Math.floor(i / this.w);
-    const free = (gx: number, gy: number) => gx >= 0 && gy >= 0 && gx < this.w && gy < this.h && this.outside[gy * this.w + gx] === 1;
-    if (free(x, y + 1)) return 2; // toward the player first: faces are seen
-    if (free(x - 1, y)) return 3;
-    if (free(x + 1, y)) return 1;
-    if (free(x, y - 1)) return 0;
-    return -1;
+    const out = this.outside;
+    let m = 0;
+    if (y > 0 && out[i - this.w]) m |= 1;
+    if (x < this.w - 1 && out[i + 1]) m |= 2;
+    if (y < this.h - 1 && out[i + this.w]) m |= 4;
+    if (x > 0 && out[i - 1]) m |= 8;
+    return m;
   }
 
   /** Where a kitten stands to eat block i from its open side. */
@@ -402,12 +436,14 @@ export class Room {
         for (let cx = cx0; cx <= cx1; cx++) {
           const i = cy * this.w + cx;
           if (!this.grid[i] || this.owner[i] !== s.id || (this.claim[i] && this.claim[i] !== p.id)) continue;
-          const side = this.openSide(i);
-          if (side < 0) continue;
-          this.standPoint(i, side, sp);
-          if (this.crowded(sp[0], sp[1], p.id)) continue;
-          const d = Math.hypot(sp[0] - p.x, sp[1] - p.z);
-          if (d < bestD) {
+          const sides = this.openSides(i);
+          if (!sides) continue;
+          // the side nearest to it (the one toward the player a little before the others: faces are seen)
+          for (let side = 0; side < 4; side++) {
+            if (!(sides & (1 << side))) continue;
+            this.standPoint(i, side, sp);
+            const d = Math.hypot(sp[0] - p.x, sp[1] - p.z) + (side === 2 ? 0 : 0.1 * this.kh);
+            if (d >= bestD || this.crowded(sp[0], sp[1], p.id)) continue;
             bestD = d;
             best = i;
             bestSide = side;
@@ -424,7 +460,53 @@ export class Room {
     p.tz = sp[1];
     p.lookX = this.cellX(best % this.w);
     p.lookZ = this.cellZ(Math.floor(best / this.w));
+    this.route(p);
     return true;
+  }
+
+  /** Nothing solid on the straight way from (x0, z0) to (x1, z1) (looked at every 0.4 cells). */
+  private clear(x0: number, z0: number, x1: number, z1: number): boolean {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / (this.cell * 0.4));
+    for (let k = 1; k <= n; k++) if (this.solid(x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n)) return false;
+    return true;
+  }
+
+  private seen = new Int32Array(ROOM_W * ROOM_H);
+  private seenMark = 0;
+  private prevCell = new Int32Array(ROOM_W * ROOM_H);
+  private bfsQueue = new Int32Array(ROOM_W * ROOM_H);
+
+  /** p's way to its target round the food, along free cells (left empty when it can go straight, or there is none). */
+  private route(p: Pet): void {
+    p.route.length = 0;
+    p.leg = 0;
+    p.stall = 0;
+    if (this.clear(p.x, p.z, p.tx, p.tz)) return;
+    const W = this.w;
+    const goal = this.cellAt(p.tx, p.tz);
+    const from = this.cellAt(Math.max(this.minX, Math.min(this.maxX, p.x)), Math.max(this.minZ, Math.min(this.maxZ, p.z)));
+    if (goal < 0 || from < 0 || goal === from) return;
+    // breadth first from the goal, until it reaches the kitten; then the kitten follows the trail back
+    const mark = ++this.seenMark;
+    const q = this.bfsQueue;
+    let head = 0;
+    let tail = 0;
+    this.seen[goal] = mark;
+    this.prevCell[goal] = -1;
+    q[tail++] = goal;
+    while (head < tail && this.seen[from] !== mark) {
+      const i = q[head++];
+      const x = i % W;
+      for (let k = 0; k < 4; k++) {
+        const j = k === 0 ? (x > 0 ? i - 1 : -1) : k === 1 ? (x < W - 1 ? i + 1 : -1) : k === 2 ? i - W : i + W;
+        if (j < 0 || j >= q.length || this.seen[j] === mark || (this.grid[j] !== '' && j !== from)) continue;
+        this.seen[j] = mark;
+        this.prevCell[j] = i;
+        q[tail++] = j;
+      }
+    }
+    if (this.seen[from] !== mark) return;
+    for (let i = this.prevCell[from]; i >= 0 && i !== goal; i = this.prevCell[i]) p.route.push(i);
   }
 
   /** Another kitten eats from (x, z) already (two would stand in one another). */
@@ -478,7 +560,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -535,6 +617,55 @@ export class Room {
       }
     }
     return best;
+  }
+
+  /**
+   * Dress-up: p puts on kind (1..4, tint 0..5); the same kind again takes it off (unless `on`: a drag over many only
+   * puts on). It is delighted: a hop and a heart (asleep, eating or carried: it just wears it).
+   */
+  dress(p: Pet, kind: number, tint: number, on = false): boolean {
+    if (p.gone || p.act === 'leave' || p.act === 'enter') return false;
+    if (p.dress === kind && (on || kind === 0)) return false;
+    p.dress = p.dress === kind ? 0 : kind;
+    p.tint = tint;
+    this.events.push({ type: 'dress', x: p.x, z: p.z, kind: p.dress });
+    if (p.act === 'nap' || p.act === 'napgo' || p.act === 'sleep' || p.act === 'held' || p.act === 'drop' || p.act === 'eat') return true;
+    this.release(p);
+    this.setAct(p, 'hop', 'hop_joy', 0.9);
+    p.eyes = 1;
+    if (p.dress) this.heart(p, false);
+    return true;
+  }
+
+  /** What every kitten wears, in order (kind * 8 + tint), for the save; and back. */
+  wardrobe(): number[] {
+    return this.kittens.filter((p) => p.act !== 'leave').map((p) => p.dress * 8 + p.tint);
+  }
+  dressFrom(list: readonly number[]): void {
+    const ks = this.kittens.filter((p) => p.act !== 'leave');
+    for (let i = 0; i < ks.length && i < list.length; i++) {
+      const v = list[i] | 0;
+      ks[i].dress = Math.max(0, Math.min(4, v >> 3));
+      ks[i].tint = v & 7;
+    }
+  }
+
+  /** A handful of treats scattered round (x, z): single nibbles in caramel and pink, kittens dash for them. */
+  scatterTreats(x: number, z: number): boolean {
+    const n = 11;
+    const rows: string[][] = Array.from({ length: n }, () => new Array<string>(n).fill('.'));
+    let put = 0;
+    for (let k = 0; k < 60 && put < 12; k++) {
+      const cx = Math.floor(this.random() * n);
+      const cy = Math.floor(this.random() * n);
+      // two cells apart at least: every treat is a nibble of its own
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (rows[cy + dy]?.[cx + dx] && rows[cy + dy][cx + dx] !== '.') near = true;
+      if (near) continue;
+      rows[cy][cx] = 'CCPO'[Math.floor(this.random() * 4)];
+      put++;
+    }
+    return this.dropSnack(rows.map((r) => r.join('')), { C: 'crust', P: 'candy', O: 'candy' }, x, z);
   }
 
   /** A pet: it purrs; the kittens near by come for theirs. */
@@ -797,6 +928,7 @@ export class Room {
     }
     this.stepBall(dt);
     this.stepBubbles(dt);
+    this.countDiners();
     for (const p of this.kittens) if (!p.gone) this.think(p);
     for (const p of this.kittens) if (!p.gone) this.move(p, dt);
     // the gone ones leave the list (rarely; no allocation in a normal frame), then the buckets are made for the
@@ -870,12 +1002,21 @@ export class Room {
         return;
       case 'queue':
         if (t >= p.until) {
-          if (this.snacks.size && p.tummy < TUMMY && this.claimBlock(p)) {
+          if (this.snacks.size && this.claimBlock(p)) {
             this.setAct(p, 'seek', 'scamper', 8);
             p.speed = RUN;
-          } else if (this.snacks.size && p.tummy < TUMMY) {
-            // still no room: it bounces on its toes where it is (now and then a little shuffle closer)
-            this.setAct(p, 'queue', this.random() < 0.15 ? 'look_up' : 'wiggle', 0.5 + this.random() * 0.9);
+          } else if (this.snacks.size) {
+            // still no room: it bounces on its toes at first, then sits, kneads and watches; after a while it takes
+            // a little break and comes back
+            const waited = t - p.waitAt;
+            if (waited > 7 + (p.id % 5)) {
+              p.fedUntil = t + 2 + this.random() * 3;
+              this.decide(p);
+            } else {
+              const k = this.random();
+              const clip = waited < 2.5 ? (k < 0.15 ? 'look_up' : 'wiggle') : k < 0.3 ? 'wiggle' : k < 0.6 ? 'look_up' : k < 0.8 ? 'idle' : 'peek_knead';
+              this.setAct(p, 'queue', clip, 0.5 + this.random() * 0.9);
+            }
           } else this.decide(p);
         }
         return;
@@ -1007,14 +1148,29 @@ export class Room {
       this.setAct(p, 'rest', 'curl_sleep', 2);
       return;
     }
-    // a hungry kitten and a snack on the table: off it goes
-    if (this.snacks.size && p.tummy < TUMMY - 1) {
+    // a hungry kitten and a snack on the table (with room for one more): off it goes
+    if (this.snacks.size && t >= p.fedUntil && this.roomAtFood()) {
+      this.diners++;
       if (this.claimBlock(p)) {
         this.setAct(p, 'seek', 'scamper', 8);
         p.speed = RUN;
         return;
       }
       this.queue(p);
+      return;
+    }
+    if (this.snacks.size && t < p.fedUntil) {
+      // between helpings: a round-bellied sit or a little doze, then back for more
+      if (this.random() < 0.2) {
+        this.setAct(p, 'sleep', 'curl_sleep', 2.5 + this.random() * 2.5);
+        p.eyes = 2;
+        this.events.push({ type: 'zzz', x: p.x, z: p.z });
+        return;
+      }
+      const k = this.random();
+      const clip = k < 0.4 ? 'full_sit' : k < 0.75 ? 'loaf' : 'doze';
+      this.setAct(p, 'rest', clip, Math.max(0.6, p.fedUntil - t) + this.random());
+      if (clip === 'doze') p.eyes = 2;
       return;
     }
     const full = p.tummy >= TUMMY - 1;
@@ -1090,6 +1246,7 @@ export class Room {
       }
     }
     if (!best) return this.decide(p);
+    if (p.act !== 'queue') p.waitAt = this.time;
     // the swarm round the snack: the more already wait, the further out, every one at its own angle
     let waiting = 0;
     for (const o of this.kittens) if (o.act === 'queue' && o !== p) waiting++;
@@ -1130,7 +1287,8 @@ export class Room {
     this.claim[i] = 0;
     this.outsideStale = true;
     p.block = -1;
-    p.tummy++;
+    p.tummy = Math.min(TUMMY, p.tummy + 1);
+    p.bites++;
     this.events.push({ type: 'pop', cx: i % this.w, cy: Math.floor(i / this.w), letter });
     const s = this.snacks.get(sid);
     if (s && --s.blocks <= 0) {
@@ -1145,8 +1303,10 @@ export class Room {
         o.eyes = 1;
       }
     }
-    if (p.tummy >= TUMMY) {
-      // full: it sits back, round-bellied, and a heart floats up
+    if (p.bites >= TUMMY) {
+      // full: it sits back, round-bellied, and a heart floats up; a break (shorter when few share the work), then more
+      p.bites = 0;
+      p.fedUntil = t + 0.8 + (1.7 + this.random() * 3) * Math.min(1, this.count / 24);
       this.setAct(p, 'full', 'full_sit', 1.2 + this.random());
       p.eyes = 1;
       this.heart(p, false);
@@ -1352,8 +1512,27 @@ export class Room {
               : p.act === 'want' || p.act === 'wander' ? 0.25 * this.kh
                 : 0.04 * this.kh;
     if (d <= reach) return this.arrive(p);
-    // round a snack in the way: walk its rim the short way
+    if (p.act === 'seek') {
+      while (p.leg < p.route.length) {
+        const c = p.route[p.leg];
+        const cx = this.cellX(c % this.w);
+        const cz = this.cellZ(Math.floor(c / this.w));
+        const n = p.leg + 1 < p.route.length ? p.route[p.leg + 1] : -1;
+        const ax = n >= 0 ? this.cellX(n % this.w) : p.tx;
+        const az = n >= 0 ? this.cellZ(Math.floor(n / this.w)) : p.tz;
+        if (Math.hypot(cx - p.x, cz - p.z) < this.cell * 0.5 || this.clear(p.x, p.z, ax, az)) {
+          p.leg++;
+          continue;
+        }
+        dx = cx - p.x;
+        dz = cz - p.z;
+        d = Math.hypot(dx, dz) || 1;
+        break;
+      }
+    }
+    // round a snack in the way: walk its rim the short way (a seeker has its way already)
     for (const s of this.snacks.values()) {
+      if (p.act === 'seek') break;
       const R = s.r + 0.25 * this.kh;
       const ox = s.x - p.x;
       const oz = s.z - p.z;
@@ -1389,11 +1568,25 @@ export class Room {
     const nx = p.x + (dx / d) * step;
     const nz = p.z + (dz / d) * step;
     const out = p.act === 'enter' || p.act === 'leave';
+    const ox = p.x;
+    const oz = p.z;
     if (out || !this.solid(nx, nz)) {
       p.x = nx;
       p.z = nz;
     } else if (!this.solid(nx, p.z)) p.x = nx;
     else if (!this.solid(p.x, nz)) p.z = nz;
+    if (p.act === 'seek') {
+      // not getting anywhere (food in the way, the crowd): look for the way again; none: give the block up
+      p.stall = Math.hypot(p.x - ox, p.z - oz) < step * 0.3 ? p.stall + dt : 0;
+      if (p.stall > 0.4) {
+        this.route(p);
+        if (!p.route.length && !this.clear(p.x, p.z, p.tx, p.tz)) {
+          this.release(p);
+          this.queue(p);
+          return;
+        }
+      }
+    }
     p.dist += step;
     const a = Math.atan2(dx, dz);
     p.yaw += turn(p.yaw, a) * Math.min(1, dt * 14);

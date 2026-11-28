@@ -163,6 +163,13 @@ export class Stage {
   private roomVersion = -1;
   /** the nap close-up, eased (0..1) */
   private napEase = 0;
+  /** the Playroom's camera as asked (roomView) and as it is (eased toward it) */
+  roomZoom = 1;
+  roomFx = 0;
+  roomFz = LAYOUT.pictureZ + 0.9;
+  private camZoom = 1;
+  private camFx = 0;
+  private camFz = LAYOUT.pictureZ + 0.9;
   private wandFxAt = 0;
   private badges!: Badges;
   vfx!: Vfx;
@@ -2207,17 +2214,26 @@ export class Stage {
       this.camera.aspect = this.aspect;
       this.camera.updateProjectionMatrix();
     } else if (this.mode === 'playroom') {
-      // the board in the middle of the screen, as wide as in a level; at nap time it eases in on the pile (2 s)
+      // the board in the middle of the screen, as wide as in a level, or closer (pinch, the magnifier: up to 3x, and
+      // a lower angle up close that shows faces); at nap time it eases in on the pile (2 s)
       frameCamera(this.camera, this.aspect);
       const room = this.playroom;
       const u = room && room.napping && !this.reducedMotion ? Math.min(1, (room.time - room.napAt) / 2) : 0;
       this.napEase += ((u * u * (3 - 2 * u)) - this.napEase) * Math.min(1, dt * 3);
       const e = this.napEase;
-      const p = THREE.MathUtils.degToRad(LAYOUT.pitchDeg - 8 * e);
-      const d = LAYOUT.distance * (1 - 0.3 * e);
-      v.set((room?.napX ?? 0) * e, 0, LAYOUT.pictureZ + 0.9 + ((room?.napZ ?? LAYOUT.pictureZ) - LAYOUT.pictureZ - 0.9) * e);
+      const k = this.reducedMotion ? 1 : Math.min(1, dt * 8);
+      this.camZoom += (this.roomZoom - this.camZoom) * k;
+      this.camFx += (this.roomFx - this.camFx) * k;
+      this.camFz += (this.roomFz - this.camFz) * k;
+      const zoom = Math.max(this.camZoom, 1 + 0.43 * e);
+      const p = THREE.MathUtils.degToRad(LAYOUT.pitchDeg - 8 * e - 6 * (zoom - 1));
+      const d = LAYOUT.distance / zoom;
+      v.set(this.camFx + ((room?.napX ?? 0) - this.camFx) * e, 0, this.camFz + ((room?.napZ ?? LAYOUT.pictureZ) - this.camFz) * e);
       this.camera.position.set(v.x, v.y + d * Math.sin(p), v.z + d * Math.cos(p));
       this.camera.lookAt(v);
+      this.camera.near = d * 0.35;
+      this.camera.far = d + 64;
+      this.camera.updateProjectionMatrix();
     } else if (this.time - this.introAt < 1.8 && !this.reducedMotion) {
       // a new chapter: the camera glides down from Mama to the board (juice 51)
       const u = (this.time - this.introAt) / 1.8;
@@ -2841,6 +2857,9 @@ export class Stage {
   /** Shows the room: its table in the world's look, its snacks, its kittens. */
   showRoom(room: Room, world: number): void {
     this.playroom = room;
+    this.roomZoom = this.camZoom = 1;
+    this.roomFx = this.camFx = 0;
+    this.roomFz = this.camFz = LAYOUT.pictureZ + 0.9;
     this.ctrl = null;
     this.dir = null;
     this.level = { n: 0, id: 'room', name: 'Playroom', world, w: room.w, h: room.h, rows: room.rows(), materials: room.materials, lanes: [], solution: [] } as unknown as LevelData;
@@ -2883,6 +2902,15 @@ export class Stage {
     });
   }
 
+  /** The Playroom's camera: zoom 1 (the whole table) to 3, looking at (fx, fz), kept over the table. */
+  roomView(zoom: number, fx: number, fz: number): void {
+    this.roomZoom = Math.max(1, Math.min(3, zoom));
+    const k = 1 - 1 / this.roomZoom;
+    const cz = LAYOUT.pictureZ + 0.9;
+    this.roomFx = Math.max(-5 * k, Math.min(5 * k, fx));
+    this.roomFz = Math.max(cz - 5.5 * k, Math.min(cz + 4.5 * k, fz));
+  }
+
   /** A point on the table under the finger (at kitten height), or null. */
   tablePoint(cssX: number, cssY: number, cssW: number, cssH: number): { x: number; z: number } | null {
     const p = this.ray(cssX, cssY, cssW, cssH, 0.22);
@@ -2905,6 +2933,8 @@ export class Stage {
       cs.yaw = p.yaw;
       cs.scale = kh;
       cs.color = p.color;
+      cs.dress = p.dress;
+      cs.tint = p.tint;
       cs.full = Math.min(1, p.tummy / TUMMY);
       cs.eyes = p.eyes >= 0 ? p.eyes : undefined;
       cs.blend = 0;
@@ -2917,6 +2947,9 @@ export class Stage {
       else cs.time = room.time - p.clipAt + (info?.loop ? (p.id % 13) * 0.29 : 0);
       this.beans.set(nk++, cs);
     }
+    // the shared state is used for the level's kittens too: nobody else wears anything
+    cs.dress = 0;
+    cs.tint = 0;
     const b = room.ball;
     if (b) {
       this.toys.setColor(0xf29bc4);

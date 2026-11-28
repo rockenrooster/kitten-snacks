@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { FLAVOURS, KITTEN } from '../palette.ts';
 import { type Clip, FPS, KITTEN_CLIPS, MAMA_CLIPS, PART, PART_COUNT, type Pose, type Xf, newPose, resetPose } from './kittenClips.ts';
+import { DRESS_FS, DRESS_KINDS, DRESS_TINTS, DRESS_VS, buildDressGeometry } from './dress.ts';
 import { GLSL_DEPTH_FS, GLSL_HEAD_FS, GLSL_HEAD_VS, GLSL_LIGHT } from './lighting.ts';
 import type { Look } from './look.ts';
 
@@ -451,6 +452,9 @@ export interface CritterState {
   full?: number;
   /** eye override, EYES.*; leave undefined to follow the clip */
   eyes?: number;
+  /** dress-up (the bean crowd only): DRESS kind 1..4 and its tint 0..5 (dress.ts); 0 or undefined: none */
+  dress?: number;
+  tint?: number;
 }
 
 export interface Critters {
@@ -537,6 +541,38 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
   blobs.renderOrder = -1;
   group.add(blobs);
 
+  // dress-up (beans): one mesh a kind, drawing only the kittens that wear it (their own small instance lists)
+  interface Wear { geo: THREE.InstancedBufferGeometry; mat: THREE.RawShaderMaterial; iX: THREE.InstancedBufferAttribute; iA: THREE.InstancedBufferAttribute; iW: THREE.InstancedBufferAttribute; n: number }
+  const wear: Wear[] = [];
+  if (kind === 'bean') {
+    const shapes = buildDressGeometry(spec.headC, spec.headR);
+    const tints = DRESS_TINTS.map((h) => new THREE.Color(h));
+    for (let k = 1; k <= DRESS_KINDS; k++) {
+      const g = new THREE.InstancedBufferGeometry();
+      const b = shapes[k];
+      g.index = b.index;
+      for (const a of ['position', 'normal', 'aPart', 'aCol', 'aMat']) g.setAttribute(a, b.getAttribute(a));
+      const at = (name: string, size: number) => {
+        const a = new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size);
+        a.setUsage(THREE.DynamicDrawUsage);
+        g.setAttribute(name, a);
+        return a;
+      };
+      const iX = at('iXform', 4), iA = at('iAnim', 4), iW = at('iWear', 2);
+      g.instanceCount = 0;
+      const mat = new THREE.RawShaderMaterial({
+        glslVersion: THREE.GLSL3, vertexShader: DRESS_VS, fragmentShader: DRESS_FS,
+        uniforms: { ...look.uniforms, uPose: own.uPose, uTints: { value: tints }, uStripes: { value: k === 3 ? 1 : 0 } },
+        defines: { ...look.defines },
+      });
+      const m = new THREE.Mesh(g, mat);
+      m.frustumCulled = false;
+      group.add(m);
+      wear[k] = { geo: g, mat, iX, iA, iW, n: 0 };
+    }
+    shapes[0].dispose();
+  }
+
   const row = (id: string, time: number): number => {
     const c = clips[id] ?? clips[spec.clips[0].id];
     const f = time * FPS;
@@ -552,14 +588,29 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
     set(i, s) {
       iXform.setXYZW(i, s.x, s.y, s.z, s.yaw);
       const blend = s.clipB && s.blend ? s.blend : 0;
-      iAnim.setXYZW(i, row(s.clip, s.time), blend ? row(s.clipB!, s.timeB ?? 0) : 0, blend, s.scale);
+      const ra = row(s.clip, s.time);
+      const rb = blend ? row(s.clipB!, s.timeB ?? 0) : 0;
+      iAnim.setXYZW(i, ra, rb, blend, s.scale);
       iLook.setXYZW(i, s.color, s.full ?? 0, s.eyes ?? -1, (i * 0.6180339) % 1 + 0.07);
+      const w = s.dress ? wear[s.dress] : undefined;
+      if (w && w.n < capacity) {
+        w.iX.setXYZW(w.n, s.x, s.y, s.z, s.yaw);
+        w.iA.setXYZW(w.n, ra, rb, blend, s.scale);
+        w.iW.setXY(w.n, s.tint ?? 0, s.full ?? 0);
+        w.n++;
+      }
     },
     commit() {
       const n = Math.min(crowd.count, capacity);
       geo.instanceCount = n;
       blobGeo.instanceCount = n;
       iXform.needsUpdate = iAnim.needsUpdate = iLook.needsUpdate = true;
+      for (const w of wear) {
+        if (!w) continue;
+        w.geo.instanceCount = w.n;
+        if (w.n) w.iX.needsUpdate = w.iA.needsUpdate = w.iW.needsUpdate = true;
+        w.n = 0;
+      }
     },
     dispose() {
       look.removeCaster(mesh);
@@ -567,6 +618,7 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
       (mesh.material as THREE.Material).dispose();
       shellMeshes.forEach((m) => (m.material as THREE.Material).dispose());
       depthMaterial.dispose(); blobMat.dispose();
+      for (const w of wear) if (w) { w.geo.dispose(); w.mat.dispose(); }
     },
   };
   return crowd;

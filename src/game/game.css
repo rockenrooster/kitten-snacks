@@ -145,6 +145,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 .room-tray { position: absolute; left: 8px; right: 8px; bottom: calc(var(--ck-unit) * 4.6 + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--ck-unit) * 0.35); padding: calc(var(--ck-unit) * 0.4); border-radius: calc(var(--ck-unit) * 1.2); background: rgba(255, 249, 238, 0.92); box-shadow: 0 6px 18px var(--ck-shadow); pointer-events: auto; }
 .room-snack { width: calc(var(--ck-unit) * 2.9); height: calc(var(--ck-unit) * 2.9); border: 0; border-radius: calc(var(--ck-unit) * 0.8); background: #fff; box-shadow: inset 0 0 0 2px #f1dfc4, 0 3px 0 #e3cfae; display: grid; place-items: center; padding: calc(var(--ck-unit) * 0.3); cursor: pointer; transition: transform 0.08s; }
 .room-snack svg { width: 100%; height: 100%; image-rendering: pixelated; shape-rendering: crispEdges; }
+.room-snack img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
+.room-icon { color: var(--ck-cocoa); }
+.room-icon svg { width: 78%; height: 78%; shape-rendering: auto; }
+/* the snack strip: two rows that scroll sideways (the next column peeks in at the edge) */
+.room-tray.scroll { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); justify-content: start; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
+.room-tray.scroll::-webkit-scrollbar { display: none; }
 .room-snack:hover { box-shadow: inset 0 0 0 2px var(--ck-butter-deep), 0 3px 0 #e3cfae; }
 .room-snack:active { transform: translateY(2px) scale(0.94); box-shadow: inset 0 0 0 2px var(--ck-butter-deep), 0 1px 0 #e3cfae; }
 .room-snack.is-on { box-shadow: inset 0 0 0 3px var(--ck-pink-deep), 0 0 0 3px #fff, 0 3px 0 #e3cfae; transform: scale(1.06); }

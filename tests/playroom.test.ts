@@ -55,7 +55,42 @@ test('300 kittens eat a donut and a birthday cake down to the crumbs; nobody sta
   assert.equal(a.inside + b.inside, 0, 'a kitten stood inside a block');
   const per = (a.overlaps + b.overlaps) / (a.frames + b.frames);
   assert.ok(per < 3, `${per.toFixed(1)} pairs of kittens on top of each other a frame`);
-  assert.ok(r.kittens.some((p) => p.tummy >= TUMMY - 2), 'nobody got a round belly');
+});
+
+// Owner, 2026-11-28: "they have a hard time eating a full snack, they get stuck eating a few pieces at the end I never
+// finish"; "some of them also get stuck in the eating animation and never finish". The game's size (kh 0.75).
+test('12 kittens finish every tray snack, the last pieces too; nobody is stuck on a block; one kitten alone finishes a donut', () => {
+  const tray = ['Jam heart cookie', 'Pink donut', 'Cupcake', 'Chocolate chip cookie', 'Strawberry', 'Cherries', 'Cream puff', 'Kitten cookie', 'Birthday cake'];
+  for (const [n, names, limit] of [[12, tray, 45], [1, ['Pink donut'], 90]] as [number, string[], number][]) {
+    for (const name of names) {
+      const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 4 });
+      r.setCount(n, true);
+      run(r, 3, false);
+      assert.ok(r.dropSnack(food(name).rows, food(name).materials, 0, -2));
+      const total = r.grid.filter(Boolean).length;
+      let tail = -1;
+      let longest = 0;
+      const on = new Map<number, [string, number]>();
+      let sec = 0;
+      for (; r.snacks.size && sec < limit; sec += 1 / 60) {
+        r.update(1 / 60);
+        r.events.length = 0;
+        if (tail < 0 && r.grid.filter(Boolean).length <= Math.max(3, total * 0.05)) tail = sec;
+        for (const p of r.kittens) {
+          // one block: going for it and eating it
+          const key = p.act === 'eat' || p.act === 'seek' ? `${p.act}${p.block}` : '';
+          const was = on.get(p.id);
+          if (!key) on.delete(p.id);
+          else if (!was || was[0] !== key) on.set(p.id, [key, r.time]);
+          else longest = Math.max(longest, r.time - was[1]);
+        }
+      }
+      assert.equal(r.snacks.size, 0, `${n} kitten(s): ${name} is not finished in ${limit} s`);
+      assert.ok(sec - tail < 6, `${name}: the last few pieces took ${(sec - tail).toFixed(1)} s`);
+      assert.ok(longest < 8, `${name}: a kitten was on one block for ${longest.toFixed(1)} s`);
+      if (n === 12 && name === 'Birthday cake') assert.ok(r.kittens.some((p) => p.tummy >= TUMMY - 2), 'nobody got a round belly');
+    }
+  }
 });
 
 test('nap: everyone curls up in one pile, off the snacks; a second press wakes them', () => {
@@ -136,6 +171,40 @@ test('bubbles: they float and sink, kittens hop to pop the ones in reach, and ev
   assert.equal(r.bubbles.length, 0, 'bubbles left after 14 s');
   assert.equal(popped, blown);
   assert.ok(batted >= 3, `kittens popped only ${batted}`);
+});
+
+test('dress-up: on, off again, a drag only puts on, a sleeper stays asleep, and the wardrobe comes back from the save', () => {
+  const r = room(12, 3);
+  run(r, 2, false);
+  const [a, b, c] = r.kittens;
+  assert.ok(r.dress(a, 1, 2));
+  assert.equal(a.dress, 1);
+  assert.equal(a.act, 'hop');
+  assert.ok(r.events.some((e) => e.type === 'dress' && e.kind === 1));
+  r.dress(a, 1, 2);
+  assert.equal(a.dress, 0, 'the same kind again takes it off');
+  r.dress(b, 3, 4, true);
+  assert.equal(r.dress(b, 3, 5, true), false, 'a drag does not take it off');
+  assert.equal(b.dress, 3);
+  c.act = 'sleep';
+  r.dress(c, 4, 0);
+  assert.equal(c.act, 'sleep');
+  assert.equal(c.dress, 4);
+  const saved = r.wardrobe();
+  const r2 = room(12, 3);
+  r2.dressFrom(saved);
+  assert.deepEqual(r2.kittens.map((p) => [p.dress, p.tint]), r.kittens.map((p) => [p.dress, p.tint]));
+});
+
+test('treats: a handful scattered round a tap, single nibbles, gone in seconds', () => {
+  const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 8 });
+  r.setCount(12, true);
+  run(r, 2, false);
+  assert.ok(r.scatterTreats(0, -2));
+  const n = r.grid.filter(Boolean).length;
+  assert.ok(n >= 6 && n <= 12, `${n} treats`);
+  run(r, 15, false);
+  assert.equal(r.snacks.size, 0, 'treats left after 15 s');
 });
 
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {

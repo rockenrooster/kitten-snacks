@@ -34,6 +34,7 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | The release key (once; the owner runs it: keytool asks for the password) | `pwsh -File tools\release-key.ps1` |
 | Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
 | How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
+| The Playroom headless at the game's size: how long each tray snack takes, the last pieces, stuck kittens | `node tools/room_probe.ts [kittens] [seconds] [seeds]` |
 | The stage played headless: bonks per level (at least 3), kittens that vanish or jump, eaten blocks back after a graphics change; extras `speed=2`, `cushion=8`, `whistle=10`, `rebuild=12` (director seconds) and `win=1` (the win followed for 7.5 s) | `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap] [first level] [extras]` |
 | Serve the last build without rebuilding (launch entry `crumbkins-built`); a second dev server for checks while the owner plays: launch entry `crumbkins-check` (port 8097, `--base http://localhost:8097/` for shots) | `npm run preview` |
 

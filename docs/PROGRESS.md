@@ -450,6 +450,26 @@ or subagents from 2026-11-28).
   bright at the rim, the window's reflection and the key light's spot on it. A pop is a ring, a glint and a soft
   pop a little higher or lower each time. Nap moved up beside the count so five tools fit a small phone's bar.
 
+## The Playroom, second pass (2026-11-28)
+
+Owner, after playing the Playroom on the 12R: "they have a hard time eating a full snack, they get stuck eating a few
+pieces at the end I never finish"; "some of them also get stuck in the eating animation and never finish"; "Play room
+needs a few more content and polish passes".
+
+- **Snacks get finished** (071135b). Two bugs: a kitten stopped eating at 8 blocks until it had digested (one block
+  every 20 s), so 12 kittens could never finish a big snack; and a kitten could be sent to the far side of a block it
+  stood next to, ran on the spot against it for 8 s, gave up, and picked the same block again (the waiting ones
+  bounced in the pre-pounce wiggle the whole time: the "stuck eating" look). Now: a short break after each round belly
+  and back for more; the nearest open side; a way round the food along free cells; waiting kittens sit and knead after
+  a while and take a break; a cap on how many crowd one snack. `tools/room_probe.ts` times every tray snack; a new
+  test runs the owner's case (12 kittens, the game's size).
+- **Content** (4e479d3): dress-up (bow, flower crown, party hat, crown; drag across the crowd to dress many; saved),
+  22 snacks plus treats in a scrolling two-row strip, toy and dress trays (the bar is Pet, Snacks, Toys, Dress up),
+  zoom (pinch, and the magnifier 1x, 2x, 3x; a lower angle up close).
+- **Polish**: a pinch never drops a snack (abce826); bubbles bigger and in a picture-book look; nap beside the count.
+- Checked on the PC's emulator: the trays, treats eaten with a confetti party, every accessory on kittens awake and
+  asleep (from close up), a real two-finger pinch sent through the WebView's debugger (zoom and pan; nothing dropped).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
@@ -547,10 +567,12 @@ or subagents from 2026-11-28).
 
 ## Open questions for the owner
 
-1. Is the name good?
+1. ~~Is the name good?~~ Answered 2026-11-27: renamed **Kitten Snacks** (ids keep "crumbkins").
 2. Do you have a screenshot or video of the ant game you had in mind?
 3. Is the Moto One 5G Ace the "must be 60 fps" phone?
-4. GitHub repository, Netlify web build and in-app updater like the other games, or local only?
+4. ~~GitHub repository, Netlify web build and in-app updater like the other games, or local only?~~ Answered
+   2026-11-27/28: public repository `rockenrooster/kitten-snacks`, GitHub Pages (no Netlify), in-app updater built;
+   GitHub releases start once the owner makes the release key.
 5. 500 levels from 100 subjects: enough, or should Fable draw more subjects (each new one gives five levels)?
 6. Are 1.6 mm blocks on the largest pictures fine on your phone (any level from 301 on)?
 
