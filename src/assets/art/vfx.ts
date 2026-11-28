@@ -204,9 +204,12 @@ export function createVfx(look: Look): Vfx {
           for (let i = 0; i < n(12); i++) { const a = rnd() * 6.283; put(SHAPE.puff, x, y + 0.4, z, Math.cos(a) * 1.6, 0.6 + rnd(), Math.sin(a) * 1.6, 0.55, 0xffffff, 1, 0.7 + rnd() * 0.4); }
           break;
         case 'fx.bonk':
-          // head bonk: `at` is the top of the head, scale the kitten's height. A soft flash, then three dizzy stars in turn
-          put(SHAPE.puff, x, y, z, 0, 0.3 * s, 0, 0.22, 0xffffff, 1.2, 0.45 * s);
-          for (let i = 0; i < 3; i++) { const a = i * 2.094 + rnd() * 0.6; put(SHAPE.star, x + Math.cos(a) * 0.3 * s, y + (0.2 + i * 0.06) * s, z + Math.sin(a) * 0.12 * s, Math.cos(a) * 0.25 * s, 0.35 * s, 0, 0.5, o.color ?? 0xffe07a, 2.4, 0.26 * s, 0, 0, -1, 0.1 + i * 0.16); }
+          // head bonk: `at` is the top of the head, scale the kitten's height (the game passes at least 0.85). Made to be
+          // seen in a crowd: a white flash, an impact ring, three stars thrown out, then three dizzy stars in turn
+          put(SHAPE.puff, x, y, z, 0, 0.3 * s, 0, 0.25, 0xffffff, 1.8, 0.9 * s);
+          put(SHAPE.ring, x, y - 0.1 * s, z, 0, 0, 0, 0.32, o.color ?? 0xffe07a, 2.2, 1.5 * s);
+          for (let i = 0; i < 3; i++) { const a = 0.5 + i * 1.07 + rnd() * 0.3; put(SHAPE.star, x, y + 0.1 * s, z, Math.cos(a) * 1.5 * s, (0.9 + Math.sin(a) * 1.1) * s, 0, 0.45, 0xffffff, 2.8, 0.34 * s, 3 * s); }
+          for (let i = 0; i < 3; i++) { const a = i * 2.094 + rnd() * 0.6; put(SHAPE.star, x + Math.cos(a) * 0.34 * s, y + (0.22 + i * 0.07) * s, z + Math.sin(a) * 0.14 * s, Math.cos(a) * 0.2 * s, 0.25 * s, 0, 0.7, o.color ?? 0xffe07a, 2.6, 0.36 * s, 0, 0, -1, 0.25 + i * 0.25); }
           break;
         case 'fx.tap':
           put(SHAPE.ring, x, y + 0.06, z, 0, 0, 0, 0.35, 0xffffff, 1.8, 1.7 * s);

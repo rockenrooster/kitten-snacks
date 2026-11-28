@@ -70,10 +70,14 @@ export const SFX: Recipe[] = [
       mix(o, biquad(sweep(0.05, 860, 980, 8, 0.01, 70 + v), 'bp', (t) => 900 + 60 * Math.sin(t * 200), 8), 0.5, 0.02);
       const p = buf(0.07); noise(p, { dur: 0.06, amp: (t) => Math.exp(-t * 60), seed: 71 + v }); mix(o, biquad(p, 'lp', 900, 0.7), 0.5); return o; } },
   { id: 'sfx.tumble', count: 3, bus: 'sfx', db: -24, render: (v) => { const o = buf(0.3); for (let k = 0; k < 3; k++) { blip(o, 150 - k * 12, 90, 0.045, k * (0.07 + v * 0.008), 0.9 - k * 0.2); blip(o, 300, 190, 0.03, k * 0.07, 0.25); } return o; } },
-  // two small soft heads: a hollow little knock (C5 falling to G4) with a felt thump, never a crack
-  { id: 'sfx.bonk', count: 3, bus: 'sfx', db: -20, poly: 2, gapMs: 300, render: (v) => { const o = buf(0.16); const k = 1 + (v - 1) * 0.07;
+  // two small soft heads: a hollow little knock (C5 falling to G4) with a felt thump, then a springy "oink" up and back
+  // (E4 -> C#5 -> A4): "bo-ink". Louder since 2026-11-27 (the owner missed the bonks in a busy board).
+  { id: 'sfx.bonk', count: 3, bus: 'sfx', db: -16, poly: 2, gapMs: 300, render: (v) => { const o = buf(0.24); const k = 1 + (v - 1) * 0.07;
     blip(o, 523 * k, 392 * k, 0.07, 0, 1); blip(o, 1046 * k, 784 * k, 0.03, 0, 0.22);
-    const th = buf(0.03); noise(th, { dur: 0.02, amp: (t) => Math.exp(-t * 220), seed: 90 + v }); mix(o, biquad(th, 'lp', 900, 0.7), 0.5); return o; } },
+    const th = buf(0.03); noise(th, { dur: 0.02, amp: (t) => Math.exp(-t * 220), seed: 90 + v }); mix(o, biquad(th, 'lp', 900, 0.7), 0.5);
+    osc(o, { freq: curve([[0, 330 * k], [0.05, 560 * k], [0.15, 440 * k]]), start: 0.055, dur: 0.15, amp: curve([[0, 0], [0.012, 0.6], [0.15, 0]], 2) });
+    osc(o, { freq: curve([[0, 660 * k], [0.05, 1120 * k], [0.15, 880 * k]]), start: 0.055, dur: 0.15, amp: curve([[0, 0], [0.012, 0.2], [0.15, 0]], 2) });
+    return o; } },
   { id: 'sfx.pounce', count: 3, bus: 'sfx', db: -30, render: (v) => whoosh(0.07, 1000, 3000 + v * 200, 80 + v) },
   { id: 'sfx.full', count: 1, bus: 'sfx', db: -24, pitched: 67, render: () => { const o = buf(0.4); modal(o, midi(67), [[1, 1, 0.14], [4, 0.3, 0.05], [10, 0.1, 0.02]], 0, 0.7); return o; } },
   { id: 'sfx.basket.full', count: 5, bus: 'sfx', db: -18, pitched: 72,

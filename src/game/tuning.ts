@@ -11,9 +11,11 @@ export const TUNING = {
   /**
    * A kitten's top pace, in kitten heights per second (owner, 2026-11-27: "Kittens should never move too fast for a
    * kitten, them queuing up is fine"). Nothing speeds a kitten past it: no frenzy, no catch-up, far blocks just take
-   * longer. Only the player's own 2x toggle runs the whole clock faster. 9 is the pace the largest kittens always had.
+   * longer. Only the player's own 2x toggle runs the whole clock faster. Was 9 (the pace the largest kittens always
+   * had); 6.5 since the owner's "the kittens start moving so fast" (2026-11-27; levels about 21% longer: "21% longer is
+   * fine").
    */
-  runPace: 9,
+  runPace: 6.5,
   /** the shortest run */
   runMin: 0.14,
   /** a kitten's first bite of an outing starts with a butt-wiggle */

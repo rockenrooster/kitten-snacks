@@ -161,7 +161,7 @@ start jitter of up to 12 ms, and a pan from the screen position (-0.5 to 0.5). L
 | `sfx.basket.pick` | basket tapped | boop (sine 520 -> 440 Hz, 60 ms) and a wicker rustle (grains at 1.5 kHz) | 3 | -20 |
 | `sfx.basket.land` | basket lands on a cushion | pillow thud (sine 160 -> 90 Hz with harmonics, 80 ms), a short creak, a soft "pf" | 3 | -20 |
 | `sfx.tumble` | kittens spill out | three soft rolling thumps | 3 | -24 |
-| `sfx.bonk` | two kittens bonk heads | hollow little knock: sine 523 -> 392 Hz, 70 ms, a faint octave and a felt thump under 900 Hz | 3 | -20 |
+| `sfx.bonk` | two kittens bonk heads | "bo-ink": a hollow knock (sine 523 -> 392 Hz, 70 ms, a felt thump under 900 Hz), then a springy note up and back (330 -> 560 -> 440 Hz, 150 ms) | 3 | -16 |
 | `sfx.pounce` | pounce | tiny whoosh, noise sliding 1 -> 3 kHz, 70 ms | 3 | -30 |
 | `sfx.full` (pitched, root G4) | a kitten is full | warm wooden note, 200 ms | 1 | -24 |
 | `sfx.basket.full` (pitched) | basket complete | three rising notes C5 E5 G5 in the world's lead timbre, with sparkle | 5 (one per world) | -18 |

@@ -129,11 +129,14 @@ class App {
     this.governor = new Governor(tier, setting === 'auto' && !forced ? this.save.perf.scale || 1 : 1);
     this.governor.enabled = setting === 'auto' && !forced && !params.has('shot');
     this.stage = new Stage(this.renderer, tier);
-    // a head bonk (docs/09_JUICE_CHECKLIST.md "Head bonk"): the knock, one squeak, a tiny buzz
+    // a head bonk (docs/09_JUICE_CHECKLIST.md "Head bonk, made hard to miss"): the knock with the music ducked, a squeak,
+    // the other kitten's short mew, a buzz you feel
     this.stage.onBonk = () => {
+      this.audio.duck(-5, 0.03, 0.4, 0.5);
       this.audio.play('sfx.bonk');
       this.audio.play('vox.squeak', { delay: 0.08 });
-      this.haptics.pulse(8);
+      this.audio.play('vox.mew.short', { delay: 0.75 });
+      this.haptics.pulse([22, 40, 12]);
     };
     this.applySettings();
     this.resize();
@@ -453,10 +456,14 @@ class App {
       spend(this.save, b);
       this.audio.play('sfx.booster.rewind');
       this.haptics.pulse(8);
+      // the kittens out on the board puff away and pop up on their seats (Fable's beat, docs/09 "Yarn Rewind")
+      const out = this.stage.rewindStart();
+      if (out > 0 && Math.random() < 0.6) this.audio.play('vox.squeak', { delay: 0.3 });
       dir.reset(this.rulesCells(), ctrl.state.slots);
       dir.setSlots(ctrl.slots);
       this.stage.unpop(this.moveBites.pop() ?? []);
       this.stage.syncPictureFromRules(false);
+      this.stage.rewindEnd();
       this.leaveJam();
     } else if (b === 'cushion') {
       if (!ctrl.addSlot()) { this.audio.play("ui.locked"); return; }

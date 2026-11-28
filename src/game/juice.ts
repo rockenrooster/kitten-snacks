@@ -36,6 +36,7 @@ export function juice(e: DirEvent, c: JuiceCtx): void {
   switch (e.type) {
     case 'tap': // 5
       audio.play('sfx.basket.pick');
+      stage.mamaNotice();
       haptics.pulse(8);
       break;
     case 'land': // 7
@@ -94,6 +95,7 @@ export function juice(e: DirEvent, c: JuiceCtx): void {
         stage.sneeze(e.basket.id, e.kitten);
         stage.fxAtKitten('fx.sneeze', e.basket, e.kitten);
         audio.play('vox.sneeze', { delay: 0.05 });
+        if (chance(0.4)) stage.mamaSays('ear_flick', 0.2, true); // Mama's ear flicks at it
       }
       // 20: a kitten is full
       if (e.kittenDone) {
@@ -114,6 +116,7 @@ export function juice(e: DirEvent, c: JuiceCtx): void {
       audio.play('sfx.basket.full');
       audio.play('vox.trill', { delay: 0.15 });
       stage.fxAtBasket('fx.fullglow', e.basket);
+      stage.mamaSays('nod', 0.35); // Mama nods, just after the trill
       haptics.pulse(20);
       break;
     case 'home': // 21

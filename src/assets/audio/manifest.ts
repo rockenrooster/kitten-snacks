@@ -51,7 +51,7 @@ export const SOUNDS: SoundDef[] = [
   { id: 'sfx.basket.pick', files: ["sfx_basket_pick_0.ogg","sfx_basket_pick_1.ogg","sfx_basket_pick_2.ogg"], bus: 'sfx', poly: 4, gapMs: 0, seconds: 0.086, peakDb: -9.1, loudDb: -20, centroidHz: 462 },
   { id: 'sfx.basket.land', files: ["sfx_basket_land_0.ogg","sfx_basket_land_1.ogg","sfx_basket_land_2.ogg"], bus: 'sfx', poly: 4, gapMs: 0, seconds: 0.09, peakDb: -7.2, loudDb: -20, centroidHz: 152 },
   { id: 'sfx.tumble', files: ["sfx_tumble_0.ogg","sfx_tumble_1.ogg","sfx_tumble_2.ogg"], bus: 'sfx', poly: 4, gapMs: 0, seconds: 0.227, peakDb: -11.7, loudDb: -24, centroidHz: 118 },
-  { id: 'sfx.bonk', files: ["sfx_bonk_0.ogg","sfx_bonk_1.ogg","sfx_bonk_2.ogg"], bus: 'sfx', poly: 2, gapMs: 300, seconds: 0.08, peakDb: -7.9, loudDb: -20, centroidHz: 432 },
+  { id: 'sfx.bonk', files: ["sfx_bonk_0.ogg","sfx_bonk_1.ogg","sfx_bonk_2.ogg"], bus: 'sfx', poly: 2, gapMs: 300, seconds: 0.211, peakDb: -4.6, loudDb: -16, centroidHz: 463 },
   { id: 'sfx.pounce', files: ["sfx_pounce_0.ogg","sfx_pounce_1.ogg","sfx_pounce_2.ogg"], bus: 'sfx', poly: 4, gapMs: 0, seconds: 0.07, peakDb: -16.6, loudDb: -30, centroidHz: 2772 },
   { id: 'sfx.full', files: ["sfx_full_0.ogg"], bus: 'sfx', root: 67, poly: 4, gapMs: 0, seconds: 0.4, peakDb: -11.8, loudDb: -24, centroidHz: 428 },
   { id: 'sfx.basket.full', files: ["sfx_basket_full_0.ogg","sfx_basket_full_1.ogg","sfx_basket_full_2.ogg","sfx_basket_full_3.ogg","sfx_basket_full_4.ogg"], bus: 'sfx', root: 72, poly: 4, gapMs: 0, seconds: 2.088, peakDb: -3, loudDb: -18, centroidHz: 836 },

@@ -41,6 +41,8 @@ export interface CritterSpec {
   /** fur shells: count and length in body units (0 = none) */
   shells: number;
   furLen: number;
+  /** Mama: the part `pawBL` is the tip of her tail and rides on the part `tail` (she has no hind paws to show) */
+  tailTip?: boolean;
   /** radius of the blob shadow in body units */
   blob: number;
 }
@@ -121,7 +123,7 @@ function mamaSpec(): CritterSpec {
   // a plume of a tail wrapped along her side
   for (let i = 0; i < 5; i++) {
     const a = -0.5 + i * 0.5;
-    prims.push({ part: PART.tail, c: [0.36 + Math.sin(a) * 0.06 + (i > 2 ? -(i - 2) * 0.06 : 0), 0.13, -0.45 + i * 0.2], r: [0.12, 0.12, 0.15], seg: [8, 6], cream: () => (i === 4 ? 1 : 0) });
+    prims.push({ part: i > 2 ? PART.pawBL : PART.tail, c: [0.36 + Math.sin(a) * 0.06 + (i > 2 ? -(i - 2) * 0.06 : 0), 0.13, -0.45 + i * 0.2], r: [0.12, 0.12, 0.15], seg: [8, 6], cream: () => (i === 4 ? 1 : 0) });
   }
   prims.push(
     { part: PART.pawFL, c: [0.13, 0.07, 0.56], r: [0.085, 0.07, 0.11], seg: [8, 6], cream: () => 1 },
@@ -135,9 +137,9 @@ function mamaSpec(): CritterSpec {
   pivots[PART.tail] = [0.3, 0.12, -0.55];
   pivots[PART.pawFL] = [0.13, 0.1, 0.5];
   pivots[PART.pawFR] = [-0.13, 0.1, 0.5];
-  pivots[PART.pawBL] = [0.2, 0.1, -0.3];
+  pivots[PART.pawBL] = [0.37, 0.13, 0.05];   // the tail's tip: the joint between its third and fourth puff
   pivots[PART.pawBR] = [-0.2, 0.1, -0.3];
-  return { prims, pivots, rootPivot: [0, 0.3, 0], headC, headR: hr, clips: MAMA_CLIPS, eyeScale: 0.82, detail: true, shells: 0, furLen: 0.06, blob: 0.62 };
+  return { prims, pivots, rootPivot: [0, 0.3, 0], headC, headR: hr, tailTip: true, clips: MAMA_CLIPS, eyeScale: 0.82, detail: true, shells: 0, furLen: 0.06, blob: 0.62 };
 }
 
 // ---- mesh ---------------------------------------------------------------------------------------
@@ -225,7 +227,7 @@ function bakeClips(spec: CritterSpec): { texture: THREE.DataTexture; clips: Reco
   }
   const data = new Float32Array(TEX_W * rows * 4);
   const pose: Pose = newPose();
-  const m = new THREE.Matrix4(), a = new THREE.Matrix4(), root = new THREE.Matrix4(), headM = new THREE.Matrix4();
+  const m = new THREE.Matrix4(), a = new THREE.Matrix4(), root = new THREE.Matrix4(), headM = new THREE.Matrix4(), tailM = new THREE.Matrix4();
   const local = (x: Xf, pv: V3, out: THREE.Matrix4): THREE.Matrix4 => {
     out.makeTranslation(pv[0] + x.x, pv[1] + x.y, pv[2] + x.z);
     out.multiply(a.makeRotationFromEuler(new THREE.Euler(x.rx, x.ry, x.rz, 'ZYX')));
@@ -244,10 +246,12 @@ function bakeClips(spec: CritterSpec): { texture: THREE.DataTexture; clips: Reco
       root.multiply(a.makeTranslation(-rp[0], -rp[1], -rp[2]));
       root.multiply(a.makeScale(r.sx, r.sy, r.sz));
       local(pose.parts[PART.head], spec.pivots[PART.head], headM);
+      local(pose.parts[PART.tail], spec.pivots[PART.tail], tailM);
       const row = info.row + f;
       for (let p = 0; p < PART_COUNT; p++) {
         local(pose.parts[p], spec.pivots[p], m);
         if (p === PART.earL || p === PART.earR) m.premultiply(headM);
+        if (spec.tailTip && p === PART.pawBL) m.premultiply(tailM);
         m.premultiply(root);
         const e = m.elements; // column-major
         const o = (row * TEX_W + p * 3) * 4;

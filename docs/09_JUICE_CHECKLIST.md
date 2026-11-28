@@ -42,7 +42,7 @@ part (what is missing is named), [ ] not built. Second pass the same day finishe
 | 27 | One cushion left | free cushion pulses (`fx.warn`), waiting kittens look at the lanes, Mama lifts her head (`worry`) | `sfx.warn`, music loses its sparkle stem | two light ticks | [x] |
 | 28 | ~~Frenzy (a long settle)~~ removed 2026-11-27 (owner: kittens never faster than a kitten; they queue) | waiting kittens idle, knead, look up | the munch bed takes over | bite ticks stop above 20 per second | [-] |
 | 29 | Music grows | - | stems enter at the first bite, 35% and 70% cleared | - | [x] |
-| 30 | Mama, always | breathing, slow blinks, ear flicks, follows the action with her head | rare `vox.mama.mrow` at level start | - | [x] |
+| 30 | Mama, always | breathing with weight, blinks, ear and tail-tip flicks, glances and a doze (all in `loaf`); her head, not her body, follows the action; small idles between; every change of clip is a cross-fade. Spec: "Mama" below | rare `vox.mama.mrow` at level start | - | [x] |
 
 ## Win
 
@@ -69,7 +69,7 @@ part (what is missing is named), [ ] not built. Second pass the same day finishe
 
 | # | Moment | See | Hear | Feel | Done |
 |---|---|---|---|---|---|
-| 42 | Yarn Rewind | a yarn ball rolls across; the last basket's bites un-pop in reverse order; the basket hops back | `sfx.booster.rewind` | light | [~] blocks return in reverse bite order with a sparkle trail; there is no yarn-ball prop (listed for Fable) |
+| 42 | Yarn Rewind | the last basket's bites un-pop in reverse order under a lilac sparkle trail; kittens out on the board vanish in a puff where they stood and pop back up on their seats (beat: "Yarn Rewind" below); the basket hops back | `sfx.booster.rewind`, sometimes `vox.squeak` | light | [~] blocks return in reverse bite order with a sparkle trail; the kittens' beat is to build; the yarn-ball prop is dropped for now (the trail stands in) |
 | 43 | Spare Cushion | a cushion drops in with `fx.poof`; the row slides to make room | `sfx.booster.cushion` | medium | [x] |
 | 44 | Treat Whistle | `fx.whistle` rings; the chosen kittens perk up and dive in; buried blocks they eat pop with sparkles | `sfx.booster.whistle`, `vox.trill` | medium | [x] |
 | 45 | Booster button with none left | shakes, shows the Treat Jar's fill | `ui.locked` | - | [x] |
@@ -116,6 +116,36 @@ The bonk holds each kitten for 1.0 s and nobody runs faster afterwards to make i
 fast for a kitten"). If a kitten on its way to food cannot be held that long, bonk only kittens on their way home, to
 the queue or off the board.
 
+### Head bonk, made hard to miss (2026-11-27, evening)
+
+Owner, after three levels on the phone: "didn't see any bonks. with lots of bowls active, the kittens start moving so
+fast so maybe I miss all of them". The beat above stays; these replace its numbers where they differ.
+
+| What | Was | Now |
+|---|---|---|
+| Clip `bonk` and the hold | 1.0 s | 1.5 s (dazed until 1.25 s, shake, walk on at 1.5 s). The slide back is unchanged: 0.3 kh in 0.08 to 0.38 s |
+| Hit-stop | none | the pair freezes on the touch frame for 0.07 s before the clip starts (only those two) |
+| The pair's size | 1 | 1.3 from the touch (up in 0.08 s with an overshoot to 1.4), held while dazed, back to 1 over 1.25 to 1.5 s. Draw the pair after the other kittens |
+| A little bounce | none | during the slide back each one hops 0.3 kh high (one arc, 0.08 to 0.38 s) |
+| `fx.bonk` | scale kh | scale max(kh, 0.85), still at the top of each (enlarged) head. The preset itself is bolder: flash, impact ring, three thrown stars, three dizzy stars at 0.25, 0.5, 0.75 s |
+| Halo while dazed | none | one more `fx.sparkle` (colour 0xffe07a, scale max(kh, 0.85)) over each head at 0.95 s |
+| `sfx.bonk` | -20 dB knock | -16 dB "bo-ink" (rebaked, same id) |
+| Voices | one `vox.squeak` at 0.08 s | the squeak at 0.08 s and `vox.mew.short` at 0.75 s (the other kitten) |
+| Music | untouched | `audio.duck(-5, 0.03, 0.4, 0.5)` at the touch |
+| Haptic | 8 ms | [22, 40, 12] |
+| Heart at 0.9 s | half the time | always, at 1.3 s |
+| Bystanders | nothing | kittens standing within 2.5 kh turn `EYES.wide` for 0.6 s (eyes only) |
+
+**In a basket** (a kitten that jumped home bonks a basket-mate): the two rise 0.5 kh above the pile for the whole
+beat (up in 0.1 s, down over the last 0.25 s), so nobody hides them, and everything in the table applies (no slide
+back: they hop 0.3 kh in place).
+
+**When.** A bonk in a storm of forty kittens is lost whatever it looks like. So: the first bonk of a level happens
+in its first 20 s; of the quota, prefer moments with at most 14 kittens out on the board, and pairs in the nearer
+half of the board; two bonks are at least 4 s apart (was 2.5). Extra bonks from the 1-in-3 rule stay as they are.
+
+Nothing here moves a kitten faster: the pair stands still for 1.5 s and walks on at its own pace.
+
 ## Cuddle pile (row 33): the beat
 
 Owner, 2026-11-27: "they should also be more of a kitten cuddle pile, where they are all touching to stay warm and
@@ -158,3 +188,82 @@ the finished pile, in `curl_sleep` and `cuddle`, with the new packing.
 Small kittens and the run pace: at kh 0.5 a kitten may cover 4.5 units a second, and the ellipse is up to 6.6 units
 from the middle. Scaling the ellipse by min(1, kh / 0.8) keeps every spiral inside its time; otherwise the rule in the
 table (D grows) holds and the card waits for the last kitten, at most until 6.0 s.
+
+## Mama (row 30): what the game does with her
+
+Owner, 2026-11-27: "the "mama" cat needs a lot more polish. it looks really stiff and unrealistic". The clips are
+described in the art bible, section 5. She has two clip slots (`clip` and `clipB` with `blend`); the rules below share
+them out. Looping clips all take the stage clock (`time`) for both slots, so they breathe in step; one-shots take the
+time since they began.
+
+1. **No cuts.** Every change of her base clip is a cross-fade: `clipB` = the new clip, `blend` 0 to 1 (smoothstep)
+   over 0.35 s, then it becomes `clip`. Into `perk`: 0.12 s. Back to `loaf` after a one-shot: begin the fade 0.3 s
+   before the one-shot ends and take 0.5 s (in place of today's wait of 0.4 s after the end).
+2. **The head follows, the body hardly.** Body yaw: -0.45 + clamp((actionX - 3.4) * 0.02, -0.12, 0.12), eased at
+   0.8 a second (today 0.05, 0.3 and 2). Head: h = clamp((actionX - 3.4) * 0.12, -1, 1); `clipB` = `look_left` for
+   h < 0, `look_right` for h > 0, `blend` = 0.85 * |h|.
+   - She looks in steps, not like a camera: take a new target only when it differs from the held one by more than
+     0.25 or the held one is 1.2 s old, and at most every 0.6 s. Ease `blend` toward the target at 3 a second.
+   - Changing sides: ease the blend to 0, swap the clip, ease up again.
+   - 4 s without a tap or a bite: the target is 0 (she rests, and `loaf`'s own glances show).
+   - Only while her base clip is `loaf`. Before any other clip, ease the look to 0 at 5 a second (0.2 s at most),
+     then cross-fade as in rule 1; resume when she is back in `loaf`.
+3. **Idles**, only while the base is `loaf`, the look blend is below 0.15 and the level is in play. Wait 6 to 11 s
+   (uniform), then one of:
+
+   | Chance | What |
+   |---|---|
+   | 30% | `ear_flick` |
+   | 25% | `tail_swish` |
+   | 20% | a look at the kittens: `clipB` `look_down`, blend to 0.8 over 0.5 s, hold 1.2 to 2.5 s, back over 0.6 s |
+   | 15% | the same with `look_up` |
+   | 10% | `yawn`, at most once in 40 s (else `ear_flick`) |
+
+4. **Moments.**
+
+   | Moment | Mama |
+   |---|---|
+   | level opens | `perk`, then `loaf` |
+   | streak of 5 and 10 (row 17) | `perk` (as now) |
+   | a basket is full (row 22) | `nod`, 0.2 s after the trill starts |
+   | a kitten sneezes (row 18) | `ear_flick` 40% of the time, 0.15 s later, if she is in `loaf` |
+   | one cushion left (row 27) | `worry` for as long as it lasts (as now) |
+   | jam and fail card (rows 38, 39) | `comfort` (as now) |
+   | win, 2.6 s (row 33) | `purr` (as now) |
+   | a new chapter, camera on her (row 51) | `clipB` `look_up` at blend 0.8 while the camera is on her, easing to 0 as it glides down to the board; then `look_down` at 0.6 for 1 s. No one-shot here: she is seen big |
+
+Not looked at: on 2026-11-27 no browser could be run on the PC (owner's rule after the crashes), so the rework was
+judged by numbers only (no value jumps, loops close, the tail never swings into her side, 1 870 pose rows, 0.8 MB).
+First thing to look at when a browser or a phone is allowed: `loaf` and `look_left` close up, the tail's new joint,
+and her mouth in `yawn`.
+
+## Yarn Rewind (row 42): the kittens
+
+The rules go back a move at once, so a kitten that was out on the board is in its basket the next frame. That is
+yarn magic, and it must look like it: nobody runs (kittens never move faster than a kitten), they puff away and pop
+back. Yarn colour: 0xb79cf2. t = seconds since the rewind; kh = kitten height.
+
+Before the director is reset, keep where every kitten on the board stood (position, heading, colour, clip and clip
+time): at most 32 of them, those nearest the camera first. Kitten k of those n starts at t_k = k * min(0.03, 0.3 / n).
+
+| Time | Where it stood | On its seat |
+|---|---|---|
+| 0 to t_k | drawn as it was, frozen on its clip frame, eyes `EYES.wide` | not drawn |
+| t_k to t_k + 0.14 s | a small hop and gone: lift 0.25 kh (ease out), scale 1 to 0 (ease in) | not drawn |
+| t_k + 0.10 s | `fx.sugar` at its feet (scale kh) and `fx.sparkle` (colour 0xb79cf2, scale 0.8 kh). LOW tier: the sparkle only | |
+| t_k + 0.22 to t_k + 0.44 s | | pops up: scale 0 to 1 with an overshoot (out-back, 1.12 at most), eyes `EYES.wide` |
+| until t_k + 0.85 s | | eyes stay wide, then its usual seat clip and eyes |
+
+- The last kitten is home by 0.74 s; the blocks finish un-popping by 0.8 s.
+- One `fx.sparkle` (yarn colour, scale 1) over each basket that gets kittens back, at its first arrival.
+- If the undone basket itself jumps from the tray back to its lane: `fx.poof` once where it stood on the tray, and
+  the usual landing hop in the lane.
+- Sound: `sfx.booster.rewind` as now; if at least one kitten was out, `vox.squeak` at 0.3 s, 60% of the time. Haptic
+  as now.
+- Taps are not held up: the pop-in is only drawn; the rules are already back.
+- Reduced motion: no hop, no shrink, no overshoot: the kittens are simply on their seats, with the one sparkle over
+  each basket.
+- Kittens that were already in a basket are not touched.
+
+The yarn ball is not made: with no browser allowed a new prop could not be looked at, and the lilac trail already
+says "yarn". It stays on the list for a day when it can be seen.

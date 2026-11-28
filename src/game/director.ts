@@ -22,6 +22,12 @@ export const CORRIDOR_Z = LAYOUT.trayZ - 1.25;
 export const KITTEN_RADIUS = 0.34;
 /** Two kittens standing still keep their centres this far apart, in kitten heights (a body is longer than its head is wide). */
 export const KITTEN_SPACING = 0.88;
+/** A kitten walled in where it stands waits for food eaten later at most this long (s); longer, it leaps out over the food. */
+const LEAP_RATHER = 1.0;
+/** A kitten that would wait out on the board longer than this (s) walks home to rest, if the trip fits in the wait. */
+const HOME_REST = 3;
+/** ... and a rest at home may make its next bite at most this much later (s): more costs pace, and buys no room. */
+const REST_LATE = 0.3;
 /** A basket's wall: outer radius and rim height (the lathe profile in src/assets/art/props.ts, 0.92 and 0.74, at LAYOUT.basketSize). */
 export const BASKET_WALL = (0.92 * LAYOUT.basketSize) / 1.84;
 export const BASKET_RIM = (0.74 * LAYOUT.basketSize) / 1.84;
@@ -123,6 +129,8 @@ export interface Seg {
   path?: number[];
   /** the leg of `path` (from point leap to leap + 1) that is a leap over food (a hole walled in by blocks) */
   leap?: number;
+  /** it starts at the old cushion place: the piece before was under way when the cushions spread out (setSlots) */
+  kept?: boolean;
 }
 
 export interface VKitten {
@@ -265,10 +273,11 @@ export class Director {
       if (cells[i]) this.viewBlocks++;
     }
     this.slots = Math.max(this.slots, waitingBaskets.length);
-    this.cushion = [];
+    // every basket stays on the cushion it sits on (rules slot -> cushion is kept: the undone tap only swapped two empty
+    // slots), so none jumps to another cushion on a rewind
     waitingBaskets.forEach((b, slot) => {
       if (!b) return;
-      const vb = this.newBasket(b.color, b.cap, -1, slot, -Infinity, -Infinity);
+      const vb = this.newBasket(b.color, b.cap, -1, this.cushionOf(slot), -Infinity, -Infinity);
       vb.dealt = b.cap - b.left;
       vb.popped = vb.dealt;
       vb.homeAt = -Infinity;
@@ -277,7 +286,45 @@ export class Director {
   }
 
   setSlots(n: number): void {
+    // The cushions spread out again (the spare cushion): each basket on one moves sideways, and so does every bit of
+    // its kittens' plans still to come in the cushion row (seats, the corridor above them, the foot of the wall), so a
+    // kitten sets off from, and comes home to, where its basket is now (it used to set off from the old place: a
+    // jump of up to a cushion's width). A piece under way is left as it is, and so is the start of the one after it.
+    const was = this.baskets.map((b) => this.cushionX(b));
     this.slots = n;
+    const row = (z: number) => z >= CORRIDOR_Z - 1e-6;
+    this.baskets.forEach((b, bi) => {
+      const dx = this.cushionX(b) - was[bi];
+      if (Math.abs(dx) < 1e-9) return;
+      for (const k of b.kittens) {
+        let moved = true;
+        let kept = false;
+        for (const g of k.segs) {
+          if (g.t1 <= this.now) continue;
+          if (g.t0 < this.now) {
+            // under way: left as it is, and so is the start of the next piece, unless this one ends on its seat (a
+            // tumble, a joy hop, the jump in): the seat moves with the basket
+            moved = g.k === 'tumble' || g.k === 'joy' || g.k === 'hopin';
+            if (!moved) kept = true;
+            continue;
+          }
+          if (kept) {
+            // it sets off from where the piece under way leaves it, at the old place (the stage adds no slide to it)
+            g.kept = true;
+            kept = false;
+          }
+          const p = g.path;
+          if (moved && row(g.fz)) {
+            g.fx += dx;
+            if (p) p[0] += dx;
+          }
+          if (p) for (let j = 2; j < p.length; j += 2) if (row(p[j + 1])) p[j] += dx;
+          if (row(g.tz)) g.tx += dx;
+          // (a tumble or joy hop is on its seat wherever the basket is: its own x, z are not used)
+          moved = g.k === 'tumble' || g.k === 'joy' || (p ? row(p[p.length - 1]) : row(g.tz));
+        }
+      }
+    });
   }
 
   /** Is anything still to play? */
@@ -481,7 +528,7 @@ export class Director {
         }
       }
       grid[b.y * this.w + b.x] = 0;
-      const first = !kitten.out;
+      let first = !kitten.out;
       // where it stands: the first open side no other kitten holds then; all held, it queues (waits where it is)
       // until the spot clears. Kittens never stand in one another.
       let side = 0;
@@ -496,6 +543,10 @@ export class Director {
       let arrive = 0;
       let pounce = 0;
       let pop = 0;
+      const place = (): void => {
+      side = 0;
+      notBefore = -Infinity;
+      shut = 0;
       for (let tries = 0; ; tries++) {
         st = this.standPoint(grid, b.x, b.y, side) ?? this.standPoint(grid, b.x, b.y, 0)!;
         start = Math.max(start0, notBefore);
@@ -546,6 +597,51 @@ export class Director {
         if (alt >= 0) side = alt;
         else notBefore = clash;
       }
+      };
+      place();
+      // A long wait out on the board (its next block still hidden, or its turn for a spot far off): rather than loiter
+      // at the food (owner, 2026-11-27: kittens standing on top of each other), it walks home, rests in its basket and
+      // comes out again in time for the same bite. Planned as a trial first: kept only when that bite is at most
+      // REST_LATE later.
+      if (kitten.out && start - start0 > HOME_REST) {
+        this.seatOf(basket, ki, seat);
+        const trip = this.tripHome(basket, fx, fz, start0, seat, foot);
+        if (trip && trip.home + T.react < start) {
+          const keep = { start, st, pts, run, arrive, pounce, pop, hold, leap, fx, fz, start0, first };
+          fx = seat.x;
+          fz = CORRIDOR_Z;
+          pre.push(seat.x, seat.z);
+          start0 = trip.home + T.react;
+          first = true;
+          place();
+          if (pop <= keep.pop + REST_LATE + 1e-6) {
+            this.leaveSpot(kitten.k, keep.start0);
+            this.lastSpot.delete(kitten.k);
+            kitten.k.segs.push(...trip.segs);
+            kitten.out = false;
+            kitten.free = trip.home;
+            kitten.x = seat.x;
+            kitten.z = seat.z;
+          } else {
+            ({ start, st, pts, run, arrive, pounce, pop, hold, leap, fx, fz, start0, first } = keep);
+            pre.length = 0;
+          }
+        }
+      }
+      // Out on the board, it waits where it stands until it sets off (owner, 2026-11-27: kittens on top of each other).
+      // Another kitten may have been sent within reach of that place for the same time, planned before this wait was
+      // known: then it first steps aside to a free place nearby and waits there. Either way the wait is reserved.
+      const onBoard = pre.length === 0 && !(!kitten.out && fx === seat.x && fz === seat.z);
+      if (onBoard && start > start0 + 0.05) {
+        const q = this.stepAside(kitten.k, fx, fz, start0, start);
+        if (q) {
+          fx = q[0];
+          fz = q[1];
+          start0 = q[2];
+          place();
+        }
+      }
+      if (onBoard) this.waitAt(kitten.k, fx, fz, start0);
       const tx = st.x;
       const tz = st.z;
       const bite = pounce + T.pounce;
@@ -596,9 +692,20 @@ export class Director {
           // home round the food: to the corridor above its seat, down to the foot of the basket's wall, then a jump in
           const goal = this.pg.nearest(seat.x, CORRIDOR_Z);
           const [gx, gz] = this.pg.centre(goal[0], goal[1]);
-          const way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1);
+          let way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1);
+          if (way.t > k.free + 0.05) {
+            // it waits until the way is clear: off to one side if another kitten was sent to this place meanwhile
+            const q = this.stepAside(k, k.x, k.z, k.free, way.t);
+            if (q) {
+              k.x = q[0];
+              k.z = q[1];
+              k.free = q[2];
+              way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1);
+            }
+          }
           if (way.t > k.free) k.free = way.t; // waits where it is until the way is clear
           this.leaveSpot(k, k.free);
+          this.lastSpot.delete(k); // home: its spot on the board is free once it has gone
           const pts = [...way.pts, seat.x, CORRIDOR_Z];
           wallFoot(this.cushionX(basket), LAYOUT.trayZ, seat.x, CORRIDOR_Z, this.kittenH, foot);
           pts.push(foot[0], foot[1]);
@@ -665,6 +772,150 @@ export class Director {
   }
 
   /**
+   * Kitten k stands at (x, z) from `from` until it sets off at `until` (owner, 2026-11-27: kittens on top of each
+   * other). If another kitten holds a place within reach for some of that time (planned before this wait was known),
+   * k first steps aside to a free place nearby, a short straight walk at a kitten's walking pace, and waits there.
+   * Returns where it then waits and when it gets there, or null when it stays (nothing in the way, or nowhere free).
+   */
+  private stepAside(k: VKitten, x: number, z: number, from: number, until: number): [number, number, number] | null {
+    if (this.clash(x, z, from, until, k) === -Infinity) return null;
+    const q = this.waitPoint(x, z, from, until + 1, k);
+    // nowhere free a step away (food all round): it backs off the way it came, which no food can block, or walks round
+    // the food to the nearest free floor
+    const path = q ? [x, z, q[0], q[1]] : this.backOff(k, x, z, from, until + 1) ?? this.waitRoute(k, x, z, from, until + 1);
+    if (!path) return null;
+    const n = path.length;
+    const step = Math.max(T.waddleMin, pathLength(path) / (T.waddlePace * this.kittenH));
+    this.waitAt(k, x, z, from);
+    const g = this.seg('run', from, from + step, x, z, path[n - 2], path[n - 1]);
+    g.path = path;
+    k.segs.push(g);
+    this.standAt(k, path[n - 2], path[n - 1], from, from + step, from + step);
+    return [path[n - 2], path[n - 1], from + step];
+  }
+
+  /**
+   * Back along the runs that brought kitten k to (x, z), to the first place 1 to 8 spacings back that no other kitten
+   * holds from t0 to t1 (never back over a leap: that way crosses food; food never comes back, so the rest of its trail
+   * is clear). Returns that stretch of the way as points from (x, z), or null.
+   */
+  private backOff(k: VKitten, x: number, z: number, t0: number, t1: number): number[] | null {
+    // its trail back, run by run, from (x, z), as far as a leap or the tray
+    const back: number[] = [x, z];
+    let ex = x;
+    let ez = z;
+    for (let i = k.segs.length - 1; i >= 0 && pathLength(back) < this.spacing * 8; i--) {
+      const g = k.segs[i];
+      if (g.t1 > t0 + 1e-6 || g.k === 'tumble' || g.k === 'joy' || g.k === 'hopin' || g.k === 'back' || g.k === 'off') {
+        if (g.t1 > t0 + 1e-6) continue;
+        break;
+      }
+      if (g.k !== 'run') continue;
+      const pts = g.path ?? [g.fx, g.fz, g.tx, g.tz];
+      if (pts.length < 4 || Math.hypot(pts[pts.length - 2] - ex, pts[pts.length - 1] - ez) > 1e-3) break;
+      const stop = g.leap !== undefined ? (g.leap + 1) * 2 : 0;
+      for (let j = pts.length - 4; j >= stop; j -= 2) back.push(pts[j], pts[j + 1]);
+      if (g.leap !== undefined) break;
+      ex = pts[0];
+      ez = pts[1];
+    }
+    if (back.length < 4) return null;
+    const len = pathLength(back);
+    const pt = [0, 0, 0, 0];
+    for (const m of [1.05, 1.6, 2.2, 3, 4, 5, 6, 8]) {
+      const d = this.spacing * m;
+      if (d > len) break;
+      alongPath(back, d / len, pt);
+      if (pt[1] > CORRIDOR_Z - 0.3 || this.clash(pt[0], pt[1], t0, t1, k) > -Infinity) continue;
+      return cutPath(back, d / len);
+    }
+    return null;
+  }
+
+  /**
+   * A way round the food from (x, z) to the nearest free floor cell 2 to 7 cells off that no other kitten holds from t0
+   * to t1 (the way clear at t0). Returns the way as points, or null.
+   */
+  private waitRoute(k: VKitten, x: number, z: number, t0: number, t1: number): number[] | null {
+    const [sx, sy] = this.pg.cellAt(x, z);
+    const r0 = KITTEN_RADIUS * this.kittenH;
+    let tries = 0;
+    for (let r = 2; r <= 7; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !this.pg.inside(sx + dx, sy + dy)) continue;
+          const [cx, cz] = this.pg.centre(sx + dx, sy + dy);
+          if (cz > CORRIDOR_Z - 0.3 || this.foodNear(cx, cz, t0, r0) || this.clash(cx, cz, t0, t1, k) > -Infinity) continue;
+          if (++tries > 16) return null;
+          const way = this.pg.route(x, z, [sx + dx, sy + dy], cx, cz, this.cellPop, t0, this.clearance);
+          if (way && way.pts.length >= 4) return way.pts;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** The kitten stands at (x, z) from `from` on, waiting: its last spot when it is there, otherwise a new one. */
+  private waitAt(k: VKitten, x: number, z: number, from: number): void {
+    const p = this.lastSpot.get(k);
+    if (p && Math.abs(p.x - x) < 1e-6 && Math.abs(p.z - z) < 1e-6) return;
+    const s: Spot = { x, z, t0: from, t1: from, k };
+    this.spots.push(s);
+    this.lastSpot.set(k, s);
+  }
+
+  /**
+   * A free place for kitten k to wait near (x, z) from t0 to t1: 1, 1.6 or 2.2 spacings away, on open floor (no food
+   * within a kitten's radius), a straight step that touches no food, on the board's side of the corridor, and no other
+   * kitten holds it then; of those, the one furthest from the other kittens standing about. Null: none.
+   */
+  private waitPoint(x: number, z: number, t0: number, t1: number, k: VKitten): [number, number] | null {
+    const r = KITTEN_RADIUS * this.kittenH;
+    let best: [number, number] | null = null;
+    let bestRoom = -Infinity;
+    for (const m of [1.05, 1.6, 2.2]) {
+      for (let a = 0; a < 12; a++) {
+        const qx = x + Math.cos((a * Math.PI) / 6) * this.spacing * m;
+        const qz = z + Math.sin((a * Math.PI) / 6) * this.spacing * m;
+        if (qz > CORRIDOR_Z - 0.3 || Math.abs(qx) > LAYOUT.boardW / 2 + 1) continue;
+        if (this.foodNear(qx, qz, t0, r)) continue;
+        let clear = true;
+        for (let s = 1; s < 6 && clear; s++) if (this.foodNear(x + ((qx - x) * s) / 6, z + ((qz - z) * s) / 6, t0, r * 0.5)) clear = false;
+        if (!clear || this.clash(qx, qz, t0, t1, k) > -Infinity) continue;
+        let room = Infinity;
+        for (const p of this.spots) if (p.k !== k && p.t1 > t0 && p.t0 < t1) room = Math.min(room, Math.hypot(p.x - qx, p.z - qz));
+        if (room > bestRoom) {
+          bestRoom = room;
+          best = [qx, qz];
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  /** Is there food within r of (x, z) at time t (a block not yet popped by then)? */
+  private foodNear(x: number, z: number, t: number, r: number): boolean {
+    const c = this.cell;
+    const gx = x / c + (this.w - 1) / 2;
+    const gy = (z - LAYOUT.pictureZ) / c + (this.h - 1) / 2;
+    const n = Math.ceil(r / c) + 1;
+    const cx = Math.round(gx);
+    const cy = Math.round(gy);
+    for (let dy = -n; dy <= n; dy++) {
+      for (let dx = -n; dx <= n; dx++) {
+        const X = cx + dx;
+        const Y = cy + dy;
+        if (X < 0 || Y < 0 || X >= this.w || Y >= this.h || !(this.cellPop[Y * this.w + X] > t)) continue;
+        const ex = Math.max(0, Math.abs(gx - X) - 0.5) * c;
+        const ez = Math.max(0, Math.abs(gy - Y) - 0.5) * c;
+        if (Math.hypot(ex, ez) < r) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * The cushion for a basket the rules put in `slot`: of the rules' free slots, the one whose cushion is empty on
    * screen and nearest the basket's lane (the two rules slots swap cushions). None empty: the rules' own cushion, and
    * the basket there leaves early.
@@ -703,11 +954,27 @@ export class Director {
     if (now1) return { pts: now1.pts, t, ok: true, leap: -1 };
     const M = Number.MAX_VALUE;
     const later = this.pg.route(fx, fz, goal, ex, ez, cp, M, this.clearance);
-    if (later) return { pts: later.pts, t: this.waitFor(later.cells, t, skip), ok: true, leap: -1 };
-    // walled in by food nobody eats yet (a hole in the picture): it walks as near as it can and leaps over the food
-    // into the hole; starting in such a hole, it leaps out first
+    const wait = later ? this.waitFor(later.cells, t, skip) : Infinity;
+    if (later && wait <= t + LEAP_RATHER) return { pts: later.pts, t: wait, ok: true, leap: -1 };
     const [gx, gy] = goal;
     const [sx, sy] = this.pg.cellAt(fx, fz);
+    // walled in where it stands by food nobody eats soon (a hole in the picture): rather than wait there (owner,
+    // 2026-11-27: kittens waiting on top of each other) it leaps out over the food now, onto a way that is clear
+    if (later) {
+      for (let r = 1; r <= 4; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !this.pg.inside(sx + dx, sy + dy)) continue;
+            const [cx, cz] = this.pg.centre(sx + dx, sy + dy);
+            const out = this.pg.route(cx, cz, goal, ex, ez, cp, t, this.clearance);
+            if (out) return { pts: [fx, fz, ...out.pts], t, ok: true, leap: 0 };
+          }
+        }
+      }
+      return { pts: later.pts, t: wait, ok: true, leap: -1 };
+    }
+    // walled in by food nobody eats at all yet: it walks as near as it can and leaps over the food into the hole;
+    // starting in such a hole, it leaps out first
     for (let r = 1; r <= 4; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
@@ -783,6 +1050,7 @@ export class Director {
       }
       const way = this.routeAt(fx, fz, goal, gx, CORRIDOR_Z, t, -1);
       this.leaveSpot(k, way.t);
+      this.lastSpot.delete(k);
       const pts = [...way.pts, b.exitX, CORRIDOR_Z];
       const walk = Math.max(T.waddleMin, pathLength(pts) / (T.waddlePace * this.kittenH));
       const off = this.seg('off', way.t, way.t + walk, fx, fz, b.exitX, CORRIDOR_Z);
@@ -829,6 +1097,28 @@ export class Director {
       return [p[0], p[1]];
     }
     return [seat.x, seat.z];
+  }
+
+  /**
+   * The walk home for a kitten of basket b from (x, z) at `from` (its seat in `seat`): round the food to the corridor
+   * above its seat, to the foot of the basket's wall, and the jump in. Returns those pieces of its timeline and when it
+   * is home, or null when the way is not clear then.
+   */
+  private tripHome(b: VBasket, x: number, z: number, from: number, seat: { x: number; z: number }, foot: number[]): { segs: Seg[]; home: number } | null {
+    const goal = this.pg.nearest(seat.x, CORRIDOR_Z);
+    const [gx, gz] = this.pg.centre(goal[0], goal[1]);
+    const way = this.routeAt(x, z, goal, gx, gz, from, -1);
+    if (!way.ok || way.t > from + 0.05) return null;
+    const pts = [...way.pts, seat.x, CORRIDOR_Z];
+    wallFoot(this.cushionX(b), LAYOUT.trayZ, seat.x, CORRIDOR_Z, this.kittenH, foot);
+    pts.push(foot[0], foot[1]);
+    const walk = Math.max(T.waddleMin, pathLength(pts) / (T.waddlePace * this.kittenH));
+    const back = this.seg('back', from, from + walk, x, z, 0, 0);
+    back.path = pts;
+    if (way.leap >= 0) back.leap = way.leap;
+    const hop = hopTime(Math.hypot(seat.x - foot[0], seat.z - foot[1]), this.kittenH);
+    const hopin = this.seg('hopin', from + walk, from + walk + hop, foot[0], foot[1], seat.x, seat.z);
+    return { segs: [back, hopin], home: from + walk + hop };
   }
 
   /**
@@ -881,7 +1171,12 @@ export class Director {
       if (j !== n - 1) return -1;
     } else if (g.k === 'back') {
       if (j !== n - 2 || k.segs[n - 1].k !== 'hopin') return -1;
-      if (k.free + dur > b.homeAt && (b.full || !Number.isFinite(b.homeAt))) return -1;
+      if (k.free + dur > b.homeAt) {
+        if (!Number.isFinite(b.homeAt)) return -1;
+        // the last one home of a full basket: it hops away after it, a little later then, so only when no other basket
+        // is to land on its cushion
+        if (b.full && this.baskets.some((o) => o !== b && o.slot === b.slot && o.landAt > b.landAt)) return -1;
+      }
     } else return -1;
     for (const e of this.events) if (e.type === 'jam') return -1;
     // not in the air over food
@@ -920,9 +1215,18 @@ export class Director {
     k.free += dur;
     if (g.k === 'off') b.offAt = Math.max(b.offAt, k.free);
     if (last) {
-      // the last one home: the basket's "home" and "wait" moments come with it
+      // the last one home: the basket's "home" and "wait" moments come with it, and a full one's happy hop and leaving
+      const shift = k.free - b.homeAt;
       b.homeAt = k.free;
-      for (const e of this.events) if ('basket' in e && e.basket === b && (e.type === 'home' || e.type === 'wait')) e.t = k.free;
+      if (b.full) {
+        b.leaveAt += shift;
+        b.goneAt += shift;
+      }
+      for (const e of this.events) {
+        if (!('basket' in e) || e.basket !== b) continue;
+        if (e.type === 'home' || e.type === 'wait' || e.type === 'full') e.t = k.free;
+        else if (e.type === 'leave' && b.full) e.t += shift;
+      }
       this.events.sort((x, y) => x.t - y.t);
     }
     return true;

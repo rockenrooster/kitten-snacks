@@ -54,7 +54,9 @@ imports with the `.ts` extension.
   or changes system settings. Remote (owner, 2026-11-27: "publish to github pages"): the public repository
   `rockenrooster/kitten-snacks`; `node tools/publish.mjs` publishes master (its own one-commit-per-publish history, a
   check for personal details first) and GitHub builds the web app at https://rockenrooster.github.io/kitten-snacks/.
-  Never push master itself: its old commits hold phone serials and paths.
+  Never push master itself: its old commits hold phone serials and paths. The APK and the web app go out together
+  (owner, 2026-11-27: "apk and github pages should always be pushed together"): a new APK for the owner's phone is
+  published to Pages at the same time, without asking again.
 - **Addresses for the owner**: the PC's LAN address (the `http://192.168...` one `run.cmd` prints), never `localhost`. Ports
   8080, 8091, 8092, 8093 belong to the other games; this one is 8094.
 - **An original game**: no other game's name, characters, pictures, interface or sound; no branded foods.

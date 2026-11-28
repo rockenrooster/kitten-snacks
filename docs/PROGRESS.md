@@ -67,8 +67,8 @@ have cute waiting animations"; and a main menu with more to do with the kittens.
   basket; a kitten waits where it is until its way is clear. A hole the food still walls in (rare: 2 walks in
   845 000) is reached by a leap over the food. Checked: every walk of all 500 levels at two tapping speeds crosses no
   block before it pops (test on 30 levels; full sweep by hand, 844 745 walks, 0 crossings).
-- **Pace**: `TUNING.runPace` 9 and `waddlePace` 4.5 kitten heights a second are hard limits (9 is what the largest
-  kittens always ran). Frenzy and catch-up are gone (catch-up multiplied 3x per extra tap: that was the "too fast").
+- **Pace**: `TUNING.runPace` 9 (6.5 since late 2026-11-27, see "Bonks nobody saw" below) and `waddlePace` 4.5 kitten
+  heights a second are hard limits (9 is what the largest kittens always ran). Frenzy and catch-up are gone (catch-up multiplied 3x per extra tap: that was the "too fast").
   The 2x button still runs the whole clock faster: the player's choice. Test: no walk of any level, tapped every 20 ms,
   is faster than the pace.
 - **Cushions**: the view puts each new basket on a cushion that is empty on screen, nearest its lane (rules slots map to
@@ -124,6 +124,21 @@ have cute waiting animations"; and a main menu with more to do with the kittens.
   yawns, sinks and curls, ending on the first frame of `curl_sleep`; checked by numbers only, no browser). The beat
   (spiral in from 2.2 s, walk the last step, snuggle, touching spots 0.62 kitten heights apart, camera 3.0 to 4.4 s,
   win card at 5.3 s) is in `docs/09_JUICE_CHECKLIST.md`, "Cuddle pile"; the engineer builds it into `celebrate()`.
+- **Mama reworked (Fable, 2026-11-27)**: owner: "the "mama" cat needs a lot more polish. it looks really stiff and
+  unrealistic". All her clips rewritten on one living base (weighted breath, late head, rolling weight, a tail that
+  never rests); `loaf` is now 14 s with glances, a doze, ear and tail flicks; her tail got a joint (`tailTip`, the
+  part `pawBL`); new clips `look_left`, `look_right`, `nod`, `tail_swish`, `yawn` (13 in all, the five the game plays
+  keep their ids). The game side (cross-fades, the head following instead of the body, idles, moments) is specified in
+  `docs/09_JUICE_CHECKLIST.md`, "Mama", for the engineer. **Seen by nobody**: no browser was allowed; checked by
+  numbers, types and `npm test` only.
+- **Yarn Rewind, the kittens' beat (Fable, 2026-11-27)**: kittens out on the board puff away where they stood and pop
+  up on their seats (spec with timings: `docs/09_JUICE_CHECKLIST.md`, "Yarn Rewind"); existing effects and sounds
+  only; the yarn-ball prop is dropped for now. For the engineer to build.
+- **Head bonks made hard to miss (Fable, 2026-11-27)**: owner, three levels on the phone: "didn't see any bonks".
+  Assets: clip `bonk` 1.5 s (longer daze), `fx.bonk` bolder (flash, ring, six stars), `sfx.bonk` a louder "bo-ink"
+  (-16 dB, rebaked). Game side for the engineer (`docs/09`, "Head bonk, made hard to miss"): 0.07 s hit-stop, the pair
+  30% bigger and drawn on top, a hop, a second voice, a music duck, a stronger buzz, in-basket pairs rise above the
+  pile, and the quota prefers calm moments. Unseen and unheard.
 - **Cuddle pile, built (engineer)**: `src/game/pile.ts` (the maths) and `Stage.celebrate`. Each heap spot, the outer
   ones first, goes to the kitten whose winding ends nearest it, and the heap fills strictly from the middle out, so
   nobody walks over a kitten already lying down; winds are 0.9 to 2.6 s; the ring is smaller for small kittens. The
@@ -268,6 +283,74 @@ Vorbis, which older iPhones cannot play).
   levels under 3 bonks and 3 525 jumps). `tests/kittens.test.ts` runs four levels of it in `npm test` (level 20 with
   a graphics change 12 s in; without the fix it finds 27 eaten blocks back).
 
+## Crowding, the spare cushion, Mama (2026-11-27, late; a session picking up the one above)
+
+- **Kittens waiting on top of each other** (the session above, left open: "in about 37% of busy frames, two kittens
+  waiting between bites stand partly on top of each other"; the owner said "ok" to looking into it). Measured on the
+  real stage headless: 38.5% of busy frames over every 50th level, 41 to 64% on the 36x32 to 39x21 pictures, almost
+  all two kittens of one basket waiting between bites. Two causes in the planner:
+  1. A kitten waiting for its next bite held its spot only until its last bite ended, so a kitten planned in between
+     could be sent there. Now every wait out on the board is reserved (`waitAt`), and when another kitten was sent
+     within reach first, the waiting one steps aside (`stepAside`): to a free place a step away (`waitPoint`), else
+     back along the way it came (`backOff`: its trail, which no food can block), else round the food to the nearest
+     free floor (`waitRoute`). A kitten's old spot stops counting as held once it has gone home.
+  2. On big pictures a basket's bites form chains (each block uncovers the next), so most of its eight kittens stand
+     at the front waiting their turn: median 5.4 s, 90% 27 s, longest 69 s on level 451. A wait over 3 s is now spent
+     at home if the trip fits (`HOME_REST`, `tripHome`): the kitten walks back, jumps into its basket, rests and comes
+     out again, planned as a trial and kept only when that bite is at most 0.3 s later (`REST_LATE`). A kitten walled
+     in where it stands leaps out over the food rather than wait more than 1 s (`LEAP_RATHER`).
+  Result, every 50th level: 11.2% of busy frames (level 451 64% -> 12%, 351 48% -> 17%, 251 41% -> 10%). Levels play
+  faster: a tap every 0.5 s, median 110 s (was 121), 90% 228 s (was 255); 8 of 500 levels more than 10% slower (at
+  most +14%). Tried and dropped: leaping into holes rather than waiting (crowds the holes: worse), allowing a rest to
+  delay its bite by 1 or 2 s (slower, no less crowding), sending kittens home without the trial (crowding 9.5% but up
+  to +60% on some levels). `bonk_probe` now prints the share of busy frames with two kittens close.
+- **The spare cushion** (left open: 29 small snaps in 100 levels): a kitten whose joy hop (or tumble, or jump in) was
+  under way when the cushions spread out set off from the old place (the director moves every later piece in the
+  cushion row, but not the start of the one after a piece under way, and those end on the seat, which moves with the
+  basket). And a jump in after a walk home under way then started at the old place, as it must, but the stage added
+  the cushion row's slide on top (`Seg.kept` now). With the spare cushion 8 s in: 0 snaps in every 25th level (12
+  before these fixes, the home rest having added some).
+- **Mama** (owner: "it looks really stiff and unrealistic"): Fable's rework of her clips and rig (above) and its spec
+  for the game, wired in `Stage.mamaFrame`: cross-fades instead of cuts (0.35 s; 0.12 s into `perk`; a one-shot fades
+  back into `loaf` over 0.5 s from 0.3 s before its end); her head, not her body, follows the action
+  (`look_left` / `look_right` blended up to 0.85, in steps, back to rest 4 s after the last tap or bite; the body turns
+  at most 0.12 rad); idles every 6 to 11 s while she rests (ear flick, tail swish, glances down or up, a yawn at most
+  every 40 s); a perk when a level opens (not on a chapter's first level: the camera starts on her, she looks up as it
+  glides down, then down at the kittens), a nod when a basket fills, an ear flick at a sneeze now and then. Checked
+  headless over three levels: no bad values, she rests in `loaf` looking toward the board most of the time. Not seen.
+- **Rewind** (the last "vanishing" case of the audit): the director is reset from the rules, so every kitten out on the
+  board was gone in one frame, along with every basket the rules had already finished (its kittens still eating on
+  screen), and the remaining baskets could jump to another cushion (`reset` dropped the rules slot -> cushion mapping).
+  Now (Fable's beat, docs/09 "Yarn Rewind": yarn magic, nobody runs home): each kitten that was out stays frozen with
+  wide eyes, then hops and is gone in a puff of sugar and a lilac sparkle, in turn (at most 32, all gone by 0.45 s);
+  one whose basket is still waiting pops up on its seat with a little overshoot; a basket that leaves the cushions
+  goes in a puff; one squeak 60% of the time. Baskets keep their cushions. Checked headless on five levels: the
+  kittens' count matches, no basket moves cushion. Most kittens out at a rewind belong to baskets the rules had
+  finished, so few pop up: they puff away with their basket.
+- **Bonks nobody saw, kittens too fast** (owner: "i played 3 levels and didn't see any bonks. with lots of bowls
+  active, the kittens start moving so fast so maybe I miss all of them"). Two findings: on early levels every bonk was
+  the in-basket fallback, hidden in the pile; and the stage's own nudges (spreading waiting kittens, the slide back of a
+  bonk) were added on top of a full-speed run, so a kitten could be drawn at up to 15.7 kitten heights a second (its
+  run pace is 9). Now:
+  1. A speed limit on every nudge (`paceRoom`): a kitten is never drawn faster than 1.1 x its own pace (a nudge to the
+     side of a run costs little, one along it a lot). Fastest drawn over five levels tapped as fast as cushions allow:
+     9.9 (was 15.7). A strict limit at 1.0 x crowded more (16% of busy frames), so 1.1.
+  2. Fable's "Head bonk, made hard to miss" (docs/09) wired: the pair freezes 0.07 s on the touch, swells to 1.3
+     (overshoot 1.4), hops 0.3 kh, stays dazed 1.5 s, a halo sparkle at 0.95 s, a heart every time at 1.3 s, kittens
+     near by look round wide-eyed; in a basket the two rise 0.5 kh above the pile; music ducked, squeak and a short mew,
+     a buzz you feel ([22, 40, 12]).
+  3. When: two basket-mates on the move that touch bonk too while the level is behind its quota (out on the board); the
+     first bonk falls in a level's first 20 s (behind from 6 s with none); bonks at least 4 s apart (2 s when behind);
+     quota bonks wait for at most 14 kittens out and the nearer half of the board unless far behind; the in-basket
+     fallback is not used for the early first bonk until 20 s have gone by.
+  Measured (real stage headless; `bonk_probe` now keeps one clock across levels, as the game does): first bonk at 4 to
+  8 s on 14 of 15 levels (20 s on level 120); at least 3 a level, median 12 over every 25th level; about half out on
+  the board, half in a basket (the early levels mostly in a basket); crowding 11.0% of busy frames (median level).
+  4. The run pace slowed from 9 to 6.5 kitten heights a second (Fable's pick; owner: "21% longer is fine"), so the
+     fastest a kitten is drawn is 7.2. Lengths, a tap every 0.5 s: median 133 s (was 110), 90% 289 s (was 228),
+     longest 654 s (level 440). Every 25th level on the stage: bonks min 3, median 14; crowding 11.7%; no snaps.
+  Not yet seen on a phone.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
@@ -373,7 +456,8 @@ Vorbis, which older iPhones cannot play).
 6. Are 1.6 mm blocks on the largest pictures fine on your phone (any level from 301 on)?
 
 Answered on 2026-11-27: the owner's reviews ("Played: all good": smooth, sound fine, no level to change); local commits
-(yes); the Android app ("Only Web app for now": parked). Any level the owner later finds boring or unfair is one line in
+(yes); the Android app ("Only Web app for now": parked); later the run pace (slowed to 6.5: "21% longer is fine") and
+releases ("apk and github pages should always be pushed together"). Any level the owner later finds boring or unfair is one line in
 `OVERRIDES` (`src/assets/levels/campaign.ts`), then `npm run levels`.
 
 ## For Fable (revision list: add to it, do not fix assets in the game)

@@ -191,10 +191,29 @@ At start-up all clips are sampled at 30 frames a second into one float texture (
 | `stretch` | 0.90 s | no | waking stretch |
 | `pet` | 0.70 s | no | leans into a touch, eyes closed |
 | `snuggle` | 1.0 s | no | settling into the cuddle pile: two sleepy kneads and a yawn (to 0.4 s), then sinks and curls; ends on the first frame of `curl_sleep` |
-| `bonk` | 1.0 s | no | head bonk: forehead squash (0 to 0.07 s), rocked back on the rump with a rolling head and wide eyes (to 0.8 s), a quick shake |
+| `bonk` | 1.5 s | no | head bonk: forehead squash (0 to 0.07 s), rocked back on the rump with a rolling head and wide eyes (to 1.25 s), a quick shake |
 | `doze` | 3.2 s | yes | asleep in the basket pile: a squashed loaf, eyes shut, chin up; the head sinks to one side, the kitten catches itself (half-lids, an ear flick) and settles again |
 
-Mama's clips: `loaf` (3.5 s, slow blink), `look_down`, `look_up`, `worry`, `purr`, `comfort`, `ear_flick`, `perk`.
+Mama (reworked 2026-11-27; the owner: "really stiff and unrealistic"). One breath is 3.5 s and every looping clip of
+hers lasts a whole number of breaths, so any two blend in step on one clock. Under every clip runs the same living
+base: a breath with weight (5% of the body's height, in faster than out, belly on the floor so the back and head
+rise), head and front paws following half a beat late, her weight rolling from haunch to haunch every 7 s, the tail
+drifting from her side and its tip curling. Her tail has a joint now: the last two of its five puffs are the part
+`pawBL` (she shows no hind paws), riding on `tail` (`tailTip` in `mamaSpec`). Open eyes blink by themselves.
+
+| Clip | Length | Loops | What |
+|---|---|---|---|
+| `loaf` | 14 s | yes | the idle: a look to the side (4.3 to 5.9 s, the ear turning first), a look down at the kittens (9.6 to 10.5 s), a doze with one slow blink (11.6 to 13.2 s), three ear flicks, three tail-tip flicks, one shuffle of the paws |
+| `look_left`, `look_right` | 7 s | yes | head turned 0.55 radians to that side of the screen and a little down, ears forward: blended over `loaf` to follow the action |
+| `look_down`, `look_up` | 7 s | yes | head 0.42 down / 0.22 up with a tilt |
+| `worry` | 3.5 s | yes | head up and searching from side to side, airplane ears trembling, tail tip twitching, deeper breath, sad eyes |
+| `comfort` | 7 s | yes | leaning forward and down over the kittens, two slow blinks |
+| `purr` | 3.5 s | yes | eyes closed, a 12 Hz tremble, slow kneading with the front paws, the tail tip curling |
+| `perk` | 1.2 s | no | ears snap forward first, head and chest lift with an overshoot, wide eyes, tail tip up |
+| `nod` | 0.9 s | no | a small approving nod with closed, smiling eyes |
+| `ear_flick` | 0.6 s | no | the left ear flicks twice |
+| `tail_swish` | 1.4 s | no | the tail slides out and its tip sweeps twice |
+| `yawn` | 1.8 s | no | head back, mouth wide, ears back, eyes shut |
 
 ## 6. Food blocks (`art/blocks.ts`)
 
@@ -308,7 +327,7 @@ scale 1 / 0.6 / 0.3.
 | `fx.whistle` | Treat Whistle | three rings and three notes |
 | `fx.poof` | Spare Cushion, Yarn Rewind | 12 puffs |
 | `fx.tap` | every tap | ripple ring on the table |
-| `fx.bonk` | head bonk, once over each head (`at` = top of the head, `scale` = kitten height) | a soft flash, then three dizzy stars one after another (0.1, 0.26, 0.42 s) |
+| `fx.bonk` | head bonk, once over each head (`at` = top of the head, `scale` = kitten height, at least 0.85) | a white flash, an impact ring 1.5 wide, three stars thrown out, then three dizzy stars one after another (0.25, 0.5, 0.75 s) |
 | `ambient(world, time)` | every frame | dust, pollen, teapot steam, twinkles or snow by world (not on LOW) |
 
 "One cushion left" is not a particle effect: it is the coral rim glow of the cushion.

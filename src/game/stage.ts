@@ -49,10 +49,20 @@ const NUDGE_TURNS = [0, 0.8, -0.8, 1.57, -1.57, 2.3, -2.3];
 /** what a kitten does while it waits its turn out on the board */
 const WAIT_CLIPS = ['idle', 'peek_knead', 'look_up'];
 
+/** smoothstep of u over 0..1, clamped */
+const smooth01 = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+
 /** the fastest a crowd shuffle (stepping apart, side by side) moves a kitten, kitten heights a second: never a snap */
 const SHUFFLE_PACE = 6;
-/** A head bonk lasts this long (director seconds; the bonk clip's length). docs/09_JUICE_CHECKLIST.md "Head bonk". */
-const BONK = 1.0;
+/** ... and a kitten is never drawn moving faster than this times its top pace, shifts and all (owner: "so fast") */
+const PACE_SLACK = 1.1;
+/**
+ * A head bonk (docs/09_JUICE_CHECKLIST.md "Head bonk" and "made hard to miss"; director seconds): the pair freezes on
+ * the touch for BONK_FREEZE, then plays the bonk clip (BONK long); it stands still for BONK_HOLD in all.
+ */
+const BONK_FREEZE = 0.07;
+const BONK = 1.5;
+const BONK_HOLD = BONK_FREEZE + BONK;
 /** the fewest head bonks a level has (owner, 2026-11-27) */
 const BONKS_PER_LEVEL = 3;
 /** after a bonk, a kitten walking on steps aside from the one it bonked for this long */
@@ -67,6 +77,16 @@ interface CrowdOff {
   /** the shift drawn (x, z): follows off * on at no more than SHUFFLE_PACE */
   ax: number;
   az: number;
+  /** the bonk's step drawn (x, z), eased the same way */
+  bx: number;
+  bz: number;
+  /** where its timeline put it last frame (px, pz) and in which frame (pf); how far it is drawn moving this frame so
+   * far (vx, vz: its timeline, then the shifts on top), which the shifts may not take past PACE_SLACK x its top pace */
+  px: number;
+  pz: number;
+  pf: number;
+  vx: number;
+  vz: number;
   lift: number;
   /** director time its bonk started (-Infinity: none), pushed back along (rx, rz), sliding (1) or not (0), facing yaw */
   bonkAt: number;
@@ -81,6 +101,16 @@ interface CrowdOff {
   next: number;
   /** the kitten it bonked: it steps aside from that one while they pass */
   pass: VKitten | null;
+  /** its pose at the touch (held for BONK_FREEZE), whether it bonked in its basket, its halo shown */
+  fClip: string;
+  fTime: number;
+  fClipB: string | undefined;
+  fTimeB: number;
+  fBlend: number;
+  home: boolean;
+  halo: boolean;
+  /** a bonk next to it: wide eyes until then (render time) */
+  wideUntil: number;
 }
 /** the title's basket of sleeping kittens sits here on the board */
 const TITLE_Z = 1.2;
@@ -135,13 +165,38 @@ export class Stage {
   /** cushion row spacing changes (spare cushion): slides from the old count */
   private slotsFrom = 0;
   private slotsAt = -10;
+  /** director time of the spare cushion (the pieces planned from then have the new cushion places) */
+  private slotsNow = Infinity;
   private mamaYaw = -0.45;
   private peekLane = -1;
   private peekWait = false;
   private peekCells: number[] = [];
   private peekSpark = 0;
+  /**
+   * Mama (Fable's spec, docs/09_JUICE_CHECKLIST.md "Mama"; owner, 2026-11-27: "it looks really stiff and unrealistic"):
+   * her base clip and when it began, the one she is fading from, the fade, a change waiting for her head to come back
+   * (or for its moment), her head look (look_left / look_right over `loaf`), an idle glance, and the idle clock.
+   */
   private mamaClip = 'loaf';
   private mamaClipAt = 0;
+  private mamaFrom = 'loaf';
+  private mamaFromAt = 0;
+  private mamaFadeAt = -10;
+  private mamaFade = 0.35;
+  private mamaPending = '';
+  private mamaLater = { id: '', at: Infinity, fromLoaf: false };
+  private lookClip = 'look_left';
+  private lookBlend = 0;
+  private lookHeld = 0;
+  private lookHeldAt = -10;
+  private lookSetAt = -10;
+  /** the last tap or bite (her head turns back to rest 4 s after) */
+  private actAt = -10;
+  private glance = { clip: '', at: -10, hold: 0 };
+  private idleAt = 8;
+  private yawnAt = -100;
+  private mamaT = 0;
+  private mamaState: CritterState = { x: 0, y: 0, z: 0, yaw: 0, scale: 2.5, color: 12, clip: 'loaf', time: 0 };
   private celebrants: Celebrant[] = [];
   private sad = -1;
   private hintLane = -1;
@@ -186,6 +241,8 @@ export class Stage {
   /** head bonks in this level, and the level's blocks (for the quota) */
   levelBonks = 0;
   private levelBlocks = 1;
+  /** render time the level opened (the first bonk falls in its first 20 s) */
+  private levelAt = 0;
   /** director time of the previous bonk check (to spot a kitten that has just jumped home) */
   private bonkPrev = 0;
 
@@ -325,12 +382,15 @@ export class Stage {
       this.levelBonks = 0;
       this.bonkLast = -Infinity;
       this.bonkPrev = 0;
+      this.levelAt = this.time;
     }
     this.levelBlocks = Math.max(1, level.rows.join('').replace(/\./g, '').length);
     this.peekLane = -1;
     this.sad = -1;
     this.dim = 0;
     this.setMode('play');
+    // the level opens: Mama perks up (not on a chapter's first level: the camera starts on her then, and she looks up)
+    this.mamaSays('perk', 0.6);
     frameCamera(this.camera, this.aspect);
   }
 
@@ -382,6 +442,7 @@ export class Stage {
     // the cushion row slides to its new spacing (juice 43)
     this.slotsFrom = n - 1;
     this.slotsAt = this.time;
+    this.slotsNow = this.dir?.now ?? 0;
     this.ground.setTray(n);
   }
 
@@ -403,6 +464,7 @@ export class Stage {
   pop(x: number, y: number, color: number, material: string, magic: boolean): void {
     if (!this.level) return;
     this.actionX = (x - (this.level.w - 1) / 2) * this.blocks.cell;
+    this.actAt = this.time;
     this.blocks.claim(x, y, false);
     this.blocks.pop(x, y, this.time);
     cellToWorld(x, y, this.level.w, this.level.h, v);
@@ -482,10 +544,259 @@ export class Stage {
     this.hintAt = this.time;
   }
 
-  mamaSays(clip: string): void {
-    if (this.mamaClip === clip) return;
+  /**
+   * Mama does `clip` (cross-faded, once her head is back from looking), `delay` seconds from now; `fromLoaf`: only if
+   * she is resting in `loaf` then.
+   */
+  mamaSays(clip: string, delay = 0, fromLoaf = false): void {
+    if (delay > 0) {
+      this.mamaLater.id = clip;
+      this.mamaLater.at = this.time + delay;
+      this.mamaLater.fromLoaf = fromLoaf;
+      return;
+    }
+    if (fromLoaf && (this.mamaClip !== 'loaf' || this.mamaPending)) return;
+    // seen big while a chapter opens: no one-shot then (Fable)
+    if (clip === 'perk' && !this.reducedMotion && this.time - this.introAt < 2.8) return;
+    if (this.mamaClip === clip && !this.mamaPending) return;
+    this.mamaPending = clip;
+  }
+
+  /** A tap or a bite: Mama keeps an eye on the board (her head rests 4 s after the last one). */
+  mamaNotice(): void {
+    this.actAt = this.time;
+  }
+
+  // ---- Yarn Rewind (Fable's beat, docs/09_JUICE_CHECKLIST.md "Yarn Rewind") ----------------------------------------
+  // Yarn magic: nobody runs home. Each kitten that was out on the board hops and puffs away where it stood (sugar and
+  // a lilac sparkle) and pops up on its seat, in turn; all home by about 0.75 s. Kittens already in a basket are left.
+
+  /** the kittens that were out at the rewind (at most 32, nearest the camera first): as drawn then, and their seats */
+  private ghosts: { s: CritterState; at: number; puffed: boolean; slot: number; i: number }[] = [];
+  private rewindAt = -10;
+  /** rebuilt kittens popping up on their seats: when the pop starts */
+  private popIn = new Map<VKitten, number>();
+  /** a sparkle over each basket that gets kittens back, at the first pop */
+  private rewindSparks: { b: VBasket; at: number }[] = [];
+  /** how many crowd states the last frame filled */
+  private lastCrowd = 0;
+  /** the baskets on the cushions at the rewind: one that is not there after it (the undone basket, back in its lane, or
+   * one the rules had already finished) goes in a puff where it stood */
+  private rewindBaskets: { slot: number; x: number; y: number; z: number }[] = [];
+
+  /** Before the director is reset for a rewind: who was out, as drawn. Returns how many. */
+  rewindStart(): number {
+    this.ghosts.length = 0;
+    this.popIn.clear();
+    this.rewindSparks.length = 0;
+    this.rewindAt = this.time;
+    const dir = this.dir;
+    if (!dir || this.mode !== 'play') return 0;
+    const out: { s: CritterState; slot: number; i: number }[] = [];
+    for (let c = 0; c < this.lastCrowd; c++) {
+      const k = this.crowdK[c];
+      if (!k || this.atHome(k, dir.now)) continue;
+      out.push({ s: { ...this.crowd[c] }, slot: this.crowdB[c].slot, i: this.crowdI[c] });
+    }
+    this.rewindBaskets.length = 0;
+    for (const b of dir.baskets) {
+      if (dir.now < b.landAt || dir.now >= b.goneAt) continue;
+      const p = this.basketPos(b, dir.now, this.bpos);
+      if (p.on) this.rewindBaskets.push({ slot: b.slot, x: p.x, y: p.y, z: p.z });
+    }
+    out.sort((a, b) => b.s.z - a.s.z);
+    out.length = Math.min(out.length, 32);
+    const step = Math.min(0.03, 0.3 / Math.max(1, out.length));
+    out.forEach((g, k) => this.ghosts.push({ s: g.s, at: k * step, puffed: false, slot: g.slot, i: g.i }));
+    return out.length;
+  }
+
+  /** After the reset: the rebuilt kittens on those seats pop up in turn. */
+  rewindEnd(): void {
+    const dir = this.dir;
+    if (!dir) return;
+    for (const p of this.rewindBaskets) if (!dir.basketOn(p.slot)) this.fxAt('fx.poof', p.x, p.y + 0.5, p.z);
+    this.rewindBaskets.length = 0;
+    for (const g of this.ghosts) {
+      const b = dir.basketOn(g.slot);
+      const k = b?.kittens[g.i];
+      if (!b || !k) continue;
+      const at = this.rewindAt + (this.reducedMotion ? 0 : g.at) + 0.22;
+      if (!this.reducedMotion) this.popIn.set(k, at);
+      if (!this.rewindSparks.some((p) => p.b === b)) this.rewindSparks.push({ b, at });
+    }
+    if (this.reducedMotion) this.ghosts.length = 0;
+  }
+
+  /** A rebuilt kitten popping up on its seat: false while it is not there yet; scales and widens its eyes. */
+  private poppedIn(k: VKitten, s: CritterState): boolean {
+    if (!this.popIn.size) return true;
+    const at = this.popIn.get(k);
+    if (at === undefined) return true;
+    const u = this.time - at;
+    if (u < 0) return false;
+    // out-back: 0 to 1 over 0.22 s, a little over (1.1) on the way
+    if (u < 0.22) {
+      const x = u / 0.22 - 1;
+      s.scale *= 1 + 2.70158 * x * x * x + 1.70158 * x * x;
+    }
+    if (u < 0.63) s.eyes = EYES.wide;
+    else this.popIn.delete(k);
+    return true;
+  }
+
+  /** The kittens that were out: frozen, eyes wide, then a hop and gone in a puff. And the sparkles over the baskets. */
+  private drawGhosts(nk: number): number {
+    for (let i = this.rewindSparks.length - 1; i >= 0; i--) {
+      const p = this.rewindSparks[i];
+      if (this.time < p.at) continue;
+      this.fxAtBasket('fx.sparkle', p.b, 0xb79cf2, 1);
+      this.rewindSparks.splice(i, 1);
+    }
+    if (!this.ghosts.length) return nk;
+    let left = 0;
+    for (const g of this.ghosts) {
+      const u = (this.time - this.rewindAt - g.at) / 0.14;
+      if (u >= 1 || nk >= this.beans.capacity) continue;
+      left++;
+      const c = this.cs;
+      Object.assign(c, g.s);
+      c.eyes = EYES.wide;
+      if (u > 0) {
+        c.y += 0.25 * this.kh * (1 - (1 - u) * (1 - u));
+        c.scale *= 1 - u * u;
+      }
+      if (u >= 0.1 / 0.14 && !g.puffed) {
+        g.puffed = true;
+        if (this.tier !== 'low') this.fxAt('fx.sugar', g.s.x, 0.02, g.s.z, undefined, this.kh);
+        this.fxAt('fx.sparkle', g.s.x, g.s.y + this.kh * 0.5, g.s.z, 0xb79cf2, 0.8 * this.kh);
+      }
+      this.beans.set(nk++, c);
+    }
+    if (!left && this.time - this.rewindAt > 1) this.ghosts.length = 0;
+    return nk;
+  }
+
+  private mamaFadeTo(clip: string, fade: number): void {
+    this.mamaFrom = this.mamaClip;
+    this.mamaFromAt = this.mamaClipAt;
     this.mamaClip = clip;
     this.mamaClipAt = this.time;
+    this.mamaFadeAt = this.time;
+    this.mamaFade = fade;
+    this.mamaPending = '';
+  }
+
+  /** A clip's time for Mama: a loop runs on the stage clock (so two loops breathe in step), a one-shot from its start. */
+  private mamaTime(clip: string, at: number): number {
+    const info = this.mama.clips[clip];
+    return info && !info.loop ? this.time - at : this.time;
+  }
+
+  /**
+   * Mama, every frame (Fable's spec, docs/09 "Mama"): cross-fades between clips (0.35 s, 0.12 s into `perk`, a one-shot
+   * fading back into `loaf` over 0.5 s from 0.3 s before its end); her head, not her body, follows the action, in
+   * steps; idles every 6 to 11 s while she rests; the chapter-opening look up as the camera glides down from her.
+   */
+  private mamaFrame(dt: number): void {
+    const t = this.time;
+    // a clock that went back (a new stage clock): her timers start over
+    if (t < this.mamaT - 0.5) {
+      this.mamaClipAt = this.mamaFromAt = t;
+      this.mamaFadeAt = this.lookHeldAt = this.lookSetAt = this.actAt = this.glance.at = -10;
+      this.idleAt = t + 6;
+      this.yawnAt = -100;
+      if (this.mamaLater.at < Infinity) this.mamaLater.at = t;
+    }
+    this.mamaT = t;
+    if (t >= this.mamaLater.at) {
+      this.mamaLater.at = Infinity;
+      this.mamaSays(this.mamaLater.id, 0, this.mamaLater.fromLoaf);
+    }
+    const fading = t - this.mamaFadeAt < this.mamaFade;
+    // a one-shot fades back into her rest before it ends
+    const info = this.mama.clips[this.mamaClip];
+    if (!fading && info && !info.loop && t - this.mamaClipAt >= info.duration - 0.3) this.mamaFadeTo(this.mode === 'jam' ? 'comfort' : 'loaf', 0.5);
+    const intro = this.reducedMotion ? Infinity : t - this.introAt;
+    const resting = this.mamaClip === 'loaf' && !fading && !this.mamaPending;
+    // the head look: toward the action, in steps, back to rest 4 s after the last tap or bite; only while she rests
+    const glancing = t - this.glance.at < 1.1 + this.glance.hold;
+    if (resting && !glancing && intro > 2.8) {
+      const h = t - this.actAt > 4 ? 0 : Math.max(-1, Math.min(1, (this.actionX - LAYOUT.mama.x) * 0.12));
+      if ((Math.abs(h - this.lookHeld) > 0.25 || t - this.lookHeldAt > 1.2) && t - this.lookSetAt >= 0.6) {
+        this.lookHeld = h;
+        this.lookHeldAt = t;
+        this.lookSetAt = t;
+      }
+      const side = this.lookHeld < 0 ? 'look_left' : 'look_right';
+      let target = 0.85 * Math.abs(this.lookHeld);
+      if (side !== this.lookClip) {
+        // changing sides: back to the middle first
+        target = 0;
+        if (this.lookBlend <= 0.02) this.lookClip = side;
+      }
+      this.lookBlend += (target - this.lookBlend) * Math.min(1, dt * 3);
+    } else this.lookBlend += (0 - this.lookBlend) * Math.min(1, dt * 5);
+    // a change waits until her head is back
+    if (this.mamaPending && !fading && this.lookBlend <= 0.02 && !glancing) this.mamaFadeTo(this.mamaPending, this.mamaPending === 'perk' ? 0.12 : 0.35);
+    // idles while she rests
+    if (resting && !glancing && this.lookBlend < 0.15 && this.mode === 'play' && intro > 2.8 && t >= this.idleAt) {
+      this.idleAt = t + 6 + Math.random() * 5;
+      const r = Math.random();
+      if (r < 0.3) this.mamaSays('ear_flick');
+      else if (r < 0.55) this.mamaSays('tail_swish');
+      else if (r < 0.9) {
+        this.glance.clip = r < 0.75 ? 'look_down' : 'look_up';
+        this.glance.at = t;
+        this.glance.hold = 1.2 + Math.random() * 1.3;
+      } else if (t - this.yawnAt >= 40) {
+        this.yawnAt = t;
+        this.mamaSays('yawn');
+      } else this.mamaSays('ear_flick');
+    }
+    // her body turns only a little toward the action
+    this.mamaYaw += (-0.45 + Math.max(-0.12, Math.min(0.12, (this.actionX - LAYOUT.mama.x) * 0.02)) - this.mamaYaw) * Math.min(1, dt * 0.8);
+    const s = this.mamaState;
+    s.x = LAYOUT.mama.x;
+    s.y = LAYOUT.mama.y;
+    s.z = LAYOUT.mama.z;
+    s.yaw = this.mamaYaw;
+    s.scale = 2.5;
+    s.color = 12;
+    s.eyes = undefined;
+    s.clipB = undefined;
+    s.blend = 0;
+    if (t - this.mamaFadeAt < this.mamaFade) {
+      s.clip = this.mamaFrom;
+      s.time = this.mamaTime(this.mamaFrom, this.mamaFromAt);
+      s.clipB = this.mamaClip;
+      s.timeB = this.mamaTime(this.mamaClip, this.mamaClipAt);
+      s.blend = smooth01((t - this.mamaFadeAt) / this.mamaFade);
+    } else {
+      s.clip = this.mamaClip;
+      s.time = this.mamaTime(this.mamaClip, this.mamaClipAt);
+      if (this.mamaClip === 'loaf') {
+        if (intro < 1.8) {
+          // a new chapter: looking up at the camera as it glides down from her, then down at the kittens
+          s.clipB = 'look_up';
+          s.blend = 0.8 * (1 - (1 - (1 - intro / 1.8) ** 3));
+        } else if (intro < 2.8) {
+          s.clipB = 'look_down';
+          s.blend = 0.6 * Math.min(smooth01((intro - 1.8) / 0.2), smooth01((2.8 - intro) / 0.3));
+        } else if (glancing) {
+          const u = t - this.glance.at;
+          s.clipB = this.glance.clip;
+          s.blend = 0.8 * Math.min(smooth01(u / 0.5), smooth01((1.1 + this.glance.hold - u) / 0.6));
+        } else if (this.lookBlend > 0.001) {
+          s.clipB = this.lookClip;
+          s.blend = this.lookBlend;
+        }
+        s.timeB = t;
+      }
+    }
+    this.mama.set(0, s);
+    this.mama.count = 1;
+    this.mama.commit();
   }
 
   shimmer(): void {
@@ -645,6 +956,11 @@ export class Stage {
     const x = this.outX.get(k) ?? 0;
     if (Math.abs(x) > LAYOUT.boardW / 2 + 0.5) return false; // trotting off the table after a basket that left
     return k.segs.some((g) => g.t1 > t);
+  }
+  /** A kitten that has trotted off the table after its basket left (not drawn, on purpose). */
+  debugGone(k: VKitten): boolean {
+    const g = k.segs[k.segs.length - 1];
+    return !!g && g.k === 'off' && g.t1 <= (this.dir?.now ?? 0);
   }
 
   /** rest height of each seat of the pile last settled (settlePile) */
@@ -949,12 +1265,27 @@ export class Stage {
         break;
       }
     }
+    // the cushion row sliding to its new spacing (the spare cushion): a kitten on its way out of or into the basket goes
+    // with it, as its seat does (the director's plans already have the new places, except a piece under way then)
+    if ((seg.k === 'run' || seg.k === 'back' || seg.k === 'hopin') && seg.t0 >= this.slotsNow && !seg.kept) {
+      const sd = this.slideDx(b);
+      if (sd !== 0) s.x += sd * Math.max(0, Math.min(1, s.z - CORRIDOR_Z + 1));
+    }
     // in a tight gap between blocks a kitten squeezes smaller rather than overlap the food
     if (s.y < 0.05) s.scale = this.squeeze(s.x, s.z);
     return true;
   }
 
   private pt = [0, 0, 0, 0];
+  private slideA = new THREE.Vector3();
+  private slideB = new THREE.Vector3();
+
+  /** How far a basket's cushion still is from its new place while the cushion row slides (slotPos), or 0. */
+  private slideDx(b: VBasket): number {
+    if (b.slot < 0 || b.slot >= this.slotsFrom || this.time - this.slotsAt >= 0.35 || this.time < this.slotsAt) return 0;
+    const slots = this.ctrl?.slots ?? 5;
+    return this.slotPos(b.slot, slots, this.slideA).x - slotToWorld(b.slot, slots, this.slideB).x;
+  }
   private edge = [0, 0];
 
   /** Height of a leap over food (seg.leap) at the point alongPath last gave (this.pt). */
@@ -1034,6 +1365,7 @@ export class Stage {
    * Then all of this frame's basket kittens are drawn. Returns the new kitten count. `now` is the director's time.
    */
   private spread(n: number, nk: number, dt: number, now: number): number {
+    this.lastCrowd = n;
     const S = KITTEN_SPACING * this.kh;
     const X = this.crowdX;
     const Z = this.crowdZ;
@@ -1091,7 +1423,7 @@ export class Stage {
       const k = this.crowdK[i];
       let off = this.crowdOff.get(k);
       if (!off) {
-        off = { x: 0, z: 0, on: 0, ax: 0, az: 0, lift: 0, bonkAt: -Infinity, rx: 0, rz: 0, slide: 0, yaw: 0, plan: null, rolled: null, rolledAt: -Infinity, next: 0, pass: null };
+        off = { x: 0, z: 0, on: 0, ax: 0, az: 0, bx: 0, bz: 0, px: 0, pz: 0, pf: -10, vx: 0, vz: 0, lift: 0, bonkAt: -Infinity, rx: 0, rz: 0, slide: 0, yaw: 0, plan: null, rolled: null, rolledAt: -Infinity, next: 0, pass: null, fClip: "idle", fTime: 0, fClipB: undefined, fTimeB: 0, fBlend: 0, home: false, halo: false, wideUntil: -Infinity };
         this.crowdOff.set(k, off);
       }
       this.crowdOffs[i] = off;
@@ -1107,6 +1439,14 @@ export class Stage {
       // the nudge applies where there is room for it; where there is not, it fades out (and back in) rather than snap
       const fits = M[i] > 0 && (off.x * off.x + off.z * off.z) > 1e-8 && this.room(c.x + off.x, c.z + off.z) >= Math.max(KITTEN_RADIUS * this.kh * 0.62, Math.min(this.room(c.x, c.z), KITTEN_RADIUS * this.kh));
       off.on += ((fits ? 1 : 0) - off.on) * a;
+      // the shifts drawn on top of its timeline never take a kitten past its top pace (owner, 2026-11-27: "the kittens
+      // start moving so fast"): what its timeline moves it this frame comes first, the shifts get what is left
+      const cont = off.pf === this.pileFrame - 1;
+      off.vx = cont ? c.x - off.px : 0;
+      off.vz = cont ? c.z - off.pz : 0;
+      off.px = c.x;
+      off.pz = c.z;
+      off.pf = this.pileFrame;
       let sx = off.x * off.on - off.ax;
       let sz = off.z * off.on - off.az;
       const sm = Math.hypot(sx, sz);
@@ -1115,8 +1455,9 @@ export class Stage {
         sx *= cap / sm;
         sz *= cap / sm;
       }
-      off.ax += sx;
-      off.az += sz;
+      const f = this.paceRoom(off, sx, sz, dt);
+      off.ax += sx * f;
+      off.az += sz * f;
       if (Math.abs(off.ax) + Math.abs(off.az) > 1e-4) {
         c.x += off.ax;
         c.z += off.az;
@@ -1125,22 +1466,22 @@ export class Stage {
       X[i] = c.x;
       Z[i] = c.z;
     }
-    this.bonks(n, now, S);
+    this.bonks(n, now, S, dt);
     const O = this.crowdOffs;
     // kittens on the move leapfrog over the others (a quick hop: crossing or head on); the others duck. Two going the
     // same way never hop: they are running side by side (above), and a hop would last as long as they stay together
     for (let i = 0; i < n; i++) {
       if (M[i] <= 0) continue;
-      const bi = now - O[i].bonkAt < BONK;
+      const bi = now - O[i].bonkAt < BONK_HOLD;
       for (let j = i + 1; j < n; j++) {
         if (M[j] <= 0 || (!V[i] && !V[j])) continue;
         if (V[i] && V[j] && this.sameWay(C[i].yaw, C[j].yaw)) continue;
-        const bj = now - O[j].bonkAt < BONK;
+        const bj = now - O[j].bonkAt < BONK_HOLD;
         if (bi && bj) continue; // bonking each other
         const d = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
         if (d >= S) continue;
         // just bonked: stepping round each other, so no hop unless they are still squarely in the way
-        if ((O[i].pass === this.crowdK[j] || O[j].pass === this.crowdK[i]) && d > 0.7 * S && now - Math.max(O[i].bonkAt, O[j].bonkAt) < BONK + BONK_PASS) continue;
+        if ((O[i].pass === this.crowdK[j] || O[j].pass === this.crowdK[i]) && d > 0.7 * S && now - Math.max(O[i].bonkAt, O[j].bonkAt) < BONK_HOLD + BONK_PASS) continue;
         // round bodies: the hop rises as the two centres close in (a dome), so they never meet
         const v = Math.sqrt(1 - (d / S) * (d / S));
         // one sitting back from a bonk does not hop: the other one does, if it is on the move
@@ -1160,20 +1501,39 @@ export class Stage {
       const c = C[i];
       const off = O[i];
       const tb = now - off.bonkAt;
-      if (tb >= 0 && tb < BONK) {
-        // the bonk clip from its start, blended in over 0.05 s, facing the other one (its eyes are in the clip)
+      if (tb >= 0 && tb < BONK_HOLD) {
+        // Fable's "hard to miss" beat: frozen on the touch, then the bonk clip (blended in over 0.05 s), facing the
+        // other one; swollen to 1.3 (overshooting to 1.4) until it shakes it off; one little hop as it is pushed back;
+        // in its basket, lifted above the pile for the whole beat
         c.yaw = off.yaw;
-        if (tb < 0.05) {
+        if (tb < BONK_FREEZE) {
+          c.clip = off.fClip;
+          c.time = off.fTime;
+          c.clipB = off.fClipB;
+          c.timeB = off.fTimeB;
+          c.blend = off.fBlend;
+        } else if (tb < BONK_FREEZE + 0.05) {
           c.clipB = 'bonk';
-          c.timeB = tb;
-          c.blend = tb / 0.05;
+          c.timeB = tb - BONK_FREEZE;
+          c.blend = (tb - BONK_FREEZE) / 0.05;
         } else {
           c.clip = 'bonk';
-          c.time = tb;
+          c.time = tb - BONK_FREEZE;
           c.clipB = undefined;
           c.blend = 0;
         }
         c.eyes = undefined;
+        const big = tb < 0.08 ? 1 + 0.4 * smooth01(tb / 0.08) : tb < 0.16 ? 1.4 - 0.1 * smooth01((tb - 0.08) / 0.08) : tb < 1.25 ? 1.3 : 1.3 - 0.3 * smooth01((tb - 1.25) / 0.25);
+        c.scale *= big;
+        if (tb > 0.08 && tb < 0.38) c.y += 0.3 * this.kh * Math.sin((Math.PI * (tb - 0.08)) / 0.3);
+        if (off.home) c.y += 0.5 * this.kh * Math.min(smooth01(tb / 0.1), smooth01((BONK_HOLD - tb) / 0.25));
+        if (!off.halo && tb >= 0.95) {
+          off.halo = true;
+          this.fxAt('fx.sparkle', c.x, c.y + this.kh * 1.05 * big, c.z, 0xffe07a, Math.max(this.kh, 0.85));
+        }
+      } else if (this.time < off.wideUntil && L[i] === 0 && D[i] === 0) {
+        // standing near a bonk: wide eyes for a moment
+        c.eyes = EYES.wide;
       } else if (L[i] > 0) {
         if (L[i] > this.maxLift) this.maxLift = L[i];
         c.y += L[i] * 0.62 * this.kh;
@@ -1222,7 +1582,7 @@ export class Stage {
    * (Director.hold: walking home or off, or running to food it would wait at anyway): nothing hurries afterwards.
    * Also moves the kittens in or just after a bonk (crowdX/Z and the crowd states).
    */
-  private bonks(n: number, now: number, S: number): void {
+  private bonks(n: number, now: number, S: number, dt: number): void {
     const X = this.crowdX;
     const Z = this.crowdZ;
     const M = this.crowdMob;
@@ -1231,24 +1591,41 @@ export class Stage {
     const K = this.crowdK;
     // in a bonk: pushed back 0.3 kitten heights (0.08 to 0.38 s, easing out), forward again as it sets off, then half a
     // spacing to its own right while it passes the one it bonked
+    // The step drawn follows that at SHUFFLE_PACE at most, and fades where there is no room or the kitten is in the air
+    // (jumping into its basket): it used to switch off in one frame.
+    const cap = SHUFFLE_PACE * this.kh * dt;
     for (let i = 0; i < n; i++) {
       const o = O[i];
       const tb = now - o.bonkAt;
-      if (tb < 0 || tb >= BONK + BONK_PASS || !o.slide) continue;
       const c = C[i];
-      const u = tb < BONK ? Math.min(1, Math.max(0, (tb - 0.08) / 0.3)) : 0;
-      const back = tb < BONK ? 1 - (1 - u) * (1 - u) : Math.max(0, 1 - (tb - BONK) / 0.2);
-      let ox = o.rx * 0.3 * this.kh * back;
-      let oz = o.rz * 0.3 * this.kh * back;
-      if (tb >= BONK) {
-        // to its right as it faced the other one (its heading now would swing the step across when its way turns)
-        const r = Math.max(0, Math.min(1, (tb - BONK) / 0.2, (BONK + BONK_PASS - tb) / 0.2)) * 0.5 * S;
-        ox += Math.cos(o.yaw) * r;
-        oz -= Math.sin(o.yaw) * r;
+      let ox = 0;
+      let oz = 0;
+      if (tb >= 0 && tb < BONK_HOLD + BONK_PASS && o.slide && M[i] > 0) {
+        const u = tb < BONK_HOLD ? Math.min(1, Math.max(0, (tb - 0.08) / 0.3)) : 0;
+        const back = tb < BONK_HOLD ? 1 - (1 - u) * (1 - u) : Math.max(0, 1 - (tb - BONK_HOLD) / 0.2);
+        ox = o.rx * 0.3 * this.kh * back;
+        oz = o.rz * 0.3 * this.kh * back;
+        if (tb >= BONK_HOLD) {
+          // to its right as it faced the other one (its heading now would swing the step across when its way turns)
+          const r = Math.max(0, Math.min(1, (tb - BONK_HOLD) / 0.2, (BONK_HOLD + BONK_PASS - tb) / 0.2)) * 0.5 * S;
+          ox += Math.cos(o.yaw) * r;
+          oz -= Math.sin(o.yaw) * r;
+        }
+        if (this.room(c.x + ox, c.z + oz) < KITTEN_RADIUS * this.kh * 0.62) ox = oz = 0;
       }
-      if (this.room(c.x + ox, c.z + oz) < KITTEN_RADIUS * this.kh * 0.62) continue;
-      c.x += ox;
-      c.z += oz;
+      let sx = ox - o.bx;
+      let sz = oz - o.bz;
+      const sm = Math.hypot(sx, sz);
+      if (sm > cap) {
+        sx *= cap / sm;
+        sz *= cap / sm;
+      }
+      const f = this.paceRoom(o, sx, sz, dt);
+      o.bx += sx * f;
+      o.bz += sz * f;
+      if (Math.abs(o.bx) + Math.abs(o.bz) < 1e-4) continue;
+      c.x += o.bx;
+      c.z += o.bz;
       X[i] = c.x;
       Z[i] = c.z;
     }
@@ -1257,10 +1634,18 @@ export class Stage {
       this.fxAt('fx.heart', this.bonkHeart.x, this.bonkHeart.y, this.bonkHeart.z, 0xff9ec8, this.kh * 0.55);
     }
     if (!this.dir || this.reducedMotion || this.mode !== 'play') return;
+    // behind the quota (or no bonk yet 6 s into the level: the first falls in its first 20 s), and far behind; quota
+    // bonks wait for a calmer moment (at most 14 kittens out) and the nearer half of the board unless far behind
+    const behind = this.bonkBehind();
+    const eaten = 1 - this.dir.viewBlocks / Math.max(1, this.levelBlocks);
+    const far = this.levelBonks < this.bonksDue() - 1 || (this.levelBonks === 0 && this.time - this.levelAt > 20) || eaten > 0.9;
+    let out = 0;
+    for (let i = 0; i < n; i++) if (M[i] > 0) out++;
+    const calm = far || out <= 14;
     for (let i = 0; i < n; i++) {
-      if (M[i] <= 0 || now - O[i].bonkAt < BONK + BONK_PASS) continue;
+      if (M[i] <= 0 || now - O[i].bonkAt < BONK_HOLD + BONK_PASS) continue;
       for (let j = i + 1; j < n; j++) {
-        if (M[j] <= 0 || now - O[j].bonkAt < BONK + BONK_PASS) continue;
+        if (M[j] <= 0 || now - O[j].bonkAt < BONK_HOLD + BONK_PASS) continue;
         const oi = O[i];
         const oj = O[j];
         const d = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
@@ -1268,14 +1653,18 @@ export class Stage {
           if (oi.plan === K[j]) oi.plan = oj.plan = null;
           continue;
         }
-        const kind = this.bonkKind(i, j, d);
+        // behind the quota: two basket-mates on the move (setting off together, or on their way home) that touch bonk
+        // too, out on the board where it shows (the owner saw none: every one was the in-basket fallback below, hidden
+        // in the pile)
+        let kind = this.bonkKind(i, j, d);
+        if (!kind && d < S && this.crowdB[i] === this.crowdB[j] && behind && this.onTheMove(K[i], now) && this.onTheMove(K[j], now)) kind = 3;
         if (!kind) continue;
         if (oi.plan !== K[j]) {
           // the dice: once per meeting
           if (oi.rolled === K[j] && this.time - oi.rolledAt < 3) continue;
-          // behind the quota: shorter cooldowns, and no dice
-          const behind = this.levelBonks < this.bonksDue();
-          if (this.time - this.bonkLast < (behind ? 1 : 2.5) || this.time < oi.next - (behind ? 2 : 0) || this.time < oj.next - (behind ? 2 : 0)) continue;
+          // two bonks at least 4 s apart; behind the quota 2 s, no dice, in a calm moment near the camera
+          if (this.time - this.bonkLast < (behind ? 2 : 4) || this.time < oi.next - (behind ? 2 : 0) || this.time < oj.next - (behind ? 2 : 0)) continue;
+          if (behind && !far && (!calm || (Z[i] + Z[j]) / 2 < LAYOUT.pictureZ)) continue;
           // only a pair that can stop for it (checked again at the touch)
           if (!this.canBonk(i, now) || !this.canBonk(j, now)) continue;
           oi.rolled = K[j];
@@ -1295,25 +1684,21 @@ export class Stage {
           this.bonkLast = this.time;
           this.levelBonks++;
           this.onBonk?.();
-          if (Math.random() < 0.5) {
-            this.bonkHeart.at = now + 0.9;
-            this.bonkHeart.x = (X[i] + X[j]) / 2;
-            this.bonkHeart.y = this.kh * 1.2;
-            this.bonkHeart.z = (Z[i] + Z[j]) / 2;
-          }
+          this.heartAfterBonk(i, j, now);
         } else oi.plan = oj.plan = null;
       }
     }
     // still behind the quota: a kitten that has just jumped back into its basket bumps heads with a basket-mate that is
-    // at home (both sit still for the whole bonk: nothing is held or hurried)
-    if (this.levelBonks < this.bonksDue() && this.time - this.bonkLast >= 1) {
+    // at home (both sit still for the whole bonk: nothing is held or hurried); not for the early first bonk, which the
+    // board gets first, until 20 s have gone by
+    if ((far || this.levelBonks < this.bonksDue()) && calm && this.time - this.bonkLast >= 2) {
       for (let i = 0; i < n; i++) {
         const ki = K[i];
         const b = this.crowdB[i];
-        if (!ki || !b || now - O[i].bonkAt < BONK + BONK_PASS || !this.justHome(ki, now) || !this.stillFor(ki, now)) continue;
+        if (!ki || !b || now - O[i].bonkAt < BONK_HOLD + BONK_PASS || !this.justHome(ki, now) || !this.stillFor(ki, now)) continue;
         let mate = -1;
         for (let j = 0; j < n; j++) {
-          if (j === i || this.crowdB[j] !== b || !K[j] || now - O[j].bonkAt < BONK + BONK_PASS) continue;
+          if (j === i || this.crowdB[j] !== b || !K[j] || now - O[j].bonkAt < BONK_HOLD + BONK_PASS) continue;
           if (this.atHome(K[j], now) && this.stillFor(K[j], now)) {
             mate = j;
             break;
@@ -1325,10 +1710,33 @@ export class Stage {
         this.bonkLast = this.time;
         this.levelBonks++;
         this.onBonk?.();
+        this.heartAfterBonk(i, mate, now);
         break;
       }
     }
     this.bonkPrev = now;
+  }
+
+  /** Behind the level's bonk quota, or no bonk yet 6 s into the level (Fable: the first falls in its first 20 s). */
+  private bonkBehind(): boolean {
+    return this.levelBonks < this.bonksDue() || (this.levelBonks === 0 && this.time - this.levelAt > 6);
+  }
+
+  /** A heart over crowd kittens i and j, 1.3 s after their touch (Fable: always), above the lift of an in-basket bonk. */
+  private heartAfterBonk(i: number, j: number, now: number): void {
+    this.bonkHeart.at = now + 1.3;
+    this.bonkHeart.x = (this.crowdX[i] + this.crowdX[j]) / 2;
+    this.bonkHeart.y = Math.max(this.crowd[i].y, this.crowd[j].y) + this.kh * (this.crowdOffs[i].home ? 2.1 : 1.6);
+    this.bonkHeart.z = (this.crowdZ[i] + this.crowdZ[j]) / 2;
+  }
+
+  /** The kitten is running to food or walking home now (a run or back piece under way). */
+  private onTheMove(k: VKitten, now: number): boolean {
+    for (let j = k.segs.length - 1; j >= 0; j--) {
+      const g = k.segs[j];
+      if (g.t0 <= now && now < g.t1) return g.k === 'back' || g.k === 'run';
+    }
+    return false;
   }
 
   /** The kitten's jump into its basket ended since the last bonk check. */
@@ -1346,7 +1754,7 @@ export class Stage {
 
   /** Nothing starts for this kitten during a bonk from now. */
   private stillFor(k: VKitten, now: number): boolean {
-    return !k.segs.some((g) => g.t1 > now && g.t0 < now + BONK + 0.2);
+    return !k.segs.some((g) => g.t1 > now && g.t0 < now + BONK_HOLD + 0.2);
   }
 
   /**
@@ -1362,7 +1770,7 @@ export class Stage {
     const w = V[i] ? i : V[j] ? j : -1;
     if (w < 0) return 0;
     const s = w === i ? j : i;
-    return this.crowdMob[s] === 1 && this.crowdSlack[s] >= BONK + 0.15 && (w === i ? this.facing(i, dx, dz) : this.facing(j, -dx, -dz)) ? 2 : 0;
+    return this.crowdMob[s] === 1 && this.crowdSlack[s] >= BONK_HOLD + 0.15 && (w === i ? this.facing(i, dx, dz) : this.facing(j, -dx, -dz)) ? 2 : 0;
   }
 
   /** Crowd kitten k heads within 60 degrees of the direction (dx, dz) (a unit vector). */
@@ -1372,14 +1780,14 @@ export class Stage {
 
   /** Crowd kitten i can stop for a bonk now: it is not walking, or the director can hold its walk. */
   private canBonk(i: number, now: number): boolean {
-    return !this.crowdMove[i] || (this.dir?.canHold(this.crowdB[i], this.crowdI[i], now, BONK) ?? false);
+    return !this.crowdMove[i] || (this.dir?.canHold(this.crowdB[i], this.crowdI[i], now, BONK_HOLD) ?? false);
   }
 
   /** Crowd kitten a bonks kitten b: the director holds it (when walking), and the stars pop over its head. */
   private startBonk(a: number, b: number, now: number): void {
     const o = this.crowdOffs[a];
     const walking = this.crowdMove[a] === 1;
-    if (walking) this.dir!.hold(this.crowdB[a], this.crowdI[a], now, BONK);
+    if (walking) this.dir!.hold(this.crowdB[a], this.crowdI[a], now, BONK_HOLD);
     const dx = this.crowdX[a] - this.crowdX[b];
     const dz = this.crowdZ[a] - this.crowdZ[b];
     const d = Math.max(1e-6, Math.hypot(dx, dz));
@@ -1393,7 +1801,40 @@ export class Stage {
     o.pass = this.crowdK[b];
     o.next = this.time + 4;
     const c = this.crowd[a];
-    this.fxAt('fx.bonk', c.x, c.y + this.kh * 1.05, c.z, 0xffe07a, this.kh);
+    o.fClip = c.clip;
+    o.fTime = c.time;
+    o.fClipB = c.clipB;
+    o.fTimeB = c.timeB ?? 0;
+    o.fBlend = c.blend ?? 0;
+    o.home = this.atHome(this.crowdK[a], now);
+    o.halo = false;
+    this.fxAt('fx.bonk', c.x, c.y + this.kh * 1.05 * 1.3 + (o.home ? 0.5 * this.kh : 0), c.z, 0xffe07a, Math.max(this.kh, 0.85));
+    // the kittens standing close by look round, eyes wide
+    for (let i = 0; i < this.lastCrowd; i++) {
+      if (i === a || i === b || this.crowdMove[i]) continue;
+      if (Math.hypot(this.crowdX[i] - c.x, this.crowdZ[i] - c.z) < 2.5 * this.kh) this.crowdOffs[i].wideUntil = this.time + 0.6;
+    }
+  }
+
+  /**
+   * How much of a shift step (sx, sz) a kitten may take this frame (0..1) without being drawn moving faster than
+   * PACE_SLACK x its top pace, given how far it moves already (o.vx, o.vz), which then includes the step. A step to the
+   * side of a run costs little speed, one along it a lot.
+   */
+  private paceRoom(o: CrowdOff, sx: number, sz: number, dt: number): number {
+    const lim = PACE_SLACK * TUNING.runPace * this.kh * dt * (this.dir?.speed ?? 1);
+    const ss = sx * sx + sz * sz;
+    if (ss < 1e-12) return 1;
+    const vs = o.vx * sx + o.vz * sz;
+    const vv = o.vx * o.vx + o.vz * o.vz;
+    let f = 1;
+    if (vv + 2 * vs + ss > lim * lim) {
+      const disc = vs * vs - ss * (vv - lim * lim);
+      f = disc < 0 ? 0 : Math.max(0, Math.min(1, (-vs + Math.sqrt(disc)) / ss));
+    }
+    o.vx += sx * f;
+    o.vz += sz * f;
+    return f;
   }
 
   /** Two headings (yaw, atan2(dx, dz)) less than 60 degrees apart. */
@@ -1509,7 +1950,7 @@ export class Stage {
           // gone off to the win's zoomies (startCelebration)
           if (this.mode === 'win' && this.joined.has(k)) return;
           const cs = this.crowd[nc] ?? (this.crowd[nc] = { x: 0, y: 0, z: 0, yaw: 0, scale: 1, color: 1, clip: 'idle', time: 0 });
-          if (nk + nc < this.beans.capacity && this.sampleKitten(b, i, k, now, cs)) {
+          if (nk + nc < this.beans.capacity && this.sampleKitten(b, i, k, now, cs) && this.poppedIn(k, cs)) {
             this.crowdK[nc] = k;
             if (nc >= this.crowdMob.length) this.growCrowd();
             this.crowdMove[nc] = this.moving ? 1 : 0;
@@ -1525,6 +1966,8 @@ export class Stage {
         });
       }
       nk = this.spread(nc, nk, dt, now);
+      this.lastCrowd = nc;
+      nk = this.drawGhosts(nk);
       // for the checks (tools/bonk_probe.ts): the kittens drawn out on the board this frame, and where
       this.outNow.clear();
       for (let j = 0; j < nc; j++) {
@@ -1634,15 +2077,7 @@ export class Stage {
     this.beans.commit();
 
     // ---- Mama ----
-    const mt = this.time - this.mamaClipAt;
-    const mClip = this.mamaClip;
-    const mInfo = this.mama.clips[mClip];
-    if (mInfo && !mInfo.loop && mt > mInfo.duration + 0.4) this.mamaSays(this.mode === 'jam' ? 'comfort' : 'loaf');
-    // Mama turns her head toward the action (juice 30)
-    this.mamaYaw += (-0.45 + Math.max(-0.3, Math.min(0.3, (this.actionX - LAYOUT.mama.x) * 0.05)) - this.mamaYaw) * Math.min(1, dt * 2);
-    this.mama.set(0, { x: LAYOUT.mama.x, y: LAYOUT.mama.y, z: LAYOUT.mama.z, yaw: this.mamaYaw, scale: 2.5, color: 12, clip: this.mamaClip, time: mInfo && !mInfo.loop ? mt : this.time });
-    this.mama.count = 1;
-    this.mama.commit();
+    this.mamaFrame(dt);
 
     this.badges.end();
     this.blocks.update(time);
@@ -1926,6 +2361,10 @@ export class Stage {
     let u = this.time - c.at;
     const [sx, sz] = [c.pts[c.pts.length - 2], c.pts[c.pts.length - 1]];
     const face = Math.atan2(c.tx - sx, c.tz - sz);
+    // its sleeping spot and pose (titleScene), for the frame it is back
+    const hx = cs.x;
+    const hz = cs.z;
+    const hyaw = cs.yaw;
     // the treat twinkles until it is eaten
     if (u < c.wake + c.run + 0.26 && this.time > c.spark) {
       c.spark = this.time + 0.3;
@@ -1990,12 +2429,20 @@ export class Stage {
       cs.full = 0.9;
       return;
     }
+    // home: drawn on its own spot (it used to be drawn asleep at the treat for this one frame: owner, 2026-11-27,
+    // "they teleport too")
+    cs.x = hx;
+    cs.z = hz;
+    cs.yaw = hyaw;
     this.chase = null;
   }
 
   /** Title: the finger poked kitten i. It reacts (each poke the next reaction); returns the sound to play. */
   pokeTitle(i: number): string {
     if (this.chase?.i === i) return 'vox.chirp';
+    // mid-zoomies it finishes its loop (cut short, it was back on its spot in a blink)
+    const was = this.tAct[i];
+    if (was && was.clip === 'zoomies' && this.time - was.at < was.dur) return 'vox.chirp';
     const n = (this.tPokes[i] = (this.tPokes[i] ?? -1) + 1);
     const list = i < 3 ? POKES.filter((p) => p.basket) : POKES;
     const p = list[n % list.length];

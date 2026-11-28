@@ -122,8 +122,11 @@ test('head bonks: a kitten held for one stops, then walks on at its own pace; th
           b.kittens.forEach((k, i) => {
             if (rng() < 0.3 && d.canHold(b, i, d.now, 1)) {
               const free = k.free;
+              // a kitten running to food spends time it would have waited anyway: nothing after it moves; one walking
+              // home or off is exactly 1 s later
+              const running = k.segs.some((g) => g.k === 'run' && g.t0 <= d.now && d.now < g.t1);
               assert.ok(d.hold(b, i, d.now, 1), `${lv.id}: canHold but not hold`);
-              assert.ok(Math.abs(k.free - free - 1) < 1e-9, `${lv.id}: a held kitten is not exactly 1 s later`);
+              assert.ok(Math.abs(k.free - free - (running ? 0 : 1)) < 1e-9, `${lv.id}: a held kitten is ${(k.free - free).toFixed(3)} s later`);
               holds.set(k, (holds.get(k) ?? 0) + 1);
               held++;
             }
