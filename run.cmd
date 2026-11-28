@@ -1,5 +1,5 @@
 @echo off
-rem Starts Crumbkins on this PC. Open the address that starts with http://192.168. in Chrome on the phone
+rem Starts Kitten Snacks on this PC. Open the address that starts with http://192.168. in Chrome on the phone
 rem (phone and PC on the same network). Close this window to stop it.
 cd /d "%~dp0"
 if not exist node_modules (
@@ -8,7 +8,7 @@ if not exist node_modules (
   exit /b 1
 )
 echo.
-echo   Crumbkins: open the http://192.168... address below on the phone.
+echo   Kitten Snacks: open the http://192.168... address below on the phone.
 echo   The asset lab is the same address with /lab.html at the end.
 echo.
 rem the finished build (fast on the phone); for work on the code use "npm run dev" instead

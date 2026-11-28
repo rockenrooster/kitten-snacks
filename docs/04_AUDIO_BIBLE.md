@@ -1,4 +1,4 @@
-# CRUMBKINS — Audio Bible and Sound List
+# KITTEN SNACKS — Audio Bible and Sound List
 
 Nothing is recorded. Every sound is synthesised by code in `tools/audio/` (plain TypeScript maths, no browser needed),
 written to OGG files in `public/audio/` by `npm run audio`, and listed in `src/assets/audio/manifest.ts`. The game only

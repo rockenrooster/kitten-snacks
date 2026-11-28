@@ -1,4 +1,4 @@
-# CRUMBKINS — Risks, Mitigations, and What to Cut First
+# KITTEN SNACKS — Risks, Mitigations, and What to Cut First
 
 ## 1. Risks
 

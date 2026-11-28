@@ -1,4 +1,8 @@
-# CRUMBKINS — notes for Claude sessions
+# KITTEN SNACKS — notes for Claude sessions
+
+The game is called **Kitten Snacks** (owner, 2026-11-27; the working title was Crumbkins). On purpose, the old name
+stays in ids: the app id `dev.crumbkins.game`, the save key `crumbkins.save.v1`, the Java package and this folder
+(`Android_Games\Crumbkins`), so installed apps and saved progress carry over.
 
 Read `docs/PROGRESS.md` first (what exists, as built, and the open questions), then the numbered documents in `docs/`
 by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio, `06` levels, `09` juice, `10` risks.
@@ -25,7 +29,7 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | Production build | `npm run build` |
 | Publish to GitHub Pages (commit on master first) | `node tools/publish.mjs "what changed"` |
 | Scripted screenshots and checks (dev server running): `--set m1`, `m2`, `m3`, `layout --size 360x640@3`, `playthrough`, `stress`, `crowd` (frames where two kittens overlap), `kittens` | `npm run shots -- --set m1` |
-| Android debug APK into `apk\crumbkins-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
+| Android debug APK into `apk\kitten-snacks-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
 | Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
 | How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
 | The stage played headless: bonks per level (at least 3), kittens that vanish or jump, eaten blocks back after a graphics change | `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap]` |
@@ -48,8 +52,8 @@ imports with the `.ts` extension.
   to type.
 - **Ask first** for anything that downloads (including `npm install` of a new package and a JDK), publishes, pushes,
   or changes system settings. Remote (owner, 2026-11-27: "publish to github pages"): the public repository
-  `rockenrooster/crumbkins`; `node tools/publish.mjs` publishes master (its own one-commit-per-publish history, a
-  check for personal details first) and GitHub builds the web app at https://rockenrooster.github.io/crumbkins/.
+  `rockenrooster/kitten-snacks`; `node tools/publish.mjs` publishes master (its own one-commit-per-publish history, a
+  check for personal details first) and GitHub builds the web app at https://rockenrooster.github.io/kitten-snacks/.
   Never push master itself: its old commits hold phone serials and paths.
 - **Addresses for the owner**: the PC's LAN address (the `http://192.168...` one `run.cmd` prints), never `localhost`. Ports
   8080, 8091, 8092, 8093 belong to the other games; this one is 8094.

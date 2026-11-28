@@ -21,7 +21,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 #screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #screen:empty { display: none; }
 .title { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--ck-unit) * 3 + env(safe-area-inset-top)) 16px calc(var(--ck-unit) * 3 + env(safe-area-inset-bottom)); }
-.logo { font-size: calc(var(--ck-unit) * 3.1); color: #fff; letter-spacing: 0.04em; text-shadow: 0 4px 0 var(--ck-pink-deep), 0 8px 18px var(--ck-shadow); transform: rotate(-3deg); margin: 0; }
+.logo { font-size: calc(var(--ck-unit) * 3.1); line-height: 0.95; text-align: center; color: #fff; letter-spacing: 0.04em; text-shadow: 0 4px 0 var(--ck-pink-deep), 0 8px 18px var(--ck-shadow); transform: rotate(-3deg); margin: 0; }
 .logo small { display: block; font-size: 0.32em; letter-spacing: 0.12em; color: var(--ck-cocoa); text-shadow: 0 2px 0 #fff; text-align: center; transform: rotate(3deg); }
 .shelf { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, rgba(255, 247, 234, 0.97), rgba(255, 238, 214, 0.97)); padding: calc(var(--ck-unit) * 0.7 + env(safe-area-inset-top)) 12px calc(var(--ck-unit) * 0.6 + env(safe-area-inset-bottom)); box-sizing: border-box; pointer-events: auto; }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

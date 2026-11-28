@@ -1,4 +1,4 @@
-# Crumbkins
+# Kitten Snacks
 
 A relaxing puzzle about feeding baby kittens. Each level is a pixel-art food picture made of little blocks. Tap a
 basket: its kittens tumble out and eat every block of their colour they can reach. There are only a few cushions for
@@ -25,16 +25,16 @@ In the lab, the tabs along the top switch between: the **Beauty shot** (what a l
 **Food**, **Effects**, **Worlds**, **Sound** (tap a button to hear a sound; nothing plays by itself), **Interface**
 and **Levels** (all 500 pictures; tap one to see it staged).
 
-**Anywhere, in a browser:** https://rockenrooster.github.io/crumbkins/ (on a phone the game goes full screen on the
+**Anywhere, in a browser:** https://rockenrooster.github.io/kitten-snacks/ (on a phone the game goes full screen on the
 first touch; on an iPhone, Share, then Add to Home Screen).
 
 **On the phone in Chrome from this PC:** double-click `run.cmd` on the PC, then open the
 `http://192.168...:8094/` address it prints on the phone (phone on the PC's hotspot). Tap Play: the game goes full
 screen. In Chrome's menu, "Add to Home screen" gives it an icon that opens full screen.
 
-**On the phone as an app (parked for now):** double-click `build-apk.cmd` (about a minute); it makes `apk\crumbkins-debug.apk`.
+**On the phone as an app (parked for now):** double-click `build-apk.cmd` (about a minute); it makes `apk\kitten-snacks-debug.apk`.
 Copy that file to the phone and open it to install (allow "install unknown apps" for your file manager once), or ask
-Claude to install it over the cable. The app is called Crumbkins; it works without internet. `low`, `mid`, `high` change the graphics quality and
+Claude to install it over the cable. The app is called Kitten Snacks; it works without internet. `low`, `mid`, `high` change the graphics quality and
 `W1` to `W5` the world.
 
 ## Build the game

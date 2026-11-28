@@ -1,4 +1,4 @@
-# CRUMBKINS — Game Design Document
+# KITTEN SNACKS — Game Design Document
 
 Normative code for section 2: `src/sim/rules.ts` (already written and tested, `npm test`). If this text and that file ever
 disagree, the file wins and this text gets fixed.

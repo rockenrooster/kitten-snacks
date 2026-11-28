@@ -1,4 +1,4 @@
-# CRUMBKINS — Engineer Milestones
+# KITTEN SNACKS — Engineer Milestones
 
 For Claude Opus 5.5, working alone. Five milestones, in this order. Each ends with a build the owner plays on the
 phone and a short list of what to look and listen for. Do not start a milestone before the previous one's acceptance

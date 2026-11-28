@@ -250,7 +250,7 @@ export function checkLevels(levels: LevelFile[] = JSON.parse(fs.readFileSync(OUT
 
 function writeReport(levels: LevelFile[]): void {
   const worlds = ['', 'Sunny Bakery', 'Orchard Picnic', 'Rainy Tea Room', 'Starlight Sweet Shop', 'Snowy Cocoa Cabin'];
-  let md = '# CRUMBKINS — Level Report\n\nWritten by `npm run levels`. Do not edit by hand.\n\n';
+  let md = '# KITTEN SNACKS — Level Report\n\nWritten by `npm run levels`. Do not edit by hand.\n\n';
   md += `${levels.length} levels in ${Math.ceil(levels.length / PER_CHAPTER)} chapters of ${PER_CHAPTER}. Score: 0 cannot be lost .. 100 needs a plan from the first tap (level pipeline, section 5).\n`;
   md += '"One order" = the solver proved that exactly one tap order wins.\n\n';
   md += '| Chapter | World | Levels | Grid, smallest to largest | Colours | Blocks | Baskets | Score, lowest to highest |\n|---|---|---|---|---|---|---|---|\n';

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Crumbkins</string>
-    <string name="title_activity_main">Crumbkins</string>
+    <string name="app_name">Kitten Snacks</string>
+    <string name="title_activity_main">Kitten Snacks</string>
     <string name="package_name">dev.crumbkins.game</string>
     <string name="custom_url_scheme">dev.crumbkins.game</string>
 </resources>

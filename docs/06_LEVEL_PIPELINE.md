@@ -1,4 +1,4 @@
-# CRUMBKINS — Level Pipeline
+# KITTEN SNACKS — Level Pipeline
 
 A picture grid goes in, basket lanes come out, and a solver proves the level can be won and scores how hard it is.
 **No level ships without passing the gates in section 6.** The built result is `docs/LEVEL_REPORT.md` (500 levels).

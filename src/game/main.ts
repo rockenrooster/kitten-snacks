@@ -1,5 +1,5 @@
 /**
- * CRUMBKINS — the game. Screens: title, shelf (chapters of 20 levels), level, album; cards: pause, win, fail;
+ * KITTEN SNACKS — the game. Screens: title, shelf (chapters of 20 levels), level, album; cards: pause, win, fail;
  * the settings sheet. Owns the loop: input -> controller -> director -> juice -> stage.
  *
  * URL parameters: level=N (start there), debug=1 (debug panel), tier=low|mid|high, shot=<name> (scripted screenshots,
@@ -996,7 +996,7 @@ class App {
     const lastDone = Math.max(1, Math.min(LEVEL_COUNT, upto - 1));
     this.stage.showPicture(null, 'title');
     this.stage.applyWorld(levelByNumber(lastDone).world);
-    html($('screen'), `<div class="title"><h1 class="logo">Crumbkins<small>kittens love snacks</small></h1><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button>${this.homeScreenHint()}</div>`);
+    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button>${this.homeScreenHint()}</div>`);
     $('screen').onclick = (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
       if (!t) return;

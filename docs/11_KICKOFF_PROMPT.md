@@ -1,11 +1,11 @@
-# CRUMBKINS — Kickoff Prompt for the Engineer
+# KITTEN SNACKS — Kickoff Prompt for the Engineer
 
 Paste everything below the line into a new Claude Opus 5.5 session whose working folder is
 `D:\Stuff\DevFolder\Android_Games\Crumbkins`.
 
 ---
 
-You are Claude Opus 5.5, the only engineer on **Crumbkins**, an original Android puzzle game. You start with no
+You are Claude Opus 5.5, the only engineer on **Kitten Snacks**, an original Android puzzle game. You start with no
 knowledge of earlier conversations. Everything you need is in this folder.
 
 ## What the game is

@@ -1,4 +1,4 @@
-# CRUMBKINS — Vision
+# KITTEN SNACKS — Vision
 
 Working title. Planning pass by Claude Fable 5.2, 2026-11-26. Engineer: Claude Opus 5.5, afterwards.
 
@@ -32,7 +32,7 @@ Working title. Planning pass by Claude Fable 5.2, 2026-11-26. Engineer: Claude O
 
 ## Questions for the owner (answers change the marked parts)
 
-1. **Name.** Is "Crumbkins" good? Alternatives below. *Changes: titles, app id, icon.*
+1. **Name.** Settled: the owner renamed the game from the working title Crumbkins to "Kitten Snacks" (2026-11-27). The app id `dev.crumbkins.game` and the save key stay, so installed apps and progress carry over.
 2. **Reference.** Do you have a screenshot or video of the ant game you have in mind? I designed from your written
    rules; a picture would confirm the tray and lane layout. *Changes: layout in GDD 4 and art bible 4, maybe difficulty.*
 3. **Your phone.** Is the Moto One 5G Ace the right "must be 60 fps" phone, or do you play on another one?
@@ -45,7 +45,7 @@ Working title. Planning pass by Claude Fable 5.2, 2026-11-26. Engineer: Claude O
 
 ## The game in one page
 
-**Crumbkins** is a relaxing colour-sort puzzle about feeding baby kittens. Each level is a pixel-art food picture built
+**Kitten Snacks** is a relaxing colour-sort puzzle about feeding baby kittens. Each level is a pixel-art food picture built
 from little blocks of cake, jelly and frosting, lying on a serving board in a sunlit miniature world. Baskets of
 kittens wait in lanes. Tap a basket: it hops onto a cushion, the kittens tumble out in a pile, scamper to the picture
 and nibble away every block of their colour they can reach. Full kittens waddle home and curl up. Hungry ones with
@@ -74,7 +74,7 @@ genre idea (creatures eat a block picture, limited holding slots) is shared with
 
 | Name | Why | Risk |
 |---|---|---|
-| **Crumbkins** (working title) | crumbs + kin + the "-kins" of small cute things; one word like the other games | none found in a quick search |
+| **Crumbkins** (the working title until 2026-11-27) | crumbs + kin + the "-kins" of small cute things; one word like the other games | none found in a quick search |
 | **Mewnchies** | mew + munchies; says the whole game in one word | reads close to a snack brand name |
 | **Biscuit Paws** | kneading is "making biscuits": kittens and baked goods in two words | two words; "Bread Kittens" exists as a game |
 

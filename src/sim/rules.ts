@@ -1,5 +1,5 @@
 /**
- * CRUMBKINS rules — the single source of truth (docs/02_GAME_DESIGN.md section 2).
+ * KITTEN SNACKS rules — the single source of truth (docs/02_GAME_DESIGN.md section 2).
  * Pure and deterministic: no DOM, no three.js, no Math.random, no clocks.
  * The game, the level generator and the solver all run this file.
  *

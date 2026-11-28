@@ -1,4 +1,4 @@
-# CRUMBKINS — Technical Spec
+# KITTEN SNACKS — Technical Spec
 
 ## 1. Stack (one choice)
 
@@ -235,7 +235,7 @@ Download size of the APK: under 15 MB (the art is code: about 0.3 MB of script w
 - **On the PC**: double-click `run.cmd` (the engineer adds it in milestone 1; until then: `npm run dev` in this folder). It starts the game and prints two
   addresses. Open the one that starts with `http://192.168.` in Chrome on the phone (phone and PC on the same network).
 - **On the phone as an app** (from milestone 4): the engineer installs the APK over the cable or Wi-Fi debugging; the
-  icon "Crumbkins" appears like any other app.
+  icon "Kitten Snacks" appears like any other app.
 - **The asset lab**: the same address with `/lab.html` at the end.
 
 ### 9.2 For the engineer

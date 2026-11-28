@@ -1,6 +1,6 @@
 {
   "appId": "dev.crumbkins.game",
-  "appName": "Crumbkins",
+  "appName": "Kitten Snacks",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#f6dcc4",

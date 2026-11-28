@@ -1,4 +1,4 @@
-# CRUMBKINS — Juice Checklist
+# KITTEN SNACKS — Juice Checklist
 
 Every small feedback effect, as one row: what the player sees, hears and feels. The engineer wires these in
 `src/game/juice.ts` (one table from event to asset ids) and ticks the box when it is on screen and checked. Voice chances were raised on 2026-11-27 (owner: "Not hearing a lot of

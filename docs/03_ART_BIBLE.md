@@ -1,4 +1,4 @@
-# CRUMBKINS — Art Bible and Asset List (as built)
+# KITTEN SNACKS — Art Bible and Asset List (as built)
 
 Every art asset is code or data: meshes built by functions, shaders, palettes, pixel grids, animation as functions of
 time. Nothing is painted, nothing is downloaded. The values live in `src/assets/`; this document explains them and was

@@ -1,4 +1,4 @@
-# CRUMBKINS — Progress
+# KITTEN SNACKS — Progress
 
 Read this first. It says what really exists, how it was checked, and what was not.
 
@@ -16,7 +16,7 @@ Read this first. It says what really exists, how it was checked, and what was no
 | M2 Vertical slice | Opus | **built**: audio engine (buses, limiter, voice limits, munch bed, stems by progress), haptics, juice table, win and fail sequences. Unheard; phone frame times not measured |
 | M3 Content and menus | Opus | **built**: 500 levels, title, shelf (25 chapters), win/fail/pause cards, settings sheet, album with sculpture view, boosters with the Treat Jar, intros at 5/8/11, kindness rule, tutorial paw (levels 1 to 3), saves with backup, Mama's hints, chapter camera move |
 | Web app | Opus | **the owner's choice for now (2026-11-27: "Only Web app for now")**: `run.cmd` builds and serves the finished game on port 8094 (`npm run serve`); on a phone, Play goes full screen in portrait; `manifest.webmanifest` lets it be added to the home screen and open full screen. The production build passes the screenshot set and the 500-level playthrough |
-| M4 Android | Opus | **parked by the owner** (web app only for now). Built, never run on a phone: Capacitor 6 (owner's choice, JDK 17), `android/`, debug APK 11.7 MB (`build-apk.cmd` -> `apk\crumbkins-debug.apk`, id `dev.crumbkins.game.dev`), portrait, immersive, back button, pause/resume, haptics plugin, icon and splash from the icon scene, tier detection and frame-time governor. No phone was connected: the acceptance numbers (frame times, soak, cold start) are still to measure |
+| M4 Android | Opus | **parked by the owner** (web app only for now). Built, never run on a phone: Capacitor 6 (owner's choice, JDK 17), `android/`, debug APK 11.7 MB (`build-apk.cmd` -> `apk\kitten-snacks-debug.apk`, id `dev.crumbkins.game.dev`), portrait, immersive, back button, pause/resume, haptics plugin, icon and splash from the icon scene, tier detection and frame-time governor. No phone was connected: the acceptance numbers (frame times, soak, cold start) are still to measure |
 | Owner's notes, 2026-11-27 afternoon | Opus | **done** (below, "Kitten pass"): kittens walk round food and baskets, never sped up, never stand in one another, queue with idle animations, leap into walled-in holes; hearts the right way up; higher mews; a title screen to play with. Not yet seen by the owner |
 | M5 Polish | Opus | **done; owner's playtest passed 2026-11-27 ("Played: all good")**: layouts at 1080x2400, 1080x1920, 1264x2780, 1200x1920; juice checklist 55 of 56 rows (`docs/09`; the yarn-ball prop does not exist); every level in its target band; both palettes checked on one level of every chapter; text contrast at least 4.5:1, icons outlined; kittens' scamper follows the distance run (no sliding). Open: the owner's balance notes, the final mix on the phone, the owner's playthrough |
 
@@ -230,8 +230,8 @@ adorable, we can do better." Design and numbers: art bible 4.1.
 ## GitHub Pages (2026-11-27)
 
 Owner: "can we publish to github pages too and have it work? if so then do it". The web app is static files with
-relative paths, so it runs from a sub-folder: https://rockenrooster.github.io/crumbkins/ (public repository
-`rockenrooster/crumbkins`, like the owner's other games). `.github/workflows/pages.yml` builds it with `npm run build`
+relative paths, so it runs from a sub-folder: https://rockenrooster.github.io/kitten-snacks/ (public repository
+`rockenrooster/kitten-snacks`, like the owner's other games). `.github/workflows/pages.yml` builds it with `npm run build`
 on every push to `main` (the asset lab is at `lab.html` there too). Before publishing, the owner's user name (a path in
 the tech spec), the phone serials and the hotspot address were taken out of the files, `.claude/` is no longer tracked,
 and the public history starts fresh: `node tools/publish.mjs` makes one commit of master's files on the local branch
@@ -307,7 +307,7 @@ Vorbis, which older iPhones cannot play).
    "Played: all good": smooth, the sound is fine, no level to change. No frame times were logged by a tool on a
    phone; the Android app (APK built, parked by the owner: "Only Web app for now") has never run. If the APK comes
    back, milestone 4's numbers (90th percentile frame time on level 380, 30-minute soak, 20 background cycles,
-   airplane mode, cold start under 2.5 s) are to measure then: install `apk\crumbkins-debug.apk` following the
+   airplane mode, cold start under 2.5 s) are to measure then: install `apk\kitten-snacks-debug.apk` following the
    shared-phone rules in `CLAUDE.md` and read the debug panel (`?debug=1`).
 2. **The audio passed the owner's ears** in the playtest ("sounds fine"); the plush-toy fallback (`TOY` in
    `tools/audio/voices.ts`) stays unused.
@@ -351,7 +351,7 @@ Vorbis, which older iPhones cannot play).
 
 | Choice | Why |
 |---|---|
-| Name "Crumbkins" | working title; alternatives in the vision document |
+| Name "Kitten Snacks" | the owner's choice (2026-11-27; the working title was Crumbkins). App id `dev.crumbkins.game` and save key `crumbkins.save.v1` kept on purpose: phones update in place, progress kept |
 | Web stack (TypeScript, Vite, three.js, Capacitor) instead of the house C++ engine | the brief recommends it |
 | 500 levels in 25 chapters; the five worlds take turns | "scale similarly to Food Hunt": that game launched with 200+ levels and players report levels in the 800s; 500 is what 100 subjects carry in five forms. One constant changes it |
 | Pictures up to 40x40 cells and 12 colours | that game's pictures are about 30x30 and more with a dozen shaded colours; 12 is every flavour the palette has |

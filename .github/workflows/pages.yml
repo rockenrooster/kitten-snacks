@@ -1,4 +1,4 @@
-# Builds the web app and publishes it on GitHub Pages: https://rockenrooster.github.io/crumbkins/
+# Builds the web app and publishes it on GitHub Pages: https://rockenrooster.github.io/kitten-snacks/
 name: Pages
 
 on:

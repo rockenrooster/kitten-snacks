@@ -33,8 +33,8 @@ try {
 } catch {
   /* first publish */
 }
-const msg = process.argv[2] ?? `Crumbkins ${git('log', '-1', '--format=%s', 'master')}`;
+const msg = process.argv[2] ?? `Kitten Snacks ${git('log', '-1', '--format=%s', 'master')}`;
 const commit = execFileSync('git', ['commit-tree', tree, ...parent, '-m', `${msg}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`], { encoding: 'utf8' }).trim();
 git('branch', '-f', 'public', commit);
 execFileSync('git', [...net, 'push', 'origin', 'public:main'], { stdio: 'inherit' });
-console.log(`published ${commit.slice(0, 7)}: https://rockenrooster.github.io/crumbkins/ updates in about a minute`);
+console.log(`published ${commit.slice(0, 7)}: https://rockenrooster.github.io/kitten-snacks/ updates in about a minute`);
