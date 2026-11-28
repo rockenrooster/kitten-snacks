@@ -82,6 +82,8 @@ const backOut = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2.7 * (u -
 
 /** the fastest a crowd shuffle (stepping apart, side by side) moves a kitten, kitten heights a second: never a snap */
 const SHUFFLE_PACE = 6;
+/** the win's kittens run this much faster than a kitten in play (excited) */
+const WIN_RUN = 1.5;
 /** the fastest a kitten of the win goes, units a second (the zoomies: 2.4 radians a second round the outer rings) */
 const WIN_TOP = 16.5;
 /** ... and a kitten is never drawn moving faster than this times its top pace, shifts and all (owner: "so fast") */
@@ -102,6 +104,15 @@ const BONK_PASS = 1.2;
 interface CrowdOff {
   x: number;
   z: number;
+  /** the heading drawn (eased toward its timeline's), the frame it was last drawn; the pose it was in (clip, time),
+   * and the one it is fading from (fc, ft) since fa (render time) */
+  sy: number;
+  sf: number;
+  lc: string;
+  lt: number;
+  fc: string;
+  ft: number;
+  fa: number;
   /** how much of the shuffle offset is applied (0..1): eased, so a kitten never snaps sideways */
   on: number;
   /** the shift drawn (x, z): follows off * on at no more than SHUFFLE_PACE */
@@ -1547,7 +1558,7 @@ export class Stage {
       const k = this.crowdK[i];
       let off = this.crowdOff.get(k);
       if (!off) {
-        off = { x: 0, z: 0, on: 0, ax: 0, az: 0, bx: 0, bz: 0, px: 0, pz: 0, pf: -10, vx: 0, vz: 0, lift: 0, bonkAt: -Infinity, rx: 0, rz: 0, slide: 0, yaw: 0, plan: null, rolled: null, rolledAt: -Infinity, next: 0, pass: null, fClip: "idle", fTime: 0, fClipB: undefined, fTimeB: 0, fBlend: 0, home: false, halo: false, wideUntil: -Infinity };
+        off = { sy: 0, sf: -10, lc: '', lt: 0, fc: '', ft: 0, fa: -10, x: 0, z: 0, on: 0, ax: 0, az: 0, bx: 0, bz: 0, px: 0, pz: 0, pf: -10, vx: 0, vz: 0, lift: 0, bonkAt: -Infinity, rx: 0, rz: 0, slide: 0, yaw: 0, plan: null, rolled: null, rolledAt: -Infinity, next: 0, pass: null, fClip: "idle", fTime: 0, fClipB: undefined, fTimeB: 0, fBlend: 0, home: false, halo: false, wideUntil: -Infinity };
         this.crowdOff.set(k, off);
       }
       this.crowdOffs[i] = off;
@@ -1624,6 +1635,24 @@ export class Stage {
     for (let i = 0; i < n; i++) {
       const c = C[i];
       const off = O[i];
+      // a change of pose cross-fades (the old one held where it was), as in the Playroom; a hop, a duck or a bonk
+      // below takes over the second pose when there is one
+      const fresh = off.sf !== this.pileFrame - 1;
+      if (!fresh && off.lc && c.clip !== off.lc && !c.clipB) {
+        off.fc = off.lc;
+        off.ft = off.lt;
+        off.fa = this.time;
+      }
+      off.lc = c.clip;
+      off.lt = c.time;
+      const fu = (this.time - off.fa) / 0.16;
+      if (fu < 1 && off.fc && !c.clipB) {
+        c.clipB = c.clip;
+        c.timeB = c.time;
+        c.clip = off.fc;
+        c.time = off.ft;
+        c.blend = smooth01(fu);
+      }
       const tb = now - off.bonkAt;
       if (tb >= 0 && tb < BONK_HOLD) {
         // Fable's "hard to miss" beat: frozen on the touch, then the bonk clip (blended in over 0.05 s), facing the
@@ -1677,6 +1706,14 @@ export class Stage {
         if (D[i] > 0.25) c.eyes = EYES.happy;
       }
       off.lift = L[i];
+      // the turn: eased toward the way it faces now, never faster than a kitten turns (as in the Playroom)
+      if (fresh) off.sy = c.yaw;
+      else {
+        const dy = angleTo(off.sy, c.yaw);
+        off.sy += Math.sign(dy) * Math.min(Math.abs(dy) * Math.min(1, dt * 14), 12 * dt);
+      }
+      off.sf = this.pileFrame;
+      c.yaw = off.sy;
       this.beans.set(nk++, c);
     }
     // the check: two kittens on the ground closer than 70% of a kitten's width, neither one hopping
@@ -1978,6 +2015,8 @@ export class Stage {
       const disc = vs * vs - ss * (vv - lim * lim);
       f = disc < 0 ? 0 : Math.max(0, Math.min(1, (-vs + Math.sqrt(disc)) / ss));
     }
+    // held back by one ahead: it slows, at most to a stop, never walks backwards with its legs running forward
+    if (vs < 0 && vv > 1e-10) f = Math.min(f, vv / -vs);
     o.vx += sx * f;
     o.vz += sz * f;
     return f;
@@ -2335,7 +2374,8 @@ export class Stage {
     // small kittens race a smaller ring (Fable: the ellipse scales by min(1, kh / 0.8))
     const ring = Math.min(1, kh / 0.8);
     const rm = this.reducedMotion;
-    const pace = TUNING.runPace * kh;
+    // the win's kittens run excited, faster than in play (still well under the zoomies)
+    const pace = WIN_RUN * TUNING.runPace * kh;
     this.celebrants = [];
     this.hoppers.clear();
     this.winSeats.clear();
@@ -2452,7 +2492,8 @@ export class Stage {
       const bz = bp.z;
       picks[bi].forEach((pk, j) => {
         // (one still jumping in lands first, and takes a breath)
-        const go = rm ? Math.max(2.8, pk.land) : Math.max(0.15 + 0.08 * bi + j * Math.min(0.12, 1.0 / m), pk.land + 0.15);
+        // all awake at 0.15 s and over the wall one after another quickly: everyone out by about 0.9 s
+        const go = rm ? Math.max(2.8, pk.land) : Math.max(0.2 + 0.05 * bi + j * Math.min(0.06, 0.5 / m), pk.land + 0.15);
         gos[pk.seat] = go;
         const ps = pileSeat(pk.seat, bw.n, kh);
         const sx = bx + ps.x;
@@ -2528,7 +2569,7 @@ export class Stage {
       // which part of the dance: 0 out of a bowl, 1 waiting at the heap's edge, 2 in from the side, 3 zoomies, 4 winding
       // in, 5 the sleepy walk, 6 in the heap
       const k = this.hoppers.get(c);
-      this.winPart[i] = k && (rm ? t < 2.8 : t < k.go + k.len / (TUNING.runPace * kh)) ? 0 : k && k.late && t < ZOOM_END + c.D ? 1 : t < enterTime(c) ? 2 : t < (rm ? 2.8 : ZOOM_END) ? 3 : t < ZOOM_END + c.D ? 4 : t < ZOOM_END + c.D + WALK ? 5 : 6;
+      this.winPart[i] = k && (rm ? t < 2.8 : t < k.go + k.len / (WIN_RUN * TUNING.runPace * kh)) ? 0 : k && k.late && t < ZOOM_END + c.D ? 1 : t < enterTime(c) ? 2 : t < (rm ? 2.8 : ZOOM_END) ? 3 : t < ZOOM_END + c.D ? 4 : t < ZOOM_END + c.D + WALK ? 5 : 6;
       cs.color = c.color;
       cs.scale = kh;
       cs.full = 1;
@@ -2538,7 +2579,7 @@ export class Stage {
       cs.y = 0;
       // a bowl kitten: in its bowl, then over the wall and away (to the ring, or late: to the edge of the pile)
       const h = this.hoppers.get(c);
-      if (h && (rm ? t < 2.8 : t < h.go + h.len / (TUNING.runPace * kh))) {
+      if (h && (rm ? t < 2.8 : t < h.go + h.len / (WIN_RUN * TUNING.runPace * kh))) {
         this.hopOut(c, h, t, i, cs);
         this.winHold(i, cs);
         continue;
@@ -2548,9 +2589,10 @@ export class Stage {
         cs.x = c.ax;
         cs.z = c.az;
         cs.yaw = Math.atan2(c.px - c.ax, c.pz - c.az);
-        cs.clip = 'idle';
-        cs.time = this.time + i * 0.17;
-        cs.eyes = EYES.sleepy;
+        // wide awake and eager, never asleep: a happy bounce or a wiggle, over and over
+        cs.clip = i % 2 ? 'hop_joy' : 'wiggle';
+        cs.time = (this.time * (i % 2 ? 1 : 1.4) + i * 0.17) % (i % 2 ? 0.5 : 0.36);
+        cs.eyes = EYES.happy;
         this.winHold(i, cs);
         continue;
       }
@@ -2863,7 +2905,7 @@ export class Stage {
       this.onWinJump?.(!this.winJumped);
       this.winJumped = true;
     }
-    const d = Math.min(h.len, (t - h.go) * TUNING.runPace * kh);
+    const d = Math.min(h.len, (t - h.go) * WIN_RUN * TUNING.runPace * kh);
     alongPath(h.pts, d / Math.max(1e-6, h.len), this.pt);
     cs.x = this.pt[0];
     cs.z = this.pt[1];

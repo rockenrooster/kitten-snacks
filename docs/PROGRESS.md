@@ -532,6 +532,16 @@ needs a few more content and polish passes".
   the highest off; names and outfits belong to the kitten of the pool, in the room or not, and are saved that way (an
   older save listed the room's kittens in order: the same). Colours come from the kitten's place in the pool, never
   rolled. A test; on the emulator a kitten named, dressed, sent off, the app closed and opened, brought back: the same.
+- **Levels: natural movement, everyone joins the win** (owner: "some kittens never get out of the bowl, and some
+  movement doesn't seem natural when pathing to the food, and some kittens stay asleep during the zoomies and the
+  snuggle pile"). On the board a kitten's heading snapped at every corner of its way and its poses popped (the room's
+  animation pass never reached the levels): now turns are eased (12 radians a second at most) and changes of pose
+  cross-fade over 0.16 s; a nudge from the crowd slows a runner at most to a stop, never walks it backwards. At the
+  win the bowl kittens went over the wall one by one (the last ones still asleep while the zoomies ran) and one in
+  five was too late for the ring and waited sleepy-eyed at the heap's edge: now all wake at 0.15 s and are out by
+  about 0.9 s at an excited run (1.5x), so they make the ring (56 wins: 629 bowl kittens joined, none late, none left);
+  any late one would wait bouncing and wiggling, wide awake. On the emulator: level 74's three bowls empty within a
+  second of the win, everyone in the zoomies and the heap.
 
 ## What was built, in numbers
 
