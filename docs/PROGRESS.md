@@ -387,6 +387,11 @@ subagents or fable now") there is no Fable agent: design work is done in the ses
   6.5 units across (inside the win camera's close-up): about 75 at the largest kittens, 300 at the smallest; at most
   300 (120 on LOW). Level 1: 24, level 10: 66, level 20: 116, level 100: 213, levels 200 and up: 274 to 300. The
   side-entrants wear the level's own colours; more rings for a big crowd. docs/09 "The pile scales with the picture".
+- **Nobody left in a bowl** (owner: "one kitten that still stayed in the bowl during the level complete Zoomies and
+  snuggle pile"; "some kitties never get out of their bowls ... there are two kitties in the bowl and only one gets
+  out"). The ones left were jumping back into their bowl at the moment of the win (16 in 50 levels): only kittens
+  sitting still could join. Now one still jumping in lands, takes a breath (0.15 s) and hops out with the others.
+  `bonk_probe ... win=1` counts kittens still in a staying bowl 3 s into the win: 0 in 100 wins on MID and 100 on LOW.
 - **Checked headless** (`node --import ./tools/headless.mjs tools/bonk_probe.ts 5 0.6 1 win=1`: the stage goes into its
   win after the last block, as `main.ts` does, and every kitten of it is followed for 7.5 s): see the audit numbers in
   the commit; nobody drawn twice or lost at the win's first frame, no kitten of the win moves more than 0.3 units in a

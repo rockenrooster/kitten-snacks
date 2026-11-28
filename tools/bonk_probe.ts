@@ -35,8 +35,8 @@ export interface Check {
   notes: string[];
   /** the win (Play.win): kittens jumping out of bowls (late: straight to the pile), side-entrants, kittens drawn at the
    * win's first frame against the frame before less the side-entrants (0: nobody drawn twice or lost), steps longer
-   * than 0.3 units in one frame (the zoomies' 2.4 radians a second round a 6.6 ring is 0.26) and the longest, kittens not on their pile spot at the end, bowls that moved */
-  win?: { join: number; late: number; side: number; countOff: number; jumps: number; maxStep: number; unsettled: number; bowlMoved: number };
+   * than 0.3 units in one frame (the zoomies' 2.4 radians a second round a 6.6 ring is 0.26) and the longest, kittens not on their pile spot at the end, bowls that moved, kittens still drawn in a bowl that stays 3 s in */
+  win?: { join: number; late: number; side: number; countOff: number; jumps: number; maxStep: number; unsettled: number; bowlMoved: number; left: number };
 }
 
 let stage: Stage | null = null;
@@ -194,7 +194,7 @@ function playLevel(n: number, play: Play): Check {
       for (const b of d.baskets) if (basketPos(b, prevNow, bpos).on) onBefore.add(b);
       st.setMode('win');
       const W = st as unknown as { celebrants: { sx?: number; px: number; pz: number }[]; hoppers: Map<unknown, { late: boolean; b: { id: number } }> };
-      win = { join: W.hoppers.size, late: [...W.hoppers.values()].filter((h) => h.late).length, side: W.celebrants.filter((cc) => cc.sx === undefined && !W.hoppers.has(cc)).length, countOff: 0, jumps: 0, maxStep: 0, unsettled: 0, bowlMoved: 0 };
+      win = { join: W.hoppers.size, late: [...W.hoppers.values()].filter((h) => h.late).length, side: W.celebrants.filter((cc) => cc.sx === undefined && !W.hoppers.has(cc)).length, countOff: 0, jumps: 0, maxStep: 0, unsettled: 0, bowlMoved: 0, left: -1 };
       winFrames = 0;
       for (const b of d.baskets) if (st.staysAtWin(b)) {
         const p = basketPos(b, d.now, bpos);
@@ -243,6 +243,18 @@ function playLevel(n: number, play: Play): Check {
         if (!at) continue;
         const p = basketPos(b, d.now, bpos);
         if (Math.hypot(p.x - at[0], p.z - at[1]) > 1e-6 || !p.on) win.bowlMoved++;
+      }
+      if (win.left < 0 && st.winTime >= 3) {
+        // every kitten of a bowl that stays has jumped out by now (unless the pile was full)
+        const S = st as unknown as { joined: WeakSet<VKitten>; winSeats: Map<number, number[]>; kh: number };
+        win.left = 0;
+        for (const b of d.baskets) {
+          if (!st.staysAtWin(b) || !basketPos(b, d.now, bpos).on) continue;
+          const e = b.kittens.length;
+          const gone = S.winSeats.get(b.id);
+          for (let i = 0; i < Math.max(e, pileShown(b.cap, S.kh)) - e; i++) if (!(gone && gone[i] >= 0)) win.left++;
+          for (const k of b.kittens) if (!S.joined.has(k)) win.left++;
+        }
       }
       winFrames++;
       if (st.winTime >= 7.4) {
@@ -297,12 +309,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     rows.push(r);
     const lv = LEVELS[n - 1];
     console.log(`L${String(n).padStart(3, '0')} ${lv.w}x${lv.h}  ${String(r.seconds).padStart(4)} s  bonks ${String(r.bonks).padStart(3)}  close ${(100 * r.close).toFixed(1).padStart(4)}%  vanished ${r.vanished}  hidden ${r.hidden}  jumps ${r.jumps}${r.stale ? '  stale ' + r.stale : ''}${r.won ? '' : '  NOT WON'}`);
-    if (r.win) console.log(`   win: ${r.win.join} out of bowls (${r.win.late} late), ${r.win.side} from the sides; drawn off by ${r.win.countOff}; steps over 0.3: ${r.win.jumps} (longest ${r.win.maxStep.toFixed(2)}); not on their spot at the end ${r.win.unsettled}; bowl moved ${r.win.bowlMoved}`);
+    if (r.win) console.log(`   win: ${r.win.join} out of bowls (${r.win.late} late), ${r.win.side} from the sides; drawn off by ${r.win.countOff}; steps over 0.3: ${r.win.jumps} (longest ${r.win.maxStep.toFixed(2)}); not on their spot at the end ${r.win.unsettled}; bowl moved ${r.win.bowlMoved}; left in bowls ${r.win.left}`);
     for (const note of r.notes) console.log('   ' + note);
   }
   if (play.win) {
     const w = rows.map((r) => r.win!).filter(Boolean);
-    console.log(`${w.length} wins: ${w.reduce((a, x) => a + x.join, 0)} bowl kittens joined (${w.reduce((a, x) => a + x.late, 0)} late); drawn off ${w.filter((x) => x.countOff !== 0).length}; steps over 0.3 ${w.reduce((a, x) => a + x.jumps, 0)} (longest ${Math.max(...w.map((x) => x.maxStep)).toFixed(2)}); unsettled ${w.reduce((a, x) => a + x.unsettled, 0)}; bowls moved ${w.reduce((a, x) => a + x.bowlMoved, 0)}`);
+    console.log(`${w.length} wins: ${w.reduce((a, x) => a + x.join, 0)} bowl kittens joined (${w.reduce((a, x) => a + x.late, 0)} late); drawn off ${w.filter((x) => x.countOff !== 0).length}; steps over 0.3 ${w.reduce((a, x) => a + x.jumps, 0)} (longest ${Math.max(...w.map((x) => x.maxStep)).toFixed(2)}); unsettled ${w.reduce((a, x) => a + x.unsettled, 0)}; bowls moved ${w.reduce((a, x) => a + x.bowlMoved, 0)}; left in bowls ${w.reduce((a, x) => a + Math.max(0, x.left), 0)}`);
   }
   const few = rows.filter((r) => r.bonks < 3);
   const sorted = rows.map((r) => r.bonks).sort((a, b) => a - b);

@@ -51,6 +51,11 @@ interface Hopper {
   /** asleep in its bowl until it wakes (a dozer, or an eater home from a full bowl) */
   asleep: boolean;
   jumped: boolean;
+  /** an eater (a kitten of the director) and its index in the basket; dozers have none */
+  k?: VKitten;
+  ki: number;
+  /** still jumping into its bowl at the win: it lands then (seconds since the win), 0 when it was in already */
+  land: number;
 }
 /** Title: the big basket, as a circle kittens walk round (centre z = TITLE_Z) */
 const TITLE_BASKET_R = 1.3;
@@ -2207,7 +2212,7 @@ export class Stage {
     // the top of each pile down (owner: "any cat still in a bowl can jump out and join the circle and cuddle pile").
     // The rest of the level's kittens run in from the sides, in the level's own colours.
     const out: { color: number; x: number; z: number }[] = [];
-    const bowls: { b: VBasket; x: number; n: number; seats: { seat: number; k?: VKitten; asleep: boolean }[] }[] = [];
+    const bowls: { b: VBasket; x: number; n: number; seats: { seat: number; k?: VKitten; ki: number; asleep: boolean; land: number }[] }[] = [];
     if (dir) {
       const s = this.cs;
       for (const b of dir.baskets) {
@@ -2216,13 +2221,20 @@ export class Stage {
         const bx = bp.x;
         const e = b.kittens.length;
         const n = Math.max(e, pileShown(b.cap, kh));
-        const home: { seat: number; k?: VKitten; asleep: boolean }[] = [];
+        const home: { seat: number; k?: VKitten; ki: number; asleep: boolean; land: number }[] = [];
         const on = bp.on;
         b.kittens.forEach((k, ki) => {
           if (!this.sampleKitten(b, ki, k, dir.now, s)) return;
+          // jumping into a bowl that stays: it lands first, then hops out with the others (owner: "some kitties never
+          // get out of their bowls")
+          const hop = k.segs.find((g) => g.k === 'hopin' && g.t0 <= dir.now && dir.now < g.t1);
+          if (on && hop && this.staysAtWin(b)) {
+            home.push({ seat: n - e + ki, k, ki, asleep: false, land: hop.t1 - dir.now });
+            return;
+          }
           if (on && Math.hypot(s.x - bx, s.z - this.bpos.z) <= BASKET_WALL) {
             // in or at its basket: one at home in a bowl that stays may jump out and join
-            if (this.staysAtWin(b) && this.atHome(k, dir.now)) home.push({ seat: n - e + ki, k, asleep: s.clip === 'curl_sleep' });
+            if (this.staysAtWin(b) && this.atHome(k, dir.now)) home.push({ seat: n - e + ki, k, ki, asleep: s.clip === 'curl_sleep', land: 0 });
             return;
           }
           out.push({ color: b.color, x: s.x, z: s.z });
@@ -2230,13 +2242,13 @@ export class Stage {
         });
         if (!on || !this.staysAtWin(b)) continue;
         home.sort((p, q) => q.seat - p.seat);
-        for (let i = n - e - 1; i >= 0; i--) home.push({ seat: i, asleep: true });
+        for (let i = n - e - 1; i >= 0; i--) home.push({ seat: i, ki: -1, asleep: true, land: 0 });
         bowls.push({ b, x: bx, n, seats: home });
       }
     }
     bowls.sort((p, q) => p.x - q.x);
     let room = Math.max(0, cap - out.length);
-    const picks: { seat: number; k?: VKitten; asleep: boolean }[][] = bowls.map(() => []);
+    const picks: { seat: number; k?: VKitten; ki: number; asleep: boolean; land: number }[][] = bowls.map(() => []);
     for (let row = 0; room > 0; row++) {
       let any = false;
       for (let i = 0; i < bowls.length && room > 0; i++) {
@@ -2279,7 +2291,8 @@ export class Stage {
       const bx = bp.x;
       const bz = bp.z;
       picks[bi].forEach((pk, j) => {
-        const go = rm ? 2.8 : 0.15 + 0.08 * bi + j * Math.min(0.12, 1.0 / m);
+        // (one still jumping in lands first, and takes a breath)
+        const go = rm ? Math.max(2.8, pk.land) : Math.max(0.15 + 0.08 * bi + j * Math.min(0.12, 1.0 / m), pk.land + 0.15);
         gos[pk.seat] = go;
         const ps = pileSeat(pk.seat, bw.n, kh);
         const sx = bx + ps.x;
@@ -2299,7 +2312,7 @@ export class Stage {
           pts = [sx, sz, foot[0], foot[1]];
           c.late = { x: foot[0], z: foot[1], t: go + Math.hypot(foot[0] - sx, foot[1] - sz) / pace, pace };
         } else c.enter = rm ? 0 : arrive;
-        this.hoppers.set(c, { b: bw.b, seat: pk.seat, n: bw.n, go, pts, len: pathLength(pts), late, asleep: pk.asleep, jumped: false });
+        this.hoppers.set(c, { b: bw.b, seat: pk.seat, n: bw.n, go, pts, len: pathLength(pts), late, asleep: pk.asleep, jumped: false, k: pk.k, ki: pk.ki, land: pk.land });
         if (pk.k) this.joined.add(pk.k);
         this.celebrants.push(c);
       });
@@ -2476,6 +2489,12 @@ export class Stage {
     const bp = this.basketPos(h.b, this.dir?.now ?? 0, this.bpos);
     const ps = pileSeat(h.seat, h.n, kh);
     const restY = this.pileShow.get(h.b.id * 16 + h.seat) ?? ps.y;
+    if (h.k && t < h.land) {
+      // still on its way in: the director's jump, as it was drawn before the win
+      this.sampleKitten(h.b, h.ki, h.k, this.dir?.now ?? 0, cs);
+      cs.full = 1;
+      return;
+    }
     if (this.reducedMotion || t < h.go) {
       cs.x = bp.x + ps.x;
       cs.z = bp.z + ps.z;

@@ -35,5 +35,6 @@ test('the win: kittens jump out of the bowls and join, nobody is drawn twice or 
     assert.equal(w.jumps, 0, `level ${n}: a kitten of the win moved ${w.maxStep.toFixed(2)} in one frame`);
     assert.equal(w.unsettled, 0, `level ${n}: ${w.unsettled} kittens not on their pile spot at the end`);
     assert.equal(w.bowlMoved, 0, `level ${n}: a bowl slid off at the win`);
+    assert.equal(w.left, 0, `level ${n}: ${w.left} kittens still in a bowl 3 s into the win`);
   }
 });
