@@ -18,7 +18,7 @@ export const TUMMY = 8;
 export type Act =
   | 'enter' | 'wander' | 'rest' | 'sleep' | 'notice' | 'seek' | 'eat' | 'queue' | 'full' | 'pet' | 'want' | 'hop'
   | 'zoom' | 'held' | 'drop' | 'bonk' | 'cuddle' | 'chase' | 'flee' | 'bat' | 'wand' | 'puzzled' | 'napgo' | 'nap'
-  | 'wake' | 'leave';
+  | 'wake' | 'leave' | 'bubble';
 
 /** A kitten of the room. */
 export interface Pet {
@@ -56,6 +56,8 @@ export interface Pet {
   step: number;
   /** last time a heart came off it (petting is rate-limited) */
   heartAt: number;
+  /** the bubble it is after, -1 */
+  bubble: number;
   gone: boolean;
 }
 
@@ -67,6 +69,19 @@ export interface Snack {
   r: number;
   blocks: number;
   born: number;
+}
+
+/** A soap bubble: where it floats, its drift, its size; it pops by `until` at the latest. */
+export interface Bubble {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  r: number;
+  until: number;
 }
 
 export interface Ball {
@@ -92,7 +107,9 @@ export type RoomEvent =
   | { type: 'buzz'; ms: number }
   /** a snack is finished: a little party where it lay */
   | { type: 'finished'; x: number; z: number }
-  | { type: 'fx'; fx: string; x: number; z: number };
+  | { type: 'fx'; fx: string; x: number; z: number }
+  /** a bubble popped (by a kitten: `batted`) */
+  | { type: 'bubble'; x: number; y: number; z: number; batted: boolean };
 
 /** A seeded generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -149,6 +166,8 @@ export class Room {
   /** grows whenever blocks are added or cleared at once: the stage then lays the picture out again */
   gridVersion = 0;
   ball: Ball | null = null;
+  bubbles: Bubble[] = [];
+  private nextBubble = 1;
   /** reduced motion: no stampede (they come at a trot), no zoomies (a hop instead) */
   calm = false;
   wand: { x: number; z: number } | null = null;
@@ -459,7 +478,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, gone: false,
+      eyes: -1, tummy: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -627,6 +646,61 @@ export class Room {
     if (this.solid(p.x, p.z)) this.unstick(p);
   }
 
+  /** A few bubbles float up from (x, z) (at most 30 in the air). */
+  blowBubbles(x: number, z: number): void {
+    const n = 3 + Math.floor(this.random() * 3);
+    let made = 0;
+    for (let i = 0; i < n && this.bubbles.length < 30; i++) {
+      const a = this.random() * TAU;
+      const sp = 0.12 + this.random() * 0.3;
+      this.bubbles.push({
+        id: this.nextBubble++,
+        x: Math.max(this.minX, Math.min(this.maxX, x + Math.cos(a) * 0.15)),
+        z: Math.max(this.minZ, Math.min(this.maxZ, z + Math.sin(a) * 0.15)),
+        // sized by the kittens: some float just out of reach for a while, then sink to them
+        y: this.kh * 0.5,
+        vx: Math.cos(a) * sp,
+        vz: Math.sin(a) * sp,
+        vy: (0.5 + this.random() * 0.45) * this.kh,
+        r: (0.2 + this.random() * 0.16) * this.kh,
+        until: this.time + 7 + this.random() * 4,
+      });
+      made++;
+    }
+    if (made) this.events.push({ type: 'sparkle', x, z });
+  }
+
+  private bubbleById(id: number): Bubble | null {
+    for (const b of this.bubbles) if (b.id === id) return b;
+    return null;
+  }
+
+  private popBubble(b: Bubble, batted: boolean): void {
+    const i = this.bubbles.indexOf(b);
+    if (i < 0) return;
+    this.bubbles.splice(i, 1);
+    this.events.push({ type: 'bubble', x: b.x, y: b.y, z: b.z, batted });
+  }
+
+  /** Bubbles rise, drift, wobble and slowly sink; one that touches the table or runs out of time pops. */
+  private stepBubbles(dt: number): void {
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      const b = this.bubbles[i];
+      b.vy = Math.max(-0.16, b.vy - 0.16 * dt);
+      const f = Math.exp(-0.35 * dt);
+      b.vx *= f;
+      b.vz *= f;
+      b.x += (b.vx + Math.sin(this.time * 1.7 + b.id) * 0.05) * dt;
+      b.z += (b.vz + Math.cos(this.time * 1.3 + b.id * 2) * 0.05) * dt;
+      b.y += b.vy * dt;
+      if (b.x < this.minX || b.x > this.maxX) b.vx = -b.vx;
+      if (b.z < this.minZ || b.z > this.maxZ) b.vz = -b.vz;
+      b.x = Math.max(this.minX, Math.min(this.maxX, b.x));
+      b.z = Math.max(this.minZ, Math.min(this.maxZ, b.z));
+      if (b.y <= b.r * 0.6 || this.time >= b.until) this.popBubble(b, false);
+    }
+  }
+
   /** The yarn ball rolls toward (x, z) (it appears there first, if there is none). */
   rollBall(x: number, z: number): void {
     const b = this.ball;
@@ -722,6 +796,7 @@ export class Room {
       for (const p of this.kittens) if (p.tummy > 0 && p.act !== 'eat') p.tummy--;
     }
     this.stepBall(dt);
+    this.stepBubbles(dt);
     for (const p of this.kittens) if (!p.gone) this.think(p);
     for (const p of this.kittens) if (!p.gone) this.move(p, dt);
     // the gone ones leave the list (rarely; no allocation in a normal frame), then the buckets are made for the
@@ -842,6 +917,30 @@ export class Room {
       case 'chase':
         if (!this.ball || t >= p.until) this.decide(p);
         return;
+      case 'bubble': {
+        const b = this.bubbleById(p.bubble);
+        if (!b) {
+          this.decide(p);
+          return;
+        }
+        if (t < p.until) return;
+        const dh = Math.hypot(b.x - p.x, b.z - p.z);
+        if (dh < 0.4 && b.y < this.kh * 1.6 + 0.2) {
+          // in reach: a hop and a pat, pop!
+          this.popBubble(b, true);
+          this.setAct(p, 'bat', 'hop_joy', 0.5);
+          p.eyes = 1;
+          p.bubble = -1;
+        } else if (dh >= 0.4) {
+          this.setAct(p, 'bubble', 'scamper', 3);
+          p.speed = TROT + 2;
+        } else {
+          // right under it, too high yet: it looks up, wide-eyed
+          this.setAct(p, 'bubble', 'look_up', 0.2);
+          p.eyes = 4;
+        }
+        return;
+      }
       case 'leave':
         // a wave (a hop), then off at a trot
         if (p.clip === 'hop_joy' && t - p.clipAt >= 0.5) {
@@ -872,6 +971,23 @@ export class Room {
           this.setAct(p, 'chase', 'scamper', 6);
           p.speed = RUN - 1;
           p.eyes = 4;
+        } else if (this.bubbles.length && this.random() < 0.06) {
+          // a bubble near by: after it
+          let best: Bubble | null = null;
+          let bd = 3;
+          for (const b of this.bubbles) {
+            const d = Math.hypot(b.x - p.x, b.z - p.z);
+            if (d < bd) {
+              bd = d;
+              best = b;
+            }
+          }
+          if (best) {
+            this.setAct(p, 'bubble', 'scamper', 3);
+            p.bubble = best.id;
+            p.speed = TROT + 2;
+            p.eyes = 4;
+          }
         }
       }
       return;
@@ -1182,7 +1298,7 @@ export class Room {
     const t = this.time;
     const moving =
       p.act === 'enter' || p.act === 'wander' || p.act === 'seek' || p.act === 'zoom' || p.act === 'flee' || p.act === 'napgo' ||
-      ((p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'chase' || p.act === 'leave') && p.clip === 'scamper') ||
+      ((p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'chase' || p.act === 'leave' || p.act === 'bubble') && p.clip === 'scamper') ||
       (p.act === 'wand' && p.clip !== 'wiggle') || (p.act === 'bonk' && p.step === 0);
     if (p.act === 'held') {
       p.y += (0.9 * this.kh + 0.35 - p.y) * Math.min(1, dt * 12);
@@ -1195,6 +1311,13 @@ export class Room {
     if (p.act === 'chase' && this.ball) {
       p.tx = this.ball.x + this.ball.vx * 0.25;
       p.tz = this.ball.z + this.ball.vz * 0.25;
+    }
+    if (p.act === 'bubble') {
+      const b = this.bubbleById(p.bubble);
+      if (b) {
+        p.tx = b.x;
+        p.tz = b.z;
+      }
     }
     if (p.act === 'wand' && this.wand && p.clip !== 'pounce') {
       p.tx = this.wand.x;
@@ -1367,6 +1490,11 @@ export class Room {
         return;
       case 'leave':
         p.gone = true;
+        return;
+      case 'bubble':
+        // under it: look up (think decides: a hop if it is low enough)
+        this.setAct(p, 'bubble', 'look_up', 0.05);
+        p.eyes = 4;
         return;
       default:
         this.decide(p);

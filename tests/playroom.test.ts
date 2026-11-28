@@ -115,6 +115,29 @@ test('touch: a pet purrs and draws the others, a stroke trails hearts, a call br
   assert.equal(r.kittens.filter((k) => k.act === 'wand').length, 0);
 });
 
+test('bubbles: they float and sink, kittens hop to pop the ones in reach, and every bubble pops in the end', () => {
+  const r = room(40, 11);
+  run(r, 2, false);
+  for (let k = 0; k < 4; k++) r.blowBubbles(-2 + k * 1.3, -2);
+  const blown = r.bubbles.length;
+  assert.ok(blown >= 12, `${blown} bubbles`);
+  let batted = 0;
+  let popped = 0;
+  for (let i = 0; i < 60 * 14; i++) {
+    r.update(1 / 60);
+    for (const e of r.events) {
+      if (e.type !== 'bubble') continue;
+      popped++;
+      if (e.batted) batted++;
+    }
+    r.events.length = 0;
+    for (const b of r.bubbles) assert.ok(b.y > 0 && b.y < 3, `a bubble at height ${b.y.toFixed(2)}`);
+  }
+  assert.equal(r.bubbles.length, 0, 'bubbles left after 14 s');
+  assert.equal(popped, blown);
+  assert.ok(batted >= 3, `kittens popped only ${batted}`);
+});
+
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {
   const r = room(300);
   r.dropSnack(food('Birthday cake').rows, food('Birthday cake').materials, 0, -2);

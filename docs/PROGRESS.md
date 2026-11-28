@@ -443,6 +443,12 @@ or subagents from 2026-11-28).
 - **Polish found on the way**: the title no longer puts a level's picture over its basket of kittens when the game
   changes its graphics level by itself; cushions are no longer drawn outside a level; Yarn Rewind has its ball of
   yarn at last (juice 42).
+- **Bubbles** (the fifth tool): a tap blows three to five soap bubbles, a drag a trail of them (at most 30 in the air).
+  They float up, drift, wobble and slowly sink; some float out of reach for a while. Idle kittens notice the near
+  ones, run under them, look up, and hop to pop the low ones (`hop_joy`, a chirp now and then); every bubble pops on
+  the table or after 7 to 11 s. Drawn in `toys.ts`: a see-through film whose colours swirl, clear in the middle and
+  bright at the rim, the window's reflection and the key light's spot on it. A pop is a ring, a glint and a soft
+  pop a little higher or lower each time. Nap moved up beside the count so five tools fit a small phone's bar.
 
 ## What was built, in numbers
 

@@ -34,7 +34,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
 type Screen = 'title' | 'shelf' | 'level' | 'album' | 'room';
-type RoomTool = 'hand' | 'snack' | 'yarn' | 'wand';
+type RoomTool = 'hand' | 'snack' | 'yarn' | 'wand' | 'bubbles';
 /** The Playroom's snacks: the game's own hand-drawn foods (docs/12_PLAYROOM.md); the last one is any of the hundred. */
 const SNACKS = ['Jam heart cookie', 'Pink donut', 'Cupcake', 'Chocolate chip cookie', 'Strawberry', 'Cherries', 'Cream puff', 'Kitten cookie', 'Birthday cake', '?'];
 /** The Android app's updater (android/app/src/main/java/dev/crumbkins/game/UpdaterPlugin.java). */
@@ -262,6 +262,7 @@ class App {
   /** the room (kept while the app runs: the kittens are where they were left), the tool in the hand, the snack picked */
   room: Room | null = null;
   roomTool: RoomTool = 'hand';
+  roomBlowAt = -10;
   roomSnack = 0;
   /** the finger on the table: where it went down, when, the kitten under it, whether it is held or stroked */
   rp: { id: number; x: number; y: number; t0: number; kitten: Pet | null; held: boolean; moved: boolean } | null = null;
@@ -319,8 +320,8 @@ class App {
     const room = this.room!;
     const tool = (t: RoomTool, ic: IconName, col: string, label: string) =>
       `<button class="ck-btn round ${col} hit${this.roomTool === t ? ' is-picked' : ''}" data-tool="${t}" aria-label="${label}">${icon(ic)}</button>`;
-    html($('top'), `<button class="ck-btn round cream small hit" data-a="home" aria-label="Back">${icon('back')}</button><span class="ck-pill room-count"><button class="ck-btn round cream small hit" data-a="less" aria-label="Fewer kittens">${icon('minus', 20)}</button><span>${icon('paw', 18)}<b id="rcount">${room.count}</b></span><button class="ck-btn round cream small hit" data-a="more" aria-label="More kittens">${icon('plus', 20)}</button></span>`);
-    html($('bar'), `${tool('hand', 'heart', 'pink', 'Pet')}${tool('snack', 'cookie', 'butter', 'Snacks')}${tool('yarn', 'yarn', 'grape', 'Yarn ball')}${tool('wand', 'wand', 'mint', 'Sparkle wand')}<span class="spacer"></span><button class="ck-btn round cream small hit${room.napping ? ' is-on' : ''}" data-a="nap" aria-label="Nap time">${icon('moon')}</button>`);
+    html($('top'), `<button class="ck-btn round cream small hit" data-a="home" aria-label="Back">${icon('back')}</button><span class="ck-pill room-count"><button class="ck-btn round cream small hit" data-a="less" aria-label="Fewer kittens">${icon('minus', 20)}</button><span>${icon('paw', 18)}<b id="rcount">${room.count}</b></span><button class="ck-btn round cream small hit" data-a="more" aria-label="More kittens">${icon('plus', 20)}</button></span><button class="ck-btn round cream small hit${room.napping ? ' is-on' : ''}" data-a="nap" aria-label="Nap time">${icon('moon')}</button>`);
+    html($('bar'), `${tool('hand', 'heart', 'pink', 'Pet')}${tool('snack', 'cookie', 'butter', 'Snacks')}${tool('yarn', 'yarn', 'grape', 'Yarn ball')}${tool('wand', 'wand', 'mint', 'Sparkle wand')}${tool('bubbles', 'bubbles', 'sky', 'Bubbles')}`);
     this.roomTray();
     const click = (e: MouseEvent) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('button');
@@ -344,7 +345,7 @@ class App {
     $('top').onclick = (e) => {
       // more and fewer are held down (pointer events below), not clicked
       const t = (e.target as HTMLElement).closest<HTMLElement>('button');
-      if (t?.dataset.a === 'home') click(e);
+      if (t?.dataset.a === 'home' || t?.dataset.a === 'nap') click(e);
     };
     $('bar').onclick = click;
     // more and fewer: one a tap; held, five a second, then twenty
@@ -452,6 +453,12 @@ class App {
       this.audio.play('sfx.reveal');
       return;
     }
+    if (this.roomTool === 'bubbles') {
+      room.blowBubbles(pt.x, pt.z);
+      this.roomBlowAt = this.time;
+      this.audio.play('sfx.shimmer', { gain: 0.7 });
+      return;
+    }
     this.rp.kitten = room.pick(pt.x, pt.z, 0.5);
   }
 
@@ -463,7 +470,13 @@ class App {
     if (!pt) return;
     if (Math.hypot(e.clientX - rp.x, e.clientY - rp.y) > TUNING.slop) rp.moved = true;
     if (this.roomTool === 'wand') room.setWand(pt.x, pt.z);
-    else if (this.roomTool === 'hand') {
+    else if (this.roomTool === 'bubbles') {
+      // a drag blows a trail of them (the room keeps at most 30 in the air)
+      if (this.time - this.roomBlowAt > 0.22) {
+        this.roomBlowAt = this.time;
+        room.blowBubbles(pt.x, pt.z);
+      }
+    } else if (this.roomTool === 'hand') {
       if (rp.held && rp.kitten) room.carry(rp.kitten, pt.x, pt.z);
       else if (rp.moved) room.stroke(pt.x, pt.z);
     }
@@ -566,6 +579,18 @@ class App {
         case 'sparkle':
           this.stage.fxAt('fx.sparkle', e.x, 0.4, e.z, 0xffffff, 0.9);
           break;
+        case 'bubble': {
+          // pop! a ring and a glint where it was, a little pop a bit higher or lower each time
+          this.stage.fxAt('fx.popring', e.x, e.y, e.z, 0xd9f1ff, 0.55);
+          this.stage.fxAt('fx.sparkle', e.x, e.y, e.z, 0xf2fbff, 0.45);
+          const last = this.roomSound.get('bubble') ?? -10;
+          if (this.time - last > 0.05) {
+            this.roomSound.set('bubble', this.time);
+            this.audio.play('sfx.pop', { semi: 3 + Math.random() * 6, gain: 0.75 });
+          }
+          if (e.batted && Math.random() < 0.35) play('vox.chirp', 0.3, 0.05);
+          break;
+        }
         case 'buzz':
           this.haptics.pulse(e.ms);
           break;

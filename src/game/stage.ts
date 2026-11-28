@@ -2003,6 +2003,7 @@ export class Stage {
     // (a level sets these again; elsewhere none are drawn)
     this.cushions.count = 0;
     this.toys.count = 0;
+    this.toys.bubbles = 0;
 
     if (lv && ctrl && dir && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam')) {
       const lanes = lv.lanes.length;
@@ -2888,7 +2889,7 @@ export class Stage {
     return p ? { x: p.x, z: p.z } : null;
   }
 
-  /** The room's kittens, the yarn ball and the wand's sparkles. */
+  /** The room's kittens, the yarn ball, the bubbles and the wand's sparkles. */
   private roomScene(nk: number): number {
     const room = this.playroom!;
     if (room.gridVersion !== this.roomVersion) this.roomPicture();
@@ -2925,6 +2926,9 @@ export class Stage {
       this.toys.setYarn(0, b.x, r, b.z, r, sp > 1e-3 ? b.vz / sp : 1, sp > 1e-3 ? -b.vx / sp : 0, b.spin);
       this.toys.count = 1;
     }
+    let nb = 0;
+    for (const q of room.bubbles) this.toys.setBubble(nb++, q.x, q.y, q.z, q.r, q.id);
+    this.toys.bubbles = nb;
     if (room.wand && this.time - this.wandFxAt > 0.05) {
       this.wandFxAt = this.time;
       this.fxAt('fx.sparkle', room.wand.x, 0.3, room.wand.z, 0xfff1a6, 0.55);

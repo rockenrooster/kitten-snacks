@@ -2,7 +2,7 @@
 
 Owner, 2026-11-28: "we should add another game mode where we can just play with as many kittens as we want and feed
 them snacks and other cute and adorable things. We really need to play into the over the top cutesy stuff that people
-crave." Written by the engineer (no Fable from 2026-11-28); the owner has the say. Status: **built** (first version, 2026-11-28; owner's goal: "finish the project and several layers of polish"). Bubbles, hats and bows are not in it yet.
+crave." Written by the engineer (no Fable from 2026-11-28); the owner has the say. Status: **built** (first version, 2026-11-28; owner's goal: "finish the project and several layers of polish"). Bubbles were added the same day (the fifth tool); hats and bows are not in it yet.
 
 ## What it is
 
@@ -45,7 +45,8 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
   Kittens chase it, bat it on (it rolls away from the one that touches it), and pounce on it when it stops.
 - **Sparkle wand**: while the finger is down, a sparkly dot follows it; the kittens near it chase, crouch (`wiggle`)
   and pounce at it; let go and they look round, puzzled (`look_up`).
-- **Bubbles**: a tap blows a few bubbles (`fx.sparkle` rising, a soft pop); kittens hop to bat at them (`hop_joy`).
+- **Bubbles** (built): a tap blows a few bubbles, a drag a trail of them; they float up, drift and sink; kittens run
+  under them, look up and hop to pop them (`hop_joy`); a pop is `fx.popring`, a glint and `sfx.pop` at a random pitch.
 
 ## Kittens, left alone
 
