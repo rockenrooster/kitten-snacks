@@ -18,7 +18,7 @@ import type { FxId, Vfx } from '../assets/art/vfx.ts';
 import { FLAVOURS } from '../assets/palette.ts';
 import { ASSETS } from '../assets/registry.ts';
 import type { Controller } from './controller.ts';
-import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type Director, KITTEN_RADIUS, KITTEN_SPACING, type Seg, type VBasket, type VKitten, WALL_BAND, hopAhead, hopAheadAt, wallCross, wallFoot, wallJump, wallOut } from './director.ts';
+import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type Director, KITTEN_RADIUS, KITTEN_SPACING, type Seg, type VBasket, type VKitten, WALL_BAND, hopAhead, hopAheadAt, wallCross, wallJump, wallOut } from './director.ts';
 import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
@@ -49,8 +49,12 @@ const NUDGE_TURNS = [0, 0.8, -0.8, 1.57, -1.57, 2.3, -2.3];
 /** what a kitten does while it waits its turn out on the board */
 const WAIT_CLIPS = ['idle', 'peek_knead', 'look_up'];
 
+/** the fastest a crowd shuffle (stepping apart, side by side) moves a kitten, kitten heights a second: never a snap */
+const SHUFFLE_PACE = 6;
 /** A head bonk lasts this long (director seconds; the bonk clip's length). docs/09_JUICE_CHECKLIST.md "Head bonk". */
 const BONK = 1.0;
+/** the fewest head bonks a level has (owner, 2026-11-27) */
+const BONKS_PER_LEVEL = 3;
 /** after a bonk, a kitten walking on steps aside from the one it bonked for this long */
 const BONK_PASS = 1.2;
 
@@ -58,6 +62,11 @@ const BONK_PASS = 1.2;
 interface CrowdOff {
   x: number;
   z: number;
+  /** how much of the shuffle offset is applied (0..1): eased, so a kitten never snaps sideways */
+  on: number;
+  /** the shift drawn (x, z): follows off * on at no more than SHUFFLE_PACE */
+  ax: number;
+  az: number;
   lift: number;
   /** director time its bonk started (-Infinity: none), pushed back along (rx, rz), sliding (1) or not (0), facing yaw */
   bonkAt: number;
@@ -174,6 +183,21 @@ export class Stage {
   private slack = 0;
   /** the last head bonk (render time) and a heart that follows one */
   private bonkLast = -Infinity;
+  /** head bonks in this level, and the level's blocks (for the quota) */
+  levelBonks = 0;
+  private levelBlocks = 1;
+  /** director time of the previous bonk check (to spot a kitten that has just jumped home) */
+  private bonkPrev = 0;
+
+  /**
+   * Bonks this level should have had by now (owner, 2026-11-27: "I want them to bonk minimum 3 times per level"): one by
+   * 28% of the picture eaten, two by 57%, three by 85%.
+   */
+  bonksDue(): number {
+    if (!this.dir) return 0;
+    const eaten = 1 - this.dir.viewBlocks / Math.max(1, this.levelBlocks);
+    return Math.min(BONKS_PER_LEVEL, Math.ceil(BONKS_PER_LEVEL * Math.min(1, eaten / 0.85) - 1e-9));
+  }
   private bonkHeart = { at: Infinity, x: 0, y: 0, z: 0 };
   /** a head bonk happened (main plays its sound and buzz) */
   onBonk: (() => void) | null = null;
@@ -275,11 +299,16 @@ export class Stage {
 
   /** Lays out a level. The blocks drop in row by row (juice 1). */
   load(level: LevelData, ctrl: Controller, dir: Director, dropIn = true, wave = false): void {
+    // the same level again mid-play (graphics setting changed: the stage was rebuilt)
+    const again = this.dir === dir && this.level === level;
     this.level = level;
     this.ctrl = ctrl;
     this.dir = dir;
     this.applyWorld(level.world);
     this.blocks.setPicture(level.rows, level.materials, { time: this.time + 0.1, dropIn: dropIn && !wave && !this.reducedMotion, cvd: this.cvd });
+    // only the food still on screen: blocks already eaten stay gone (owner, 2026-11-27: changing graphics mid-level
+    // brought the whole picture back, and kittens ran through it)
+    for (let y = 0; y < level.h; y++) for (let x = 0; x < level.w; x++) if (this.blocks.has(x, y) && dir.cellPop[y * level.w + x] <= dir.now) this.blocks.pop(x, y, -1e9);
     this.blocks.setSymbols(this.symbols);
     // a retry: the blocks pop back in a wave from the far row (juice 41)
     if (wave && !this.reducedMotion) for (let y = 0; y < level.h; y++) for (let x = 0; x < level.w; x++) if (this.blocks.has(x, y)) this.blocks.restore(x, y, this.time + 0.05 + y * 0.022);
@@ -292,6 +321,12 @@ export class Stage {
     this.heads = ctrl.state.head.slice();
     this.landAt.clear();
     this.celebrants = [];
+    if (!again) {
+      this.levelBonks = 0;
+      this.bonkLast = -Infinity;
+      this.bonkPrev = 0;
+    }
+    this.levelBlocks = Math.max(1, level.rows.join('').replace(/\./g, '').length);
     this.peekLane = -1;
     this.sad = -1;
     this.dim = 0;
@@ -578,12 +613,38 @@ export class Stage {
     }
     if (t >= b.leaveAt) {
       const u = Math.min(1, (t - b.leaveAt) / Math.max(1e-3, b.goneAt - b.leaveAt));
-      const e = u * u;
+      // eases in and out: its kittens ride along at no more than a brisk trot
+      const e = u * u * (3 - 2 * u);
       out.x = v.x + (b.exitX - v.x) * e;
       out.z = v.z + 0.8 * e;
       out.y = Math.abs(Math.sin(u * Math.PI * 3)) * 0.18 * (1 - u);
     }
     return out;
+  }
+
+  /** kittens drawn out on the board this frame (for the checks) and their x */
+  private outNow = new Set<VKitten>();
+  private outX = new Map<VKitten, number>();
+  /** where each kitten was drawn (x, z) and in which frame (for the checks) */
+  private drawnAt = new Map<VKitten, number[]>();
+  /** Where a kitten was drawn last, and the frame number (tools/bonk_probe.ts). */
+  debugDrawn(k: VKitten): readonly number[] | undefined {
+    return this.drawnAt.get(k);
+  }
+  get debugFrame(): number {
+    return this.pileFrame;
+  }
+  /** The kittens drawn out on the board in the last frame (tools/bonk_probe.ts). */
+  debugOut(): ReadonlySet<VKitten> {
+    return this.outNow;
+  }
+  /** A kitten last drawn out on the board that is still out by its timeline, away from the table's edges. */
+  debugStillOut(k: VKitten): boolean {
+    const t = this.dir?.now ?? 0;
+    if (this.mode !== 'play' || this.atHome(k, t)) return false;
+    const x = this.outX.get(k) ?? 0;
+    if (Math.abs(x) > LAYOUT.boardW / 2 + 0.5) return false; // trotting off the table after a basket that left
+    return k.segs.some((g) => g.t1 > t);
   }
 
   /** rest height of each seat of the pile last settled (settlePile) */
@@ -870,10 +931,11 @@ export class Stage {
       }
       case 'hopin': {
         // owner, 2026-11-27: kittens "don't jump into the bowl when done, they just clip through it". From the foot
-        // of the wall, up over the rim and down onto its seat; the clip jumps (0.55 kitten heights) and lands at 80%
-        wallFoot(bp.x, bp.z, homeX, CORRIDOR_Z, this.kh, this.edge);
-        const fx = this.edge[0];
-        const fz = this.edge[1];
+        // of the wall, up over the rim and down onto its seat; the clip jumps (0.55 kitten heights) and lands at 80%.
+        // It sets off exactly where its walk home ended (the director's foot of the wall: a foot worked out again here
+        // from the pile's seat of the moment could lie a kitten's length away, and it blinked there)
+        const fx = seg.fx;
+        const fz = seg.fz;
         const k = Math.min(1, u / 0.8);
         const h = hopAhead(k);
         s.x = fx + (homeX - fx) * h;
@@ -893,7 +955,6 @@ export class Stage {
   }
 
   private pt = [0, 0, 0, 0];
-  /** the foot of a basket's wall (wallFoot) */
   private edge = [0, 0];
 
   /** Height of a leap over food (seg.leap) at the point alongPath last gave (this.pt). */
@@ -1030,7 +1091,7 @@ export class Stage {
       const k = this.crowdK[i];
       let off = this.crowdOff.get(k);
       if (!off) {
-        off = { x: 0, z: 0, lift: 0, bonkAt: -Infinity, rx: 0, rz: 0, slide: 0, yaw: 0, plan: null, rolled: null, rolledAt: -Infinity, next: 0, pass: null };
+        off = { x: 0, z: 0, on: 0, ax: 0, az: 0, lift: 0, bonkAt: -Infinity, rx: 0, rz: 0, slide: 0, yaw: 0, plan: null, rolled: null, rolledAt: -Infinity, next: 0, pass: null };
         this.crowdOff.set(k, off);
       }
       this.crowdOffs[i] = off;
@@ -1043,9 +1104,22 @@ export class Stage {
       }
       off.x += (tx - off.x) * a;
       off.z += (tz - off.z) * a;
-      if (M[i] > 0 && (off.x * off.x + off.z * off.z) > 1e-8 && this.room(c.x + off.x, c.z + off.z) >= Math.max(KITTEN_RADIUS * this.kh * 0.62, Math.min(this.room(c.x, c.z), KITTEN_RADIUS * this.kh))) {
-        c.x += off.x;
-        c.z += off.z;
+      // the nudge applies where there is room for it; where there is not, it fades out (and back in) rather than snap
+      const fits = M[i] > 0 && (off.x * off.x + off.z * off.z) > 1e-8 && this.room(c.x + off.x, c.z + off.z) >= Math.max(KITTEN_RADIUS * this.kh * 0.62, Math.min(this.room(c.x, c.z), KITTEN_RADIUS * this.kh));
+      off.on += ((fits ? 1 : 0) - off.on) * a;
+      let sx = off.x * off.on - off.ax;
+      let sz = off.z * off.on - off.az;
+      const sm = Math.hypot(sx, sz);
+      const cap = SHUFFLE_PACE * this.kh * dt;
+      if (sm > cap) {
+        sx *= cap / sm;
+        sz *= cap / sm;
+      }
+      off.ax += sx;
+      off.az += sz;
+      if (Math.abs(off.ax) + Math.abs(off.az) > 1e-4) {
+        c.x += off.ax;
+        c.z += off.az;
         c.scale = this.squeeze(c.x, c.z);
       }
       X[i] = c.x;
@@ -1167,9 +1241,10 @@ export class Stage {
       let ox = o.rx * 0.3 * this.kh * back;
       let oz = o.rz * 0.3 * this.kh * back;
       if (tb >= BONK) {
+        // to its right as it faced the other one (its heading now would swing the step across when its way turns)
         const r = Math.max(0, Math.min(1, (tb - BONK) / 0.2, (BONK + BONK_PASS - tb) / 0.2)) * 0.5 * S;
-        ox += Math.cos(c.yaw) * r;
-        oz -= Math.sin(c.yaw) * r;
+        ox += Math.cos(o.yaw) * r;
+        oz -= Math.sin(o.yaw) * r;
       }
       if (this.room(c.x + ox, c.z + oz) < KITTEN_RADIUS * this.kh * 0.62) continue;
       c.x += ox;
@@ -1198,13 +1273,15 @@ export class Stage {
         if (oi.plan !== K[j]) {
           // the dice: once per meeting
           if (oi.rolled === K[j] && this.time - oi.rolledAt < 3) continue;
-          if (this.time - this.bonkLast < 2.5 || this.time < oi.next || this.time < oj.next) continue;
+          // behind the quota: shorter cooldowns, and no dice
+          const behind = this.levelBonks < this.bonksDue();
+          if (this.time - this.bonkLast < (behind ? 1 : 2.5) || this.time < oi.next - (behind ? 2 : 0) || this.time < oj.next - (behind ? 2 : 0)) continue;
           // only a pair that can stop for it (checked again at the touch)
           if (!this.canBonk(i, now) || !this.canBonk(j, now)) continue;
           oi.rolled = K[j];
           oj.rolled = K[i];
           oi.rolledAt = oj.rolledAt = this.time;
-          if (this.time - this.bonkLast < 20 && Math.random() >= (kind === 1 ? 1 / 3 : 1 / 6)) continue;
+          if (!behind && this.time - this.bonkLast < 20 && Math.random() >= (kind === 1 ? 1 / 3 : 1 / 6)) continue;
           oi.plan = K[j];
           oj.plan = K[i];
         }
@@ -1216,6 +1293,7 @@ export class Stage {
           this.startBonk(i, j, now);
           this.startBonk(j, i, now);
           this.bonkLast = this.time;
+          this.levelBonks++;
           this.onBonk?.();
           if (Math.random() < 0.5) {
             this.bonkHeart.at = now + 0.9;
@@ -1226,6 +1304,49 @@ export class Stage {
         } else oi.plan = oj.plan = null;
       }
     }
+    // still behind the quota: a kitten that has just jumped back into its basket bumps heads with a basket-mate that is
+    // at home (both sit still for the whole bonk: nothing is held or hurried)
+    if (this.levelBonks < this.bonksDue() && this.time - this.bonkLast >= 1) {
+      for (let i = 0; i < n; i++) {
+        const ki = K[i];
+        const b = this.crowdB[i];
+        if (!ki || !b || now - O[i].bonkAt < BONK + BONK_PASS || !this.justHome(ki, now) || !this.stillFor(ki, now)) continue;
+        let mate = -1;
+        for (let j = 0; j < n; j++) {
+          if (j === i || this.crowdB[j] !== b || !K[j] || now - O[j].bonkAt < BONK + BONK_PASS) continue;
+          if (this.atHome(K[j], now) && this.stillFor(K[j], now)) {
+            mate = j;
+            break;
+          }
+        }
+        if (mate < 0) continue;
+        this.startBonk(i, mate, now);
+        this.startBonk(mate, i, now);
+        this.bonkLast = this.time;
+        this.levelBonks++;
+        this.onBonk?.();
+        break;
+      }
+    }
+    this.bonkPrev = now;
+  }
+
+  /** The kitten's jump into its basket ended since the last bonk check. */
+  private justHome(k: VKitten, now: number): boolean {
+    for (let j = k.segs.length - 1; j >= 0; j--) {
+      const g = k.segs[j];
+      if (g.t1 > now) {
+        if (g.t0 <= now) return false;
+        continue;
+      }
+      return g.k === 'hopin' && g.t1 > this.bonkPrev;
+    }
+    return false;
+  }
+
+  /** Nothing starts for this kitten during a bonk from now. */
+  private stillFor(k: VKitten, now: number): boolean {
+    return !k.segs.some((g) => g.t1 > now && g.t0 < now + BONK + 0.2);
   }
 
   /**
@@ -1398,11 +1519,27 @@ export class Stage {
             this.crowdSlack[nc] = this.slack;
             this.crowdMob[nc++] = this.mob;
           }
-          // forget old timeline pieces
-          while (k.segs.length > 1 && k.segs[0].t1 < now - 1) k.segs.shift();
+          // forget old timeline pieces, but never the last one that has ended: a kitten waiting out on the board is
+          // drawn where that one left it (owner: "sometimes kittens disappear and re-appear if they are waiting")
+          while (k.segs.length > 1 && k.segs[1].t1 < now - 1) k.segs.shift();
         });
       }
       nk = this.spread(nc, nk, dt, now);
+      // for the checks (tools/bonk_probe.ts): the kittens drawn out on the board this frame, and where
+      this.outNow.clear();
+      for (let j = 0; j < nc; j++) {
+        const k = this.crowdK[j];
+        if (!k) continue;
+        if (!this.atHome(k, now)) {
+          this.outNow.add(k);
+          this.outX.set(k, this.crowdX[j]);
+        }
+        const p = this.drawnAt.get(k) ?? [0, 0, 0];
+        p[0] = this.crowdX[j];
+        p[1] = this.crowdZ[j];
+        p[2] = this.pileFrame;
+        this.drawnAt.set(k, p);
+      }
       const rs = this.rimStats;
       if (rs) {
         for (let i = 0; i < nc; i++) {

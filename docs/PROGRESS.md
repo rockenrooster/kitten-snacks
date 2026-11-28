@@ -240,6 +240,34 @@ On a phone the game asks for full screen on the first touch and locks portrait; 
 shows a one-time "Share, then Add to Home Screen" pill on the title. Not checked: iPhone sound (the sounds are Ogg
 Vorbis, which older iPhones cannot play).
 
+## Bonks, blinking kittens, graphics change (owner's notes, 2026-11-27 night)
+
+- "I want them to bonk minimum 3 times per level": a quota by how much of the picture is eaten (one bonk due by 28%,
+  two by 57%, three by 85%). Behind it, the stage skips its dice and shortens the cooldowns; still behind, a kitten
+  that has just jumped home bumps heads with a basket-mate sitting there (both still for the whole bonk: nothing is
+  held or hurried). `Stage.levelBonks`, `bonksDue()`.
+- "sometimes kittens disappear and re-appear if they are waiting for something": four causes, all fixed.
+  1. The stage pruned a kitten's last ended segment, so one waiting out on the board had no "where it stopped" and was
+     drawn at home until its next beat. The last ended segment is always kept now.
+  2. The director's joy hop (a waiting basket gets food) was given to kittens still walking home: drawn on their seat
+     for 0.12 s, then back on the floor. Only kittens already in the basket hop now.
+  3. After a bonk, the step aside "to its right" used the kitten's heading of the moment: at a corner it swung across.
+     It uses the facing of the bonk now.
+  4. The crowd's spacing shift switched on and off in one frame, then eased too fast. It eases, and what is drawn
+     follows it at no more than 6 kitten heights a second (`SHUFFLE_PACE`); overlaps unchanged (33.05% of frames with
+     two kittens close, against 32.90%).
+  Also: the cushion picker agreed with the tap gate (no basket hurried off early), and a full basket slides off in
+  1.1 s with ease in and out (was 0.5 s, linear).
+- "changing graphics settings in the middle of a level redraws the whole levels' pixel art so the kittens clip through
+  the cake": the rebuilt stage loaded the whole picture again. `Stage.load` now leaves out the blocks the director has
+  already popped (`cellPop <= now`), and keeps the level's bonk count.
+- The check: `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap]` plays levels through the
+  real controller, director and stage with no renderer (`tools/headless.mjs`), a tap as soon as a cushion is free,
+  and counts bonks, kittens that vanish while out, kittens that move more than 0.6 units in one frame, and eaten blocks
+  back after a graphics change. Every 5th level (100): bonks min 3, median 9; vanishing 0, jumping 0 (was 16 of 20
+  levels under 3 bonks and 3 525 jumps). `tests/kittens.test.ts` runs four levels of it in `npm test` (level 20 with
+  a graphics change 12 s in; without the fix it finds 27 eaten blocks back).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

@@ -33,7 +33,8 @@ export const TUNING = {
   stride: 0.95,
   /** basket: happy hop when full, then it slides off */
   happyHop: 0.32,
-  leave: 0.5,
+  /** a full basket slides off the table this long, easing in and out (kittens inside: never a whoosh) */
+  leave: 1.1,
   /** a basket whose leaving time is not known yet hops away within this when a new one needs its cushion */
   forcedLeave: 0.3,
   /** after the last block: stillness before the shimmer and the win sequence */

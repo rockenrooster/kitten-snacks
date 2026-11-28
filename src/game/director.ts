@@ -470,8 +470,10 @@ export class Director {
         const p = this.cutHome(kitten.k, start, seat);
         fx = p[0];
         fz = p[1];
-        // a waiting basket gets food: its kittens hop for joy before they spill out (juice 25)
-        if (basket !== tapped && idle && p[0] === seat.x && p[1] === seat.z && start > now) kitten.k.segs.push(this.seg('joy', now, Math.min(start, now + T.react), seat.x, seat.z, seat.x, seat.z));
+        // a waiting basket gets food: its kittens hop for joy before they spill out (juice 25). Only those already in
+        // it: one still walking home (or jumping in) has no seat to hop on yet, and was drawn there in a blink
+        const inBasket = !kitten.k.segs.some((s) => s.t1 > now);
+        if (basket !== tapped && idle && inBasket && p[0] === seat.x && p[1] === seat.z && start > now) kitten.k.segs.push(this.seg('joy', now, Math.min(start, now + T.react), seat.x, seat.z, seat.x, seat.z));
         // out of the tray straight up first, between the baskets
         if (fz > CORRIDOR_Z) {
           pre.push(fx, fz);
@@ -674,8 +676,10 @@ export class Director {
     let bestD = Infinity;
     for (let s = 0; s < this.slots; s++) {
       const c = this.cushionOf(s);
-      // any basket there (a waiting one holds its rules slot; a full one, kittens still out, holds the cushion)
-      if (this.basketOn(c)) continue;
+      // any basket there (a waiting one holds its rules slot; a full one, kittens still out, holds the cushion), unless
+      // it has started to slide off: the same test as freeCushions, so a tap it allowed never hurries a basket away
+      const on = this.basketOn(c);
+      if (on && on.leaveAt > this.now) continue;
       const d = Math.abs((c - (this.slots - 1) / 2) * pitch - lx);
       if (d < bestD) {
         bestD = d;

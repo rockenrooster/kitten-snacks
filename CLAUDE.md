@@ -28,6 +28,7 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | Android debug APK into `apk\crumbkins-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
 | Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
 | How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
+| The stage played headless: bonks per level (at least 3), kittens that vanish or jump, eaten blocks back after a graphics change | `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap]` |
 | Serve the last build without rebuilding (launch entry `crumbkins-built`); a second dev server for checks while the owner plays: launch entry `crumbkins-check` (port 8097, `--base http://localhost:8097/` for shots) | `npm run preview` |
 
 Node 24 runs the `.ts` files in `src/sim`, `tools` and `tests` directly: keep them to strippable syntax and write
