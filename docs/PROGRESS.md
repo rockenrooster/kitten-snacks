@@ -512,6 +512,19 @@ needs a few more content and polish passes".
   a milk bowl outside the drinkers and only step in to a place on their own side; only drinkers stand in the ring
   round a bowl; kittens settling into the nap pile squish but stay a third of a kitten apart. A test holds 60 kittens
   round the toys to under 0.05 head-on pairs a frame (the old code fails it).
+- **Levels and the win, the same** (owner: "make sure during the actual levels when you complete them that we follow
+  the same avoiding overlaps logic just like the playroom" ... "And during the levels"). `bonk_probe.ts ... overlaps=1`
+  (with `win=1`) counts pairs on the ground squished and head-on a frame in play and per part of the win, on screen.
+  The win was the worst: kittens from the sides all set off from one point, the zoomies drifted into each other (each
+  lap began when that kitten reached the ring) and the winding in crossed. Now the win's kittens are spread apart every
+  frame as in the Playroom (eased nudges, never faster than the zoomies, gone by the time they lie down) and the side
+  entrants aim for their place on the turning ring, so the laps stay evenly spaced. Head-on pairs a frame on screen, 10
+  levels: entering 0.76 to 0.010, zoomies 1.43 to 0.11, winding in 2.78 to 0.14, the walk in 0.004 to 0.0002, the heap
+  none. In play the leftover overlaps were kittens going the same way: where there is no room side by side, or their
+  ways cross at a narrow angle, the one behind now falls in behind (head-on same-way pairs 0.027 to 0.014 a frame).
+- **The build number on the map** (owner: "We also need to show a build number somewhere in the map"): small under the
+  map's buttons, "build N" for GitHub's builds (both workflows set KS_BUILD_NUMBER, the release tag's number; Pages now
+  checks out the whole history for it), "dev build" for one made on the PC.
 
 ## What was built, in numbers
 

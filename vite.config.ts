@@ -21,6 +21,9 @@ const slimLevels = (): Plugin => ({
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [slimLevels()],
+  // the GitHub build's number (KS_BUILD_NUMBER: the public repository's commit count, as the release tag build-<n>;
+  // both workflows set it), shown on the map; '' for a build made on the PC
+  define: { __BUILD__: JSON.stringify(process.env.KS_BUILD_NUMBER ?? '') },
   server: { host: true, port: 8094, strictPort: true },
   preview: { host: true, port: 8094, strictPort: true },
   build: {

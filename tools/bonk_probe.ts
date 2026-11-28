@@ -4,7 +4,8 @@
  * on screen, at most one every `gap` seconds, following the stored solution) through the real controller, director and
  * stage (no renderer: tools/headless.mjs), 60 frames a second, and counts per level: head bonks, kittens that vanish
  * while out on the board, and kittens that jump (move more than 0.6 units in one frame: faster than any kitten runs).
- *   node --import ./tools/headless.mjs tools/bonk_probe.ts [every nth level = 25] [tap gap s = 0.6] [first level = 1]
+ *   node --import ./tools/headless.mjs tools/bonk_probe.ts [every nth level = 25] [tap gap s = 0.6] [first level = 1] [extras]
+ * (extras: speed=2 rebuild=12 cushion=8 whistle=10 win=1 overlaps=1)
  * tests/kittens.test.ts runs a few levels of it in `npm test`.
  */
 import { pathToFileURL } from 'node:url';
@@ -31,6 +32,9 @@ export interface Check {
   /** of the frames with two or more kittens out, those where two on the ground stand closer than 70% of the spacing,
    * neither hopping (Stage.crowdStats) */
   close: number;
+  /** with Play.overlaps: pairs on the ground a frame squished (closer than half a kitten) and head-on (0.3 of one) in
+   * play, and in the win per part (Stage.overlapStats) */
+  overlap?: { squish: number; headOn: number; win: Record<string, number> };
   won: boolean;
   notes: string[];
   /** the win (Play.win): kittens jumping out of bowls (late: straight to the pile), side-entrants, kittens drawn at the
@@ -93,6 +97,8 @@ export interface Play {
   whistleAt?: number;
   /** go into the win after the last block, as main.ts does, and follow it for 7.5 s */
   win?: boolean;
+  /** count overlapping kittens (Stage.overlapStats) */
+  overlaps?: boolean;
 }
 
 /**
@@ -128,6 +134,11 @@ function playLevel(n: number, play: Play): Check {
   bonks = 0;
   st.crowdStats.frames = 0;
   st.crowdStats.overlaps = 0;
+  st.overlapStats.on = !!play.overlaps;
+  st.overlapStats.frames = 0;
+  st.overlapStats.squish = 0;
+  st.overlapStats.headOn = 0;
+  st.overlapStats.win.clear();
   let hidden = 0;
   let idle = 0;
   const lastAt = new Map<VKitten, number>();
@@ -293,7 +304,10 @@ function playLevel(n: number, play: Play): Check {
     if (cleared >= 0 && t > cleared + (play.win ? 7.5 : 0.5)) break;
   }
   const close = st.crowdStats.overlaps / Math.max(1, st.crowdStats.frames);
-  return { n, bonks, seconds: Math.round(t), vanished, hidden, jumps, stale, close, won: c.status === 'won', notes, win };
+  const os = st.overlapStats;
+  const wf = Math.max(1, os.win.get('frames') ?? 0);
+  const overlap = os.on ? { squish: os.squish / Math.max(1, os.frames), headOn: os.headOn / Math.max(1, os.frames), win: Object.fromEntries([...os.win].filter(([k]) => k !== 'frames').map(([k, v]) => [k, v / (k.startsWith('play ') ? Math.max(1, os.frames) : wf)])) } : undefined;
+  return { n, bonks, seconds: Math.round(t), vanished, hidden, jumps, stale, close, won: c.status === 'won', notes, win, overlap };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -302,7 +316,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const first = Number(process.argv[4] ?? 1);
   // extra: speed=2 rebuild=12 cushion=8 whistle=10 (director seconds)
   const opt = Object.fromEntries(process.argv.slice(5).map((a) => a.split('=')).map(([k, v]) => [k, Number(v)]));
-  const play: Play = { gap, speed: opt.speed, rebuildAt: opt.rebuild, cushionAt: opt.cushion, whistleAt: opt.whistle, win: !!opt.win };
+  const play: Play = { gap, speed: opt.speed, rebuildAt: opt.rebuild, cushionAt: opt.cushion, whistleAt: opt.whistle, win: !!opt.win, overlaps: !!opt.overlaps };
   const rows: Check[] = [];
   for (let n = first; n <= LEVELS.length; n += every) {
     const r = checkLevel(n, play);
@@ -311,6 +325,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`L${String(n).padStart(3, '0')} ${lv.w}x${lv.h}  ${String(r.seconds).padStart(4)} s  bonks ${String(r.bonks).padStart(3)}  close ${(100 * r.close).toFixed(1).padStart(4)}%  vanished ${r.vanished}  hidden ${r.hidden}  jumps ${r.jumps}${r.stale ? '  stale ' + r.stale : ''}${r.won ? '' : '  NOT WON'}`);
     if (r.win) console.log(`   win: ${r.win.join} out of bowls (${r.win.late} late), ${r.win.side} from the sides; drawn off by ${r.win.countOff}; steps over 0.3: ${r.win.jumps} (longest ${r.win.maxStep.toFixed(2)}); not on their spot at the end ${r.win.unsettled}; bowl moved ${r.win.bowlMoved}; left in bowls ${r.win.left}`);
     for (const note of r.notes) console.log('   ' + note);
+    if (r.overlap) console.log(`   overlaps a frame: play squished ${r.overlap.squish.toFixed(3)} head-on ${r.overlap.headOn.toFixed(3)}${Object.keys(r.overlap.win).length ? '; win ' + Object.entries(r.overlap.win).sort().map(([k, v]) => k + ' ' + v.toFixed(3)).join(', ') : ''}`);
   }
   if (play.win) {
     const w = rows.map((r) => r.win!).filter(Boolean);

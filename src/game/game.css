@@ -49,6 +49,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 @keyframes fill-in { 0% { filter: grayscale(1) brightness(1.2); opacity: 0.45; } 100% { filter: none; opacity: 1; } }
 .medal.hard::after { content: ""; position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ck-coral); box-shadow: 0 0 0 2px #fff; }
 .shelf-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* the build number under the map's buttons: small, quiet, readable */
+.shelf-build { text-align: center; font-size: calc(var(--ck-unit) * 0.7); font-weight: 700; color: var(--ck-cocoa); opacity: 0.55; margin-top: calc(var(--ck-unit) * 0.25); letter-spacing: 0.02em; }
 .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* ---- cards ---- */

@@ -75,6 +75,9 @@ const TREATS_PIC = ['.......', '.C...P.', '...O...', '.P...C.', '...C...', '.O..
 const SNACKS = ['Jam heart cookie', 'treats', 'Pink donut', 'Cupcake', 'Strawberry', 'Macaron', 'Cherries', 'Cake pop', 'Chocolate chip cookie', 'Ice cream cone',
   'Cream puff', 'Gummy bear', 'Soft serve', 'Cotton candy', 'Bubble tea', 'Latte heart', 'Kitten cookie', 'Star cookie', 'Gingerbread man', 'Sundae',
   'Rainbow cake', 'Kitten teapot', 'Birthday cake', '?'];
+/** this build's number (vite.config.ts: GitHub's builds; '' on the PC) */
+declare const __BUILD__: string;
+const BUILD = typeof __BUILD__ === 'string' && __BUILD__ ? `build ${__BUILD__}` : 'dev build';
 /** The Android app's updater (android/app/src/main/java/dev/crumbkins/game/UpdaterPlugin.java). */
 interface UpdaterPlugin {
   check(): Promise<{ current: number; latest: number }>;
@@ -2010,6 +2013,7 @@ class App {
           <span class="ck-pill jar">${icon('jar', 18)} ${this.save.jar}/${TUNING.jarSize}</span>
           <button class="ck-btn round small pink" data-a="album" aria-label="Album">${icon('album')}</button>
           <button class="ck-btn round small sky" data-a="settings" aria-label="Settings">${icon('settings')}</button></div>
+        <div class="shelf-build">${BUILD}</div>
       </div>`,
     );
     $('screen').onclick = (e) => {

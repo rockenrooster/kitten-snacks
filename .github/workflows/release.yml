@@ -58,6 +58,8 @@ jobs:
       - name: The web app into the Android project (as build-apk.cmd)
         run: |
           npm ci
+          # the build number shown on the map (the same one the APK and the release tag get below)
+          export KS_BUILD_NUMBER=$(git rev-list --count HEAD)
           npx vite build --mode app
           npx cap sync android
 
