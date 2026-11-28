@@ -381,6 +381,12 @@ subagents or fable now") there is no Fable agent: design work is done in the ses
   kittens running in from the sides took 0.5 to 0.9 s from x = +-10 whatever the distance, up to 33 units a second;
   they now take the distance at the run pace (on the ring by 2.0 s at the latest).
 - **Reduced motion**: no jumps or runs; the bowl kittens are in the finished pile after the cross-fade at 2.8 s.
+- **The pile scales with the picture** (owner: "Does the kitten snuggle pile scale like the pixel art resolution too?
+  40 kittens at max seems low"). Before, it held 40 kittens on every level (24 on LOW) while a level has about 85
+  kittens early and about 300 on the big pictures. Now every kitten of the level takes part, as many as fit one heap
+  6.5 units across (inside the win camera's close-up): about 75 at the largest kittens, 300 at the smallest; at most
+  300 (120 on LOW). Level 1: 24, level 10: 66, level 20: 116, level 100: 213, levels 200 and up: 274 to 300. The
+  side-entrants wear the level's own colours; more rings for a big crowd. docs/09 "The pile scales with the picture".
 - **Checked headless** (`node --import ./tools/headless.mjs tools/bonk_probe.ts 5 0.6 1 win=1`: the stage goes into its
   win after the last block, as `main.ts` does, and every kitten of it is followed for 7.5 s): see the audit numbers in
   the commit; nobody drawn twice or lost at the win's first frame, no kitten of the win moves more than 0.3 units in a

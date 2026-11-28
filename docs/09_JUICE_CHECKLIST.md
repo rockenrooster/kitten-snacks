@@ -231,6 +231,16 @@ eyes, until its walk in. One change to the table above ("0 to 2.2 s: as now: run
 at the run pace (on the ring by 2.0 s at the latest); they used to take 0.5 to 0.9 s whatever the way, up to 33 units
 a second (owner: "Kittens should never move too fast for a kitten").
 
+**The pile scales with the picture (2026-11-28).** Owner: "Does the kitten snuggle pile scale like the pixel art
+resolution too? 40 kittens at max seems low". The cap T = 40 (24) above is replaced: the celebration holds every kitten
+of the level (as many as its baskets showed in the lanes: about 85 on a typical early level, about 300 on the big
+pictures), as long as they fit one heap 6.5 units across (inside the win camera's 9.5): (3.25 / (0.372 kh))^2 kittens,
+so about 75 at the largest kittens (kh 1) and 300 at the smallest (kh 0.5). At most 300 (120 on LOW; play already draws
+up to about 280 kittens at once); at least four of each colour up to 30 (18 on LOW), as before. The side-entrants take
+the level's own colours in its proportions (well mixed round the ring) and come in from the nearer side. A crowd over
+180 races on more rings, added outside the three (5.4 + 0.6 k, k < ceil(n / 60), at most 5). Measured (MID): level 1
+24 kittens, 10: 66, 20: 116, 100: 213, 200 and up: 274 to 300.
+
 ## Mama (row 30): what the game does with her
 
 Owner, 2026-11-27: "the "mama" cat needs a lot more polish. it looks really stiff and unrealistic". The clips are

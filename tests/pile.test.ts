@@ -72,6 +72,49 @@ test('the cuddle pile: kittens touch, wind in smoothly at a kitten\'s pace, and 
   }
 });
 
+// Owner, 2026-11-28: "Does the kitten snuggle pile scale like the pixel art resolution too? 40 kittens at max seems
+// low". The stage now takes every kitten of the level that fits one heap 6.5 units across (Stage.startCelebration).
+test('big piles (as many kittens as fit a 6.5-unit heap, up to 300): touching, a kitten\'s pace, nobody over a sleeper, fits the camera', () => {
+  const p = [0, 0];
+  for (const kh of [0.5, 0.58, 0.81, 1]) {
+    const n = Math.min(300, Math.floor((3.25 / (0.372 * kh)) ** 2));
+    const ring = Math.min(1, kh / 0.8);
+    const lanes = Math.max(3, Math.min(5, Math.ceil(n / 60)));
+    const cs: Celebrant[] = [];
+    for (let i = 0; i < n; i++) {
+      const c = celebrant(i % 7, (i / n) * Math.PI * 2, (5.4 + (i % lanes) * 0.6) * ring, i);
+      c.enter = Math.min(2, 0.5 + c.seed * 0.4 + (i % 5) * 0.3);
+      cs.push(c);
+    }
+    planPile(cs, kh, CZ);
+    let far = 0;
+    for (const c of cs) {
+      far = Math.max(far, Math.hypot(c.px, c.pz - CZ));
+      let near = Infinity;
+      for (const o of cs) if (o !== c) near = Math.min(near, Math.hypot(o.px - c.px, o.pz - c.pz));
+      assert.ok(near >= 0.5 * kh && near <= 0.72 * kh, `kh ${kh}, ${n} kittens: nearest neighbour ${(near / kh).toFixed(2)} kitten heights away`);
+      const zoom = ZOOM_SPIN * c.r;
+      windAt(c, 0, CZ, p);
+      let last = [p[0], p[1]];
+      for (let w = 0.02; w <= 1.0001; w += 0.02) {
+        windAt(c, w, CZ, p);
+        const v = Math.hypot(p[0] - last[0], p[1] - last[1]) / (0.02 * c.D);
+        assert.ok(v <= Math.max(zoom, 9 * kh) * 1.1, `kh ${kh}: winds in at ${(v / kh).toFixed(2)} kitten heights a second`);
+        last = [p[0], p[1]];
+        const t = ZOOM_END + w * c.D;
+        for (const o of cs) {
+          if (o === c || ZOOM_END + o.D + 0.35 > t) continue;
+          const d = Math.hypot(p[0] - o.px, p[1] - o.pz);
+          assert.ok(d >= 0.5 * kh, `kh ${kh}, ${n} kittens: winding in ${(d / kh).toFixed(2)} kitten heights from one already lying down`);
+        }
+      }
+    }
+    // the heap stays inside the win camera's close-up (9.5 units across): 6.5 across with a little give
+    assert.ok(2 * far <= 6.9, `kh ${kh}: a heap ${(2 * far).toFixed(2)} units across`);
+    assert.equal(new Set(cs.map((c) => `${c.px.toFixed(4)},${c.pz.toFixed(4)}`)).size, cs.length);
+  }
+});
+
 // docs/09 "Bowl kittens join the pile": a bowl kitten that cannot make the ring runs straight to the edge of the pile.
 test('late bowl kittens: outer spots, there before they are due, the heap still fills from the middle, never over a sleeper', () => {
   const p = [0, 0];

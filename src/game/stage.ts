@@ -2188,12 +2188,24 @@ export class Stage {
     const cz0 = LAYOUT.pictureZ + 0.8;
     const dir = this.dir;
     this.winNow = dir?.now ?? Infinity;
-    // Who takes part (docs/09 "Bowl kittens join the pile"): at most 40 (24 on LOW). First every kitten still out on
-    // the board (owner, 2026-11-27: "some kittens are still running back to their bowl ... they should join the circle
-    // too"): it runs from where it is to the nearest point of the circle. Then kittens from the bowls that stay, evenly
-    // from the bowls, from the top of each pile down (owner: "any cat still in a bowl can jump out and join the circle
-    // and cuddle pile"). The generic ones running in from the sides only fill what is left.
-    const cap = this.tier === 'low' ? 24 : 40;
+    // How many (owner, 2026-11-28: "Does the kitten snuggle pile scale like the pixel art resolution too? 40 kittens at
+    // max seems low"): every kitten of the level, as many as its baskets showed in the lanes, as long as they fit one
+    // heap of the same size on screen (6.5 units across, inside the win camera's 9.5): smaller kittens on bigger
+    // pictures, so more of them, about 75 at the largest kittens and 300 at the smallest. At most 300 (120 on LOW;
+    // play draws up to about 280 at once), never fewer than four of each colour up to 30 (18 on LOW).
+    const all: number[] = [];
+    for (const lane of this.level.lanes) for (const [letter, size] of lane) for (let j = 0, m = pileShown(size, kh); j < m; j++) all.push('.ROYGTBVPNWKC'.indexOf(letter));
+    const least = Math.min(this.tier === 'low' ? 18 : 30, list.length * 4);
+    const fits = Math.floor((3.25 / (0.372 * kh)) ** 2);
+    const cap = Math.max(least, Math.min(this.tier === 'low' ? 120 : 300, fits, all.length));
+    // a bigger crowd races on more rings, added outside the three there were
+    const lanes = Math.max(3, Math.min(5, Math.ceil(cap / 60)));
+    const ringAt = (k: number) => (5.4 + (k % lanes) * 0.6) * ring;
+    // Who takes part (docs/09 "Bowl kittens join the pile"). First every kitten still out on the board (owner,
+    // 2026-11-27: "some kittens are still running back to their bowl ... they should join the circle too"): it runs from
+    // where it is to the nearest point of the circle. Then kittens from the bowls that stay, evenly from the bowls, from
+    // the top of each pile down (owner: "any cat still in a bowl can jump out and join the circle and cuddle pile").
+    // The rest of the level's kittens run in from the sides, in the level's own colours.
     const out: { color: number; x: number; z: number }[] = [];
     const bowls: { b: VBasket; x: number; n: number; seats: { seat: number; k?: VKitten; asleep: boolean }[] }[] = [];
     if (dir) {
@@ -2236,16 +2248,18 @@ export class Stage {
       }
       if (!any) break;
     }
-    const n = Math.max(0, Math.min(Math.min(this.tier === 'low' ? 18 : 30, list.length * 4), room));
+    const n = room;
     for (let i = 0; i < n; i++) {
-      const c = celebrant(list[i % list.length], (i / n) * Math.PI * 2, (5.4 + (i % 3) * 0.6) * ring, i);
-      // in from the side along the corridor (celebrate) at a kitten's pace, on the ring by 2 s at the latest
-      const ex = (i % 2 ? 1 : -1) * 10;
+      // the level's colours, as many of each as its baskets had, well mixed round the ring
+      const col = all.length ? all[Math.floor(((i * 0.618034) % 1) * all.length)] : list[i % list.length];
+      const c = celebrant(col, (i / n) * Math.PI * 2, ringAt(i), i);
+      // in from the nearer side along the corridor (celebrate) at a kitten's pace, on the ring by 2 s at the latest
+      const ex = (Math.cos(c.a) >= 0 ? 1 : -1) * 10;
       c.enter = Math.min(2, Math.max(0.5 + c.seed * 0.4, Math.hypot(Math.cos(c.a) * c.r - ex, cz0 + Math.sin(c.a) * c.r * 0.8 - CORRIDOR_Z) / pace));
       this.celebrants.push(c);
     }
     for (const o of out) {
-      const r = (5.4 + (this.celebrants.length % 3) * 0.6) * ring;
+      const r = ringAt(this.celebrants.length);
       const a = Math.atan2((o.z - cz0) / 0.8, o.x);
       const c = celebrant(o.color, a, r, this.celebrants.length);
       c.sx = o.x;
@@ -2270,7 +2284,7 @@ export class Stage {
         const ps = pileSeat(pk.seat, bw.n, kh);
         const sx = bx + ps.x;
         const sz = bz + ps.z;
-        const r = (5.4 + (this.celebrants.length % 3) * 0.6) * ring;
+        const r = ringAt(this.celebrants.length);
         const a = Math.atan2((sz - cz0) / 0.8, sx);
         const rx = Math.cos(a) * r;
         const rz = cz0 + Math.sin(a) * r * 0.8;
@@ -2366,7 +2380,7 @@ export class Stage {
       if (t < enter) {
         const u = t / enter;
         // in along the corridor, not across the cushions; or (it was out on the board) from where it stood
-        const ex = c.sx ?? (i % 2 ? 1 : -1) * 10;
+        const ex = c.sx ?? (Math.cos(c.a) >= 0 ? 1 : -1) * 10;
         const ez = c.sz ?? CORRIDOR_Z;
         const tx = Math.cos(c.a) * c.r, tz = cz0 + Math.sin(c.a) * c.r * 0.8;
         cs.x = ex + (tx - ex) * u;
