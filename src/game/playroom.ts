@@ -66,6 +66,12 @@ export interface Pet {
   leg: number;
   /** seconds it has gone for its block without getting anywhere; when it began waiting its turn */
   stall: number;
+  /** where it was a step ago (its legs go by the ground covered), and where and since when it has hardly moved */
+  lastX: number;
+  lastZ: number;
+  stillX: number;
+  stillZ: number;
+  stillAt: number;
   waitAt: number;
   /** dress-up: what it wears (0 nothing, 1..8: dress.ts DRESS) and the cloth's tint 0..5 */
   dress: number;
@@ -630,7 +636,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, name: '', spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, dress: 0, tint: 0, name: '', spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -868,7 +874,7 @@ export class Room {
   /** Where a kitten stands to drink at place i of a bowl: round its rim, facing the milk. */
   private bowlSeat(b: RoomBowl, i: number, out: number[]): void {
     const a = (i / BOWL_SEATS) * TAU + Math.PI / 2;
-    const d = BOWL_R + 0.3 * this.kh;
+    const d = BOWL_R + 0.34 * this.kh;
     out[0] = b.x + Math.cos(a) * d;
     out[1] = b.z + Math.sin(a) * d;
   }
@@ -1633,7 +1639,17 @@ export class Room {
     if (this.bowls.length && this.random() < (p.tummy < 3 ? 0.35 : 0.15)) {
       const b = this.nearBowl(p, 5);
       if (b) {
-        const s = b.seats.indexOf(-1);
+        let s = -1;
+        let bd = Infinity;
+        for (let k = 0; k < b.seats.length; k++) {
+          if (b.seats[k] >= 0) continue;
+          this.bowlSeat(b, k, this.pt);
+          const dd = (this.pt[0] - p.x) ** 2 + (this.pt[1] - p.z) ** 2;
+          if (dd < bd) {
+            bd = dd;
+            s = k;
+          }
+        }
         b.seats[s] = p.id;
         p.bowl = b.id;
         p.seat = s;
@@ -1876,6 +1892,10 @@ export class Room {
   private setAct(p: Pet, act: Act, clip: string, dur: number): void {
     p.act = act;
     p.at = this.time;
+    p.stall = 0;
+    p.stillX = p.x;
+    p.stillZ = p.z;
+    p.stillAt = this.time;
     p.until = this.time + dur;
     if (clip !== p.clip || (clip !== 'scamper' && clip !== 'waddle' && clip !== 'zoomies')) {
       p.clip = clip;
@@ -1908,13 +1928,20 @@ export class Room {
       x = Math.max(this.minX, Math.min(this.maxX, s.x + Math.cos(a) * (s.r + 0.4 * this.kh)));
       z = Math.max(this.minZ, Math.min(this.maxZ, s.z + Math.sin(a) * (s.r + 0.4 * this.kh)));
     }
-    // off any basket: out past its rim
+    // off any basket or milk bowl: out past its rim
     for (const b of this.baskets) {
       const d = Math.hypot(x - b.x, z - b.z);
       if (d >= BASKET_R + 0.3 * this.kh) continue;
       const a = d > 1e-4 ? Math.atan2(z - b.z, x - b.x) : this.random() * TAU;
       x = Math.max(this.minX, Math.min(this.maxX, b.x + Math.cos(a) * (BASKET_R + 0.35 * this.kh)));
       z = Math.max(this.minZ, Math.min(this.maxZ, b.z + Math.sin(a) * (BASKET_R + 0.35 * this.kh)));
+    }
+    for (const w of this.bowls) {
+      const d = Math.hypot(x - w.x, z - w.z);
+      if (d >= BOWL_R + 0.3 * this.kh) continue;
+      const a = d > 1e-4 ? Math.atan2(z - w.z, x - w.x) : this.random() * TAU;
+      x = Math.max(this.minX, Math.min(this.maxX, w.x + Math.cos(a) * (BOWL_R + 0.35 * this.kh)));
+      z = Math.max(this.minZ, Math.min(this.maxZ, w.z + Math.sin(a) * (BOWL_R + 0.35 * this.kh)));
     }
     p.tx = x;
     p.tz = z;
@@ -1938,6 +1965,16 @@ export class Room {
   /** Moves p toward its target, round snacks, at its pace; acts that end on arrival end here. */
   private move(p: Pet, dt: number): void {
     const t = this.time;
+    // the legs go by the ground really covered since the last step (pushed back by the crowd: it stands, it does not
+    // run on the spot); and where it has hardly moved, since when
+    p.dist += Math.min(0.5, Math.hypot(p.x - p.lastX, p.z - p.lastZ));
+    p.lastX = p.x;
+    p.lastZ = p.z;
+    if (Math.hypot(p.x - p.stillX, p.z - p.stillZ) > 0.1 * this.kh) {
+      p.stillX = p.x;
+      p.stillZ = p.z;
+      p.stillAt = t;
+    }
     const moving =
       p.act === 'enter' || p.act === 'wander' || p.act === 'seek' || p.act === 'zoom' || p.act === 'flee' || p.act === 'napgo' || p.act === 'tobasket' || p.act === 'tomilk' ||
       ((p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'chase' || p.act === 'leave' || p.act === 'bubble') && p.clip === 'scamper') ||
@@ -2046,38 +2083,17 @@ export class Room {
         break;
       }
     }
-    // round a snack in the way: walk its rim the short way (a seeker has its way already)
-    for (const s of this.snacks.values()) {
-      if (p.act === 'seek') break;
-      const R = s.r + 0.25 * this.kh;
-      const ox = s.x - p.x;
-      const oz = s.z - p.z;
-      const along = (ox * dx + oz * dz) / d;
-      if (along <= 0 || along >= d + R) continue;
-      const cx = p.x + (dx / d) * along - s.x;
-      const cz = p.z + (dz / d) * along - s.z;
-      if (cx * cx + cz * cz >= R * R) continue;
-      const dc = Math.hypot(ox, oz);
-      if (Math.hypot(p.tx - s.x, p.tz - s.z) < R && dc < R + 0.6 * this.kh) continue; // there: eating at it
-      // the short way round: the side whose tangent point is nearer the target, as seen from the snack's middle
-      const beta = Math.atan2(-oz, -ox);
-      const goal = Math.atan2(p.tz - s.z, p.tx - s.x);
-      const side = turn(beta, goal) > 0 ? 1 : -1;
-      if (dc > R * 1.04) {
-        // from afar: straight for the tangent point
-        const alpha = Math.acos(Math.min(1, R / dc));
-        const tp = beta + side * alpha;
-        dx = s.x + Math.cos(tp) * R * 1.02 - p.x;
-        dz = s.z + Math.sin(tp) * R * 1.02 - p.z;
-      } else {
-        // on the rim: along it, a little toward the target
-        const rx = -Math.sin(beta) * side;
-        const rz = Math.cos(beta) * side;
-        dx = rx + (dx / d) * 0.35;
-        dz = rz + (dz / d) * 0.35;
+    // round food, a basket or a milk bowl in the way: walk its rim the short way (a seeker has its way already)
+    if (p.act !== 'seek') {
+      let hit = false;
+      for (const s of this.snacks.values()) if (!hit) hit = this.roundRim(p, s.x, s.z, s.r + 0.25 * this.kh, d, dx, dz);
+      for (const b of this.baskets) if (!hit) hit = this.roundRim(p, b.x, b.z, BASKET_R + 0.25 * this.kh, d, dx, dz);
+      for (const w of this.bowls) if (!hit) hit = this.roundRim(p, w.x, w.z, BOWL_R + 0.25 * this.kh, d, dx, dz);
+      if (hit) {
+        dx = this.rimX;
+        dz = this.rimZ;
+        d = Math.hypot(dx, dz) || 1;
       }
-      d = Math.hypot(dx, dz) || 1;
-      break;
     }
     const speed = p.speed * this.kh;
     const step = Math.min(speed * dt, Math.hypot(p.tx - p.x, p.tz - p.z));
@@ -2091,9 +2107,23 @@ export class Room {
       p.z = nz;
     } else if (!this.solid(nx, p.z)) p.x = nx;
     else if (!this.solid(p.x, nz)) p.z = nz;
+    const moved = Math.hypot(p.x - ox, p.z - oz);
+    p.stall = moved < step * 0.3 ? p.stall + dt : 0;
+    // held up (the crowd pushing it back as it goes): one out for a stroll stops where it is and thinks again; one
+    // going for a drink or a basket gives up after 3 s
+    const held = this.time - p.stillAt;
+    if (held > 1.2 && (p.act === 'wander' || p.act === 'want' || p.act === 'queue' || p.act === 'cuddle')) {
+      p.tx = p.x;
+      p.tz = p.z;
+      this.arrive(p);
+      return;
+    }
+    if (held > 3 && (p.act === 'tomilk' || p.act === 'tobasket')) {
+      this.decide(p);
+      return;
+    }
     if (p.act === 'seek') {
       // not getting anywhere (food in the way, the crowd): look for the way again; none: give the block up
-      p.stall = Math.hypot(p.x - ox, p.z - oz) < step * 0.3 ? p.stall + dt : 0;
       if (p.stall > 0.4) {
         this.route(p);
         if (!p.route.length && !this.clear(p.x, p.z, p.tx, p.tz)) {
@@ -2103,11 +2133,47 @@ export class Room {
         }
       }
     }
-    p.dist += step;
     const a = Math.atan2(dx, dz);
     p.yaw += turn(p.yaw, a) * Math.min(1, dt * 14);
     if (p.act === 'leave' && (p.x < this.minX - 1.2 || p.x > this.maxX + 1.2)) p.gone = true;
     if (t >= p.until && p.act !== 'seek' && p.act !== 'napgo' && p.act !== 'wand') this.arrive(p);
+  }
+
+  private rimX = 0;
+  private rimZ = 0;
+
+  /**
+   * A round thing (middle cx, cz; radius R with a margin) on p's straight way (dx, dz; d to its target): the way
+   * round it, the short side, into rimX/rimZ; false when it is not in the way (or p is there: eating, drinking).
+   */
+  private roundRim(p: Pet, cx: number, cz: number, R: number, d: number, dx: number, dz: number): boolean {
+    const ox = cx - p.x;
+    const oz = cz - p.z;
+    const along = (ox * dx + oz * dz) / d;
+    if (along <= 0 || along >= d + R) return false;
+    const qx = p.x + (dx / d) * along - cx;
+    const qz = p.z + (dz / d) * along - cz;
+    if (qx * qx + qz * qz >= R * R) return false;
+    const dc = Math.hypot(ox, oz);
+    // there: eating at it, or its place hugs the rim (a drink, a basket): the last steps straight in
+    if (Math.hypot(p.tx - cx, p.tz - cz) < R + 0.2 * this.kh && dc < R + 0.6 * this.kh && dc > R - 0.1 * this.kh) return false;
+    // the short way round: the side whose tangent point is nearer the target, as seen from the middle
+    const beta = Math.atan2(-oz, -ox);
+    const goal = Math.atan2(p.tz - cz, p.tx - cx);
+    const side = turn(beta, goal) > 0 ? 1 : -1;
+    if (dc > R * 1.04) {
+      // from afar: straight for the tangent point
+      const alpha = Math.acos(Math.min(1, R / dc));
+      const tp = beta + side * alpha;
+      this.rimX = cx + Math.cos(tp) * R * 1.02 - p.x;
+      this.rimZ = cz + Math.sin(tp) * R * 1.02 - p.z;
+    } else {
+      // on the rim: along it, a little toward the target, and out first if it was pressed in
+      const out = dc < R ? (1.5 * (R - dc)) / R : 0;
+      this.rimX = -Math.sin(beta) * side + (dx / d) * 0.35 + Math.cos(beta) * out;
+      this.rimZ = Math.cos(beta) * side + (dz / d) * 0.35 + Math.sin(beta) * out;
+    }
+    return true;
   }
 
   /** It got where it was going. */
@@ -2307,8 +2373,10 @@ export class Room {
     const weight = (p: Pet) =>
       p.act === 'eat' || p.act === 'drink' || p.act === 'nap' || p.act === 'held' || p.act === 'drop' || p.act === 'bonk' || p.act === 'pet' ? 0
         : p.act === 'seek' ? 0.15
-          : p.act === 'sleep' || p.act === 'cuddle' ? 0.3
-            : 1;
+          // stepping into its place at a bowl or a basket: it nudges the sitters aside (they would block it for good)
+          : (p.act === 'tomilk' || p.act === 'tobasket') && Math.hypot(p.tx - p.x, p.tz - p.z) < 1.0 * this.kh ? 0.1
+            : p.act === 'sleep' || p.act === 'cuddle' ? 0.3
+              : 1;
     const onTable = (p: Pet) => p.act !== 'held' && p.act !== 'leave' && p.act !== 'naphop' && !this.inBasket(p) && (p.act !== 'enter' || (p.x >= this.minX && p.x <= this.maxX));
     for (let i = 0; i < ks.length; i++) {
       const p = ks[i];
@@ -2358,5 +2426,26 @@ export class Room {
         }
       }
     }
+    // nobody stands in a milk bowl or a basket (their solid cells are blocky: a kitten could slip into the rim)
+    if (!this.bowls.length && !this.baskets.length) return;
+    for (const p of ks) {
+      if (p.gone || !onTable(p)) continue;
+      for (const w of this.bowls) this.keepOut(p, w.x, w.z, BOWL_R + 0.2 * this.kh);
+      for (const b of this.baskets) this.keepOut(p, b.x, b.z, BASKET_R + 0.15 * this.kh);
+    }
+  }
+
+  /** p inside the circle (cx, cz, R): out to its edge, straight away from the middle. */
+  private keepOut(p: Pet, cx: number, cz: number, R: number): void {
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    const d = Math.hypot(dx, dz);
+    if (d >= R) return;
+    const a = d > 1e-4 ? Math.atan2(dz, dx) : this.random() * TAU;
+    const x = Math.max(this.minX, Math.min(this.maxX, cx + Math.cos(a) * R));
+    const z = Math.max(this.minZ, Math.min(this.maxZ, cz + Math.sin(a) * R));
+    if (this.solid(x, z)) return;
+    p.x = x;
+    p.z = z;
   }
 }
