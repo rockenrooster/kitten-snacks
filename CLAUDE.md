@@ -48,6 +48,10 @@ imports with the `.ts` extension.
   as before). This replaces the 2026-11-27 rule that one Fable agent had the say on anything creative or asset.
 - **PC runs are silent and off screen.** Headless Chrome with `--mute-audio`; the lab never plays sound without a
   click. Phones keep their sound.
+- **Testing on the PC** (owner, 2026-11-28): when the owner's 12R is not available, test the APK on the PC's Android
+  emulator yourself (AVD Papermarch_API35, `-no-window -no-audio -gpu host -read-only`: the Radeon draws, the game picks
+  the mid tier); the WebView can be driven through its debugger (`adb forward` to `webview_devtools_remote_<pid>`,
+  `window.__game`). Never Chrome or web builds on the PC (they have crashed it). Test the 12R only when the owner says so.
 - **Shared phones.** Other sessions use the same devices (serials in the owner's notes, not in this public repository):
   a Motorola One 5G Ace (the 60 fps reference), a OnePlus 12R, a Galaxy Tab A11+, a Galaxy S25 Ultra (pass `--user 0`
   to `pm` and `adb install` there). Always `adb -s <serial>`; never `adb kill-server`, reboot, `logcat -c`, or change settings; check the

@@ -512,6 +512,8 @@ class App {
     if (!room) return;
     const z = this.stage.roomZoom;
     const next = z < 1.5 ? 2 : z < 2.5 ? 3 : 1;
+    // a zoom holds where it looks for a moment before the camera follows the kittens
+    this.roomTouchAt = this.time;
     let fx = this.stage.roomFx;
     let fz = this.stage.roomFz;
     if (z < 1.5) {
