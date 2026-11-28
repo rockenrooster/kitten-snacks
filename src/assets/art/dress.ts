@@ -1,6 +1,7 @@
 /**
  * Dress-up for the Playroom's kittens (docs/12_PLAYROOM.md): a satin bow, a flower crown, a stripy party hat with a
- * pom-pom, a little gold crown with gems. Each is a small mesh on the kitten's head part: it takes the head's pose from
+ * pom-pom, a little gold crown with gems, a bow tie, a top hat, heart glasses, a scarf, a chef's hat, a bell collar, a
+ * striped knit cap and a strawberry cap. Each is a small mesh on the kitten's head part: it takes the head's pose from
  * the same pose texture as the kitten (critters.ts), so it nods, tilts, hops and sleeps with it. One draw per kind, of
  * only the kittens wearing it. Cloth takes the kitten's tint (one of DRESS_TINTS).
  */
@@ -8,16 +9,19 @@ import * as THREE from 'three';
 import { GLSL_HEAD_FS, GLSL_HEAD_VS, GLSL_LIGHT } from './lighting.ts';
 import { PART } from './kittenClips.ts';
 
-export const DRESS = { none: 0, bow: 1, flowers: 2, hat: 3, crown: 4, bowtie: 5, tophat: 6, glasses: 7, scarf: 8 } as const;
-export const DRESS_KINDS = 8;
+export const DRESS = { none: 0, bow: 1, flowers: 2, hat: 3, crown: 4, bowtie: 5, tophat: 6, glasses: 7, scarf: 8, chef: 9, bell: 10, knit: 11, berry: 12 } as const;
+export const DRESS_KINDS = 12;
+/** kinds whose cloth is striped (the party hat) */
+export const DRESS_STRIPED = [DRESS.hat] as const;
 /** cloth colours: pink, cherry, sky, lilac, mint, sunshine */
 export const DRESS_TINTS = [0xff7eb6, 0xff5a6e, 0x6ec3ff, 0xb48cff, 0x5fdcb6, 0xffcf4d];
 
 type V3 = [number, number, number];
-/** material: 0 cloth (tinted), 1 petals and leaves, 2 gold, 3 glossy (gems, pom-pom) */
-type Mat = 0 | 1 | 2 | 3;
+/** material: 0 cloth (tinted), 1 petals and leaves (soft, matte), 2 gold, 3 glossy (gems, pom-pom); 4 the toy mouse's
+ * turning key (toys.ts) */
+export type Mat = 0 | 1 | 2 | 3 | 4;
 
-class Builder {
+export class Builder {
   pos: number[] = [];
   nrm: number[] = [];
   col: number[] = [];
@@ -112,8 +116,18 @@ function heart(b: Builder, f: THREE.Matrix4, r: number, color: number, mat: Mat)
   }
 }
 
+/** A little dome (a cap's crown) of radius r and height h, standing on y 0 in its frame. */
+function dome(b: Builder, f: THREE.Matrix4, r: number, h: number, color: number, mat: Mat, seg = 16): void {
+  const prof: THREE.Vector2[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const a = (i / 8) * Math.PI / 2;
+    prof.push(new THREE.Vector2(Math.cos(a) * r + 0.0001, Math.sin(a) * h));
+  }
+  b.add(new THREE.LatheGeometry(prof, seg), f, color, mat);
+}
+
 /**
- * The eight kinds for a critter whose head (part 1) has its middle at headC and radius hr (critters.ts kittenSpec: the
+ * The twelve kinds for a critter whose head (part 1) has its middle at headC and radius hr (critters.ts kittenSpec: the
  * bean's is [0, 0.56, 0.14] and 0.34). Returns one geometry per kind, index 0 unused.
  */
 export function buildDressGeometry(headC: V3, hr: number): THREE.BufferGeometry[] {
@@ -235,6 +249,69 @@ export function buildDressGeometry(headC: V3, hr: number): THREE.BufferGeometry[
     b.add(new THREE.TorusGeometry(0.2, 0.052, 8, 24), ringF, 0, 0);
     const f = frame([hx + 0.11, hy - hr * 0.95, hz + hr * 0.52], [0.25, 0, 0.12]);
     b.blob(f, [0, 0, 0], [0.045, 0.1, 0.022], [0, 0, 0], 0, 0, [6, 6]);
+    out.push(b.done());
+  }
+
+  // a chef's hat: a tall white band, a ribbon in the tint, a puffy top
+  {
+    const b = new Builder();
+    const f = frame([hx + hr * 0.06, top - 0.035, hz], [-0.16, 0, 0.12], 1.2);
+    const band = new THREE.CylinderGeometry(0.098, 0.092, 0.09, 20, 1, true);
+    band.translate(0, 0.045, 0);
+    b.add(band, f, 0xfffaf2, 1);
+    const rib = new THREE.CylinderGeometry(0.1, 0.098, 0.024, 20, 1, true);
+    rib.translate(0, 0.03, 0);
+    b.add(rib, f, 0, 0);
+    b.blob(f, [0, 0.15, 0], [0.105, 0.07, 0.1], [0, 0, 0], 0xfffaf2, 1, [12, 8]);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      b.blob(f, [Math.cos(a) * 0.075, 0.115, Math.sin(a) * 0.075], [0.062, 0.055, 0.062], [0, 0, 0], 0xfffaf2, 1, [8, 6]);
+    }
+    out.push(b.done());
+  }
+
+  // a collar in the tint with a little gold bell at the front
+  {
+    const b = new Builder();
+    const ringF = frame([hx, hy - hr * 0.74, hz - 0.01], [Math.PI / 2 + 0.18, 0, 0]);
+    b.add(new THREE.TorusGeometry(0.19, 0.024, 6, 28), ringF, 0, 0);
+    const bell = frame([hx, hy - hr * 0.86, hz + 0.205], [0.2, 0, 0]);
+    b.blob(bell, [0, 0, 0], [0.046, 0.044, 0.046], [0, 0, 0], 0xf5c242, 2, [10, 8]);
+    b.blob(bell, [0, 0.044, 0], [0.014, 0.01, 0.014], [0, 0, 0], 0xf5c242, 2, [6, 4]);
+    // its slot and the little ball inside
+    b.blob(bell, [0, -0.018, 0.036], [0.032, 0.006, 0.012], [0, 0, 0], 0x6b4a1c, 3, [6, 4]);
+    b.blob(bell, [0, -0.03, 0.03], [0.012, 0.012, 0.012], [0, 0, 0], 0xd99a1e, 2, [6, 4]);
+    out.push(b.done());
+  }
+
+  // a bobble hat: a knit cap in the tint, a cream folded cuff and a big cream pom-pom
+  {
+    const b = new Builder();
+    const f = frame([hx - hr * 0.04, top - 0.045, hz], [-0.2, 0, -0.16], 1.25);
+    dome(b, f, 0.108, 0.12, 0, 0);
+    b.add(new THREE.TorusGeometry(0.106, 0.022, 6, 22).rotateX(Math.PI / 2).translate(0, 0.008, 0), f, 0xfff6ea, 1);
+    b.blob(f, [0, 0.14, 0], [0.05, 0.048, 0.05], [0, 0, 0], 0xfff6ea, 1, [8, 6]);
+    out.push(b.done());
+  }
+
+  // a strawberry cap: glossy red, little seeds, a green leafy top and a stem
+  {
+    const b = new Builder();
+    const f = frame([hx + hr * 0.1, top - 0.045, hz], [-0.18, 0, 0.18], 1.25);
+    dome(b, f, 0.11, 0.13, 0xff4d6a, 3);
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.4;
+      const t = 0.25 + (i % 3) * 0.22;
+      const rr = Math.cos(t * Math.PI / 2) * 0.11;
+      b.blob(f, [Math.cos(a) * rr * 1.01, Math.sin(t * Math.PI / 2) * 0.13 * 1.01, Math.sin(a) * rr * 1.01], [0.011, 0.016, 0.011], [0, -a, 0], 0xffe27a, 3, [4, 3]);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      b.blob(f, [Math.cos(a) * 0.05, 0.122, Math.sin(a) * 0.05], [0.05, 0.01, 0.026], [0, -a, -0.45], 0x6cc46a, 1, [6, 3]);
+    }
+    const stem = new THREE.CylinderGeometry(0.008, 0.011, 0.05, 6);
+    stem.translate(0, 0.15, 0);
+    b.add(stem, f, 0x58a856, 1);
     out.push(b.done());
   }
   return out;

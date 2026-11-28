@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { Room, TUMMY } from '../src/game/playroom.ts';
+import { BALL_MOUSE, BALL_YARN, Room, TUMMY } from '../src/game/playroom.ts';
 
 const L = JSON.parse(fs.readFileSync(new URL('../src/assets/levels/levels.json', import.meta.url), 'utf8'));
 const levels: { name: string; rows: string[]; materials: Record<string, string> }[] = Array.isArray(L) ? L : L.levels;
@@ -175,6 +175,50 @@ test('touch: a pet purrs and draws the others, a stroke trails hearts, a call br
   r.endWand();
   run(r, 2, false);
   assert.equal(r.kittens.filter((k) => k.act === 'wand').length, 0);
+});
+
+test('wind-up mouse: off in a zigzag, chased and batted (a squeak), runs down and stops, wound again toward a tap; the yarn takes its place', () => {
+  const r = room(30, 4);
+  run(r, 2, false);
+  r.rollBall(0, -2, BALL_MOUSE);
+  const m = r.ball!;
+  assert.equal(m.kind, BALL_MOUSE);
+  assert.ok(r.events.some((e) => e.type === 'wind'));
+  let path = 0;
+  let turns = 0;
+  let bats = 0;
+  let squeaks = 0;
+  let head = m.head;
+  let px = m.x;
+  let pz = m.z;
+  for (let i = 0; i < 60 * 8; i++) {
+    r.update(1 / 60);
+    path += Math.hypot(m.x - px, m.z - pz);
+    px = m.x;
+    pz = m.z;
+    if (Math.abs(m.head - head) > 0.3) turns++;
+    head = m.head;
+    for (const e of r.events) {
+      if (e.type === 'bat') bats++;
+      if (e.type === 'sound' && e.id === 'vox.squeak') squeaks++;
+    }
+    r.events.length = 0;
+    assert.ok(m.x >= r.minX && m.x <= r.maxX && m.z >= r.minZ && m.z <= r.maxZ, 'off the cloth');
+  }
+  assert.ok(path > 8, `it hardly ran (${path.toFixed(1)})`);
+  assert.ok(turns >= 4, `no zigzag (${turns} turns)`);
+  assert.ok(bats > 0 && squeaks > 0, `bats ${bats}, squeaks ${squeaks}`);
+  // run down (everyone napping, nobody bats it): it stops
+  r.nap(true);
+  run(r, 6, false);
+  assert.equal(m.wind, 0);
+  assert.ok(Math.hypot(m.vx, m.vz) < 0.05, 'it should stop once it has run down');
+  // wound again: off toward the tap
+  r.rollBall(m.x + 3, m.z, BALL_MOUSE);
+  assert.ok(Math.abs(m.head) < 0.01 && m.wind > 8);
+  // the yarn takes its place
+  r.rollBall(0, -2);
+  assert.equal(r.ball!.kind, BALL_YARN);
 });
 
 test('bubbles: they float and sink, kittens hop to pop the ones in reach, and every bubble pops in the end', () => {

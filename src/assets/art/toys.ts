@@ -1,9 +1,11 @@
 /**
  * Toys for the Playroom (docs/12_PLAYROOM.md): a ball of yarn, wound in crossing bands of soft strands, with a loose
  * end lying on the table (one instanced mesh, lit and shadowed like the baskets, props.ts); and soap bubbles, drawn
- * like a picture book's: clear in the middle, a rainbow rim that swirls, a white window glint, a gentle wobble.
+ * like a picture book's: clear in the middle, a rainbow rim that swirls, a white window glint, a gentle wobble; milk
+ * bowls; and a wind-up toy mouse in lilac felt with pink ears and a gold key that turns while it runs.
  */
 import * as THREE from 'three';
+import { Builder } from './dress.ts';
 import { GLSL_DEPTH_FS, GLSL_HEAD_FS, GLSL_HEAD_VS, GLSL_LIGHT } from './lighting.ts';
 import type { Look } from './look.ts';
 
@@ -116,6 +118,72 @@ void main(){
   fragColor = finish(shade(su, vWorld), vWorld);
 }`;
 
+/** the toy mouse's key: the height of its stem, about which it turns (the body's long axis) */
+const KEY_Y = 0.15;
+
+const MOUSE_VS = /* glsl */ `${GLSL_HEAD_VS}
+in vec3 position; in vec3 normal; in vec3 aCol; in float aMat;
+uniform vec4 uMouse;    // world x, z; heading (the body's +x along (cos, sin) on the table); lift
+uniform vec4 uMouseAt;  // waddle (a roll about its long axis), the key's angle, squash, size
+out vec3 vWorld; out vec3 vNormal; out vec3 vCol; out float vMat; out vec3 vLocal;
+vec2 turn2(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+void main(){
+  vec3 p = position; vec3 n = normal;
+  if (aMat > 3.5) { p.yz = turn2(p.yz - vec2(${KEY_Y}, 0.0), uMouseAt.y) + vec2(${KEY_Y}, 0.0); n.yz = turn2(n.yz, uMouseAt.y); }
+  float sq = uMouseAt.z;
+  p *= vec3(inversesqrt(sq), sq, inversesqrt(sq));
+  p.yz = turn2(p.yz, uMouseAt.x); n.yz = turn2(n.yz, uMouseAt.x);
+  float ch = cos(uMouse.z), sh = sin(uMouse.z);
+  vWorld = vec3(uMouse.x, uMouse.w, uMouse.y) + vec3(ch * p.x - sh * p.z, p.y, sh * p.x + ch * p.z) * uMouseAt.w;
+  vNormal = vec3(ch * n.x - sh * n.z, n.y, sh * n.x + ch * n.z);
+  vCol = aCol; vMat = aMat; vLocal = position;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}`;
+
+const MOUSE_FS = /* glsl */ `${GLSL_HEAD_FS}
+${GLSL_LIGHT}
+in vec3 vWorld; in vec3 vNormal; in vec3 vCol; in float vMat; in vec3 vLocal;
+void main(){
+  Surf su; su.n = normalize(vNormal); su.albedo = vCol; su.transCol = vCol; su.ao = 1.0;
+  if (vMat < 1.5) {
+    // felt: soft, a little fuzzy
+    float fz = vnoise3(vLocal * 90.0);
+    su.albedo = vCol * (0.93 + 0.12 * fz);
+    su.n = normalize(su.n + (vec3(fz) - 0.5) * 0.2);
+    su.wrap = 0.6; su.shin = 10.0; su.spec = 0.05; su.refl = 0.0; su.trans = 0.2; su.rim = 0.5;
+  } else if (vMat < 3.5) {
+    su.wrap = 0.3; su.shin = 70.0; su.spec = 0.8; su.refl = 0.35; su.trans = 0.0; su.rim = 0.3;
+  } else {
+    su.wrap = 0.25; su.shin = 48.0; su.spec = 1.1; su.refl = 0.7; su.trans = 0.0; su.rim = 0.2;
+  }
+  fragColor = finish(shade(su, vWorld), vWorld);
+}`;
+
+/** The toy mouse: +x forward, on the table at y 0, about half a unit nose to key; lilac felt, pink ears, a gold key. */
+function buildMouse(): THREE.BufferGeometry {
+  const b = new Builder();
+  const I = new THREE.Matrix4();
+  const felt = 0xcdc1e0;
+  const pink = 0xffa3c4;
+  b.blob(I, [-0.03, 0.12, 0], [0.2, 0.12, 0.135], [0, 0, 0.08], felt, 0, [16, 10]);
+  b.blob(I, [0.12, 0.1, 0], [0.12, 0.08, 0.09], [0, 0, -0.18], felt, 0, [12, 8]);
+  b.blob(I, [0.238, 0.088, 0], [0.026, 0.024, 0.026], [0, 0, 0], 0xff6f9f, 3, [8, 6]);
+  for (const s of [1, -1]) {
+    b.blob(I, [0.168, 0.135, 0.05 * s], [0.018, 0.024, 0.017], [0, 0, 0], 0x2a2530, 3, [6, 4]);
+    b.blob(I, [0.05, 0.215, 0.078 * s], [0.02, 0.064, 0.062], [0.4 * s, 0, 0.1], felt, 0, [10, 6]);
+    b.blob(I, [0.063, 0.212, 0.08 * s], [0.008, 0.046, 0.044], [0.4 * s, 0, 0.1], pink, 0, [8, 5]);
+  }
+  // a string tail curling up behind
+  const tail = new THREE.CatmullRomCurve3([[-0.2, 0.08, 0], [-0.3, 0.035, 0.03], [-0.39, 0.06, 0.08], [-0.44, 0.14, 0.06], [-0.41, 0.2, 0.01]]
+    .map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  b.add(new THREE.TubeGeometry(tail, 18, 0.013, 5, false), I, pink, 0);
+  // the key on its back: a stem and a flat bow of two round wings, turning about the body's long axis
+  b.add(new THREE.CylinderGeometry(0.014, 0.014, 0.1, 8).rotateZ(Math.PI / 2).translate(-0.24, KEY_Y, 0), I, 0xf5c242, 4);
+  for (const s of [1, -1]) b.blob(I, [-0.3, KEY_Y + 0.048 * s, 0], [0.034, 0.042, 0.011], [0, 0, 0], 0xf5c242, 4, [10, 6]);
+  b.blob(I, [-0.3, KEY_Y, 0], [0.018, 0.018, 0.018], [0, 0, 0], 0xf5c242, 4, [6, 4]);
+  return b.done();
+}
+
 export interface Toys {
   readonly object3d: THREE.Object3D;
   count: number;
@@ -127,6 +195,10 @@ export interface Toys {
   setBowl(i: number, x: number, z: number, r: number, color: number, milk: number, squash: number): void;
   /** A bubble: its middle, radius, and a number that sets its wobble and colours. */
   setBubble(i: number, x: number, y: number, z: number, r: number, seed: number): void;
+  /** The wind-up mouse is drawn this frame. */
+  mouse: boolean;
+  /** The mouse: where it is, the way it faces, how high it hops, its waddle, the key's turn, squash (1 at rest), size. */
+  setMouse(x: number, z: number, head: number, lift: number, roll: number, key: number, squash: number, size: number): void;
   /** A yarn ball: its middle, radius, and its roll (an axis and an angle). */
   setYarn(i: number, x: number, y: number, z: number, r: number, ax: number, az: number, angle: number): void;
   /** The yarn's colour (one at a time: the Playroom's pink ball, Yarn Rewind's lilac one). */
@@ -212,14 +284,31 @@ export function createToys(look: Look, capacity = 4): Toys {
   const milk = ring(mBase, true);
   const bowlDepth = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: BOWL_VS, fragmentShader: GLSL_DEPTH_FS, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 });
   look.addCaster(bowl.m, bowlDepth);
+  // the wind-up mouse: one, lit and shadowed like the yarn
+  const mouseGeo = buildMouse();
+  const mouseU = { uMouse: { value: new THREE.Vector4() }, uMouseAt: { value: new THREE.Vector4(0, 0, 1, 1) } };
+  const mouseMat = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3, vertexShader: MOUSE_VS, fragmentShader: MOUSE_FS,
+    uniforms: { ...look.uniforms, ...mouseU }, defines: { ...look.defines },
+  });
+  const mouseDepth = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: MOUSE_VS, fragmentShader: GLSL_DEPTH_FS, uniforms: { ...mouseU }, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 });
+  const mouseMesh = new THREE.Mesh(mouseGeo, mouseMat);
+  mouseMesh.frustumCulled = false;
+  mouseMesh.visible = false;
+  look.addCaster(mouseMesh, mouseDepth);
   const tint = new THREE.Color();
   const group = new THREE.Group();
-  group.add(mesh, bMesh, bowl.m, milk.m);
+  group.add(mesh, bMesh, bowl.m, milk.m, mouseMesh);
   const toys: Toys = {
     object3d: group,
     count: 0,
     bubbles: 0,
     bowls: 0,
+    mouse: false,
+    setMouse(x, z, head, lift, roll, key, squash, size) {
+      mouseU.uMouse.value.set(x, z, head, lift);
+      mouseU.uMouseAt.value.set(roll, key, squash, size);
+    },
     setBowl(i, x, z, r, color, level, squash) {
       if (i >= BOWLS) return;
       tint.set(color);
@@ -247,6 +336,7 @@ export function createToys(look: Look, capacity = 4): Toys {
       iPos.needsUpdate = iRot.needsUpdate = true;
       bGeo.instanceCount = Math.min(toys.bubbles, BUBBLES);
       bowl.g.instanceCount = milk.g.instanceCount = Math.min(toys.bowls, BOWLS);
+      mouseMesh.visible = toys.mouse;
       if (toys.bowls) bowl.p.needsUpdate = bowl.c.needsUpdate = milk.p.needsUpdate = milk.c.needsUpdate = true;
       if (bGeo.instanceCount) iBub.needsUpdate = iSeed.needsUpdate = true;
     },
@@ -257,6 +347,8 @@ export function createToys(look: Look, capacity = 4): Toys {
       look.removeCaster(bowl.m);
       for (const o of [bowl, milk]) { o.g.dispose(); o.mat.dispose(); }
       wBase.dispose(); mBase.dispose(); bowlDepth.dispose();
+      look.removeCaster(mouseMesh);
+      mouseGeo.dispose(); mouseMat.dispose(); mouseDepth.dispose();
     },
   };
   return toys;

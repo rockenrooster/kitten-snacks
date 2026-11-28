@@ -23,7 +23,7 @@ import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
 import type { LevelData } from './levels.ts';
-import { BOWL_R, type Room, TUMMY } from './playroom.ts';
+import { BALL_MOUSE, BOWL_R, type Room, TUMMY } from './playroom.ts';
 
 /** the milk bowls' glazes: pink, mint, sky, butter */
 const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c];
@@ -2015,6 +2015,7 @@ export class Stage {
     this.toys.count = 0;
     this.toys.bubbles = 0;
     this.toys.bowls = 0;
+    this.toys.mouse = false;
 
     if (lv && ctrl && dir && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam')) {
       const lanes = lv.lanes.length;
@@ -2980,7 +2981,15 @@ export class Stage {
     cs.dress = 0;
     cs.tint = 0;
     const b = room.ball;
-    if (b) {
+    if (b && b.kind === BALL_MOUSE) {
+      // the wind-up mouse: a waddle while it runs, a hop and a squash when a kitten bats it
+      const sp = Math.hypot(b.vx, b.vz);
+      const u = room.time - b.batAt;
+      const hop = u < 0.45 ? Math.sin((u / 0.45) * Math.PI) * 0.16 : 0;
+      const squash = 1 + (u < 0.8 ? 0.22 * Math.exp(-6 * u) * Math.cos(16 * u) : 0);
+      this.toys.setMouse(b.x, b.z, b.head, hop, Math.sin(room.time * 32) * 0.1 * Math.min(1, sp / 2.5), b.spin, squash, 1.25);
+      this.toys.mouse = true;
+    } else if (b) {
       this.toys.setColor(0xf29bc4);
       const r = 0.17;
       const sp = Math.hypot(b.vx, b.vz);

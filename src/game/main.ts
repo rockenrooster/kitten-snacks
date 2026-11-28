@@ -20,7 +20,7 @@ import { juice, juiceJam, juiceWin, resetJuice } from './juice.ts';
 import { type LevelData, PER_CHAPTER, worldOfChapter } from './levels.ts';
 import { BAK_KEY, SAVE_KEY, type Save, type Settings, boosterKnown, freshSave, introduce, kindness, levelNumber, loadSave, recordFail, recordWin, spend, totalStars, unlockedUpTo, writeSave } from './save.ts';
 import { Stage } from './stage.ts';
-import { type Pet, Room } from './playroom.ts';
+import { type Pet, BALL_MOUSE, Room } from './playroom.ts';
 import { LAYOUT, cellSize, kittenHeight } from '../assets/art/layout.ts';
 import { LETTERS } from '../assets/palette.ts';
 import { Governor, PIXEL_CAP, gpuName, tierFor } from './tier.ts';
@@ -35,9 +35,10 @@ const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
 type Screen = 'title' | 'shelf' | 'level' | 'album' | 'room';
 type RoomTool = 'hand' | 'snack' | 'toy' | 'dress';
-type RoomToy = 'yarn' | 'wand' | 'bubbles' | 'basket' | 'milk';
+type RoomToy = 'yarn' | 'mouse' | 'wand' | 'bubbles' | 'basket' | 'milk';
 const TOYS: { id: RoomToy; icon: IconName; label: string }[] = [
   { id: 'yarn', icon: 'yarn', label: 'Yarn ball' },
+  { id: 'mouse', icon: 'mouse', label: 'Wind-up mouse' },
   { id: 'wand', icon: 'wand', label: 'Sparkle wand' },
   { id: 'bubbles', icon: 'bubbles', label: 'Bubbles' },
   { id: 'basket', icon: 'basket', label: 'Basket' },
@@ -52,7 +53,7 @@ const KITTEN_NAMES = ['Mochi', 'Biscuit', 'Pudding', 'Peaches', 'Bean', 'Muffin'
 /** the most photos kept */
 const PHOTOS = 12;
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
-/** dress-up kinds 1..8 (src/assets/art/dress.ts) */
+/** dress-up kinds 1..12 (src/assets/art/dress.ts) */
 const DRESSES: { kind: number; icon: IconName; label: string }[] = [
   { kind: 1, icon: 'bow', label: 'Bow' },
   { kind: 2, icon: 'flower', label: 'Flower crown' },
@@ -62,6 +63,10 @@ const DRESSES: { kind: number; icon: IconName; label: string }[] = [
   { kind: 6, icon: 'tophat', label: 'Top hat' },
   { kind: 7, icon: 'glasses', label: 'Heart glasses' },
   { kind: 8, icon: 'scarf', label: 'Scarf' },
+  { kind: 9, icon: 'chefhat', label: "Chef's hat" },
+  { kind: 10, icon: 'bell', label: 'Bell collar' },
+  { kind: 11, icon: 'beanie', label: 'Knit cap' },
+  { kind: 12, icon: 'strawberry', label: 'Strawberry cap' },
   { kind: NAME_TAG, icon: 'tag', label: 'Name tag' },
 ];
 /** the tray's picture for treats: a few nibbles scattered */
@@ -487,7 +492,8 @@ class App {
     } else {
       items = DRESSES.map((o) => `<button class="room-snack room-icon hit${o.kind === this.roomDress ? ' is-on' : ''}" data-dress="${o.kind}" aria-label="${o.label}">${icon(o.icon)}</button>`).join('');
     }
-    html($('screen'), `<div class="room-tray${t === 'snack' ? ' scroll' : ''}">${items}</div>`);
+    // the dress-up tray (thirteen) in two rows of smaller tiles
+    html($('screen'), `<div class="room-tray${t === 'snack' ? ' scroll' : t === 'dress' ? ' many' : ''}">${items}</div>`);
     $('screen').onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button');
       if (!b) return;
@@ -835,6 +841,7 @@ class App {
     }
     if (this.roomTool === 'toy') {
       if (this.roomToy === 'yarn') room.rollBall(pt.x, pt.z);
+      else if (this.roomToy === 'mouse') room.rollBall(pt.x, pt.z, BALL_MOUSE);
       else if (this.roomToy === 'basket') {
         if (!room.toggleBasket(pt.x, pt.z)) this.audio.play('ui.locked');
       } else if (this.roomToy === 'milk') {
@@ -998,6 +1005,12 @@ class App {
           play('sfx.bonk', 0.4);
           play('vox.squeak', 0.4, 0.08);
           this.haptics.pulse([18, 40, 10]);
+          break;
+        case 'wind':
+          // a ratchet: the key wound, click by click
+          for (let i = 0; i < 6; i++) this.audio.play('ui.slider', { delay: i * 0.075 });
+          this.stage.fxAt('fx.sparkle', e.x, 0.3, e.z, 0xfff1a6, 0.6);
+          this.haptics.pulse(8);
           break;
         case 'bat':
           this.stage.fxAt('fx.sparkle', e.x, 0.25, e.z, 0xffd6f0, 0.5);

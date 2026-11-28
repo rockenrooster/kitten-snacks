@@ -24,8 +24,8 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
 |---|---|
 | **+ / −** with the count | adds or takes away one kitten; held down, five a second, then twenty. A new kitten tumbles in from the side with a little hop; one taken away waves (hop) and trots off the table |
 | **Snack** (a tray: a two-row strip that scrolls) | then a tap on the floor drops that snack there. 22 of the game's own pixel foods (jam heart cookie, pink donut, macaron, cake pop, ice cream cone, gummy bear, bubble tea, sundae, kitten teapot, birthday cake, ...), **treats** (a handful of single nibbles scattered round the tap; the last one gone is a twinkle and a chirp, not the confetti party) and "Surprise" (any of the 100) |
-| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, sparkle wand, bubbles, basket, milk bowl (below) |
-| **Dress up** (a tray; the button shows the dress in the hand) | bow, flower crown, party hat, crown, bow tie, top hat, heart glasses, scarf: a tap on a kitten puts it on (the same again takes it off); a drag across the crowd dresses every kitten it passes. The **name tag**: a tap on a kitten opens a card to type a name (or roll one); names float over the kittens up close and for a moment after a pet. What they wear and their names are saved |
+| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, wind-up mouse, sparkle wand, bubbles, basket, milk bowl (below) |
+| **Dress up** (a tray; the button shows the dress in the hand) | bow, flower crown, party hat, crown, bow tie, top hat, heart glasses, scarf, chef's hat, bell collar, bobble hat, strawberry cap: a tap on a kitten puts it on (the same again takes it off); a drag across the crowd dresses every kitten it passes. The **name tag**: a tap on a kitten opens a card to type a name (or roll one); names float over the kittens up close and for a moment after a pet. What they wear and their names are saved |
 | **Camera** (bar) | a photo of the room (the scene, no buttons): a flash, the last 12 kept in the game; the newest shows as a thumbnail above the bar and opens the album (big view, delete; on the web a download) |
 | **Zoom** (top) and **pinch** | the magnifier steps 1x, 2x, 3x (looking where the last touch was); two fingers zoom about their middle and pan. Up close the camera tilts down less, so faces and dress-up show; left alone for 3 s it drifts after the five kittens nearest its middle, so they stay in view. A tool waits 0.09 s after a finger goes down, so the second finger of a pinch calls it off |
 | **Nap** (top) | everyone curls up in one cuddle pile in the middle (the win's pile, `pile.ts`); a lullaby; a tap anywhere wakes them |
@@ -51,6 +51,10 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
 
 - **Yarn ball**: dropped where tapped; a flick of the finger rolls it (friction, it bounces off the table's edges).
   Kittens chase it, bat it on (it rolls away from the one that touches it), and pounce on it when it stops.
+- **Wind-up mouse**: a felt toy mouse with a gold key. A tap puts it down wound up (or winds it again and points it at
+  the tap): it scoots off in a zigzag, turns from the cloth's edge and from food, waddles, and slows as the spring runs
+  down (9 s). Kittens notice it from further off than the yarn, chase it, and bat it: a squeak, a hop, and it runs off
+  the way it was batted. It shares the yarn's place: one toy ball on the table at a time.
 - **Sparkle wand**: while the finger is down, a sparkly dot follows it; the kittens near it chase, crouch (`wiggle`)
   and pounce at it; let go and they look round, puzzled (`look_up`).
 - **Bubbles** (built): a tap blows a few bubbles, a drag a trail of them; they float up, drift and sink; kittens run
@@ -90,7 +94,8 @@ gentle pulse on a pet, on a pickup, on a snack landing.
   snack grid (which cells hold blocks), the toys. Deterministic for tests (seeded random).
 - The stage: a `playroom` mode drawing the agents with the kit's clips, the snacks with the block field (the room's
   picture is rebuilt when a snack is dropped; eaten blocks pop as in the game), the yarn ball as a small new prop.
-- `main.ts`: the screen, the toolbar, touch; the save keeps the kitten count.
+- `main.ts`: the screen, the toolbar, touch; the save keeps the kitten count, what they wear, their names, and the
+  baskets and bowls (`Room.things`/`thingsFrom`). A graphics tier change keeps the same room.
 - Checks: `tests/playroom.test.ts` (no kitten inside another or a block for long, snacks get eaten, the count follows
   the buttons, 300 kittens step in under 4 ms on the PC) and a headless run like `bonk_probe`.
 - Reduced motion: no stampede (they walk), no zoomies, no camera push.

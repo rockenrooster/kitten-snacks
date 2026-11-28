@@ -73,7 +73,7 @@ export interface Pet {
   stillZ: number;
   stillAt: number;
   waitAt: number;
-  /** dress-up: what it wears (0 nothing, 1..8: dress.ts DRESS) and the cloth's tint 0..5 */
+  /** dress-up: what it wears (0 nothing, 1..DRESS_COUNT: dress.ts DRESS) and the cloth's tint 0..5 */
   dress: number;
   /** its name ('' none) */
   name: string;
@@ -160,9 +160,23 @@ export interface Ball {
   z: number;
   vx: number;
   vz: number;
-  /** turned so far (the stage rolls the yarn by it) */
+  /** turned so far (the stage rolls the yarn by it; the mouse's key turns by it) */
   spin: number;
+  /** BALL_YARN or BALL_MOUSE */
+  kind: number;
+  /** the mouse: seconds of run left in its spring, the way it faces, when it next turns, when it was last batted */
+  wind: number;
+  head: number;
+  turnAt: number;
+  batAt: number;
 }
+/** how many things to wear there are (dress.ts DRESS_KINDS; the sim does not draw, so it keeps its own count) */
+export const DRESS_COUNT = 12;
+export const BALL_YARN = 0;
+export const BALL_MOUSE = 1;
+/** the wind-up mouse: seconds a winding lasts, its top speed (a kitten's run is 6.5) */
+const MOUSE_WIND = 9;
+const MOUSE_SPEED = 3.2;
 
 /** What happened this step, for sounds and effects (main.ts). */
 export type RoomEvent =
@@ -174,6 +188,8 @@ export type RoomEvent =
   | { type: 'sound'; id: string; delay?: number }
   | { type: 'bonk'; x: number; z: number }
   | { type: 'bat'; x: number; z: number }
+  /** the wind-up mouse is wound (a ratchet) */
+  | { type: 'wind'; x: number; z: number }
   | { type: 'sparkle'; x: number; z: number }
   | { type: 'buzz'; ms: number }
   /** a snack is finished: a little party where it lay */
@@ -288,10 +304,11 @@ export class Room {
     this.diners = n;
   }
   private bucket = new Map<number, number[]>();
-  private readonly minX: number;
-  private readonly maxX: number;
-  private readonly minZ: number;
-  private readonly maxZ: number;
+  /** the cloth's edges, where kittens and toys can be */
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
 
   constructor(o: RoomOptions) {
     this.cell = o.cell;
@@ -742,7 +759,7 @@ export class Room {
     const ks = this.kittens.filter((p) => p.act !== 'leave');
     for (let i = 0; i < ks.length && i < list.length; i++) {
       const v = list[i] | 0;
-      ks[i].dress = Math.max(0, Math.min(8, v >> 3));
+      ks[i].dress = Math.max(0, Math.min(DRESS_COUNT, v >> 3));
       ks[i].tint = v & 7;
     }
   }
@@ -1181,12 +1198,28 @@ export class Room {
     }
   }
 
-  /** The yarn ball rolls toward (x, z) (it appears there first, if there is none). */
-  rollBall(x: number, z: number): void {
-    const b = this.ball;
+  /**
+   * The yarn ball rolls toward (x, z) (it appears there first, if there is none). The wind-up mouse (kind BALL_MOUSE)
+   * appears and is wound, or is wound again and runs off toward the tap. One toy ball at a time: the other kind goes.
+   */
+  rollBall(x: number, z: number, kind = BALL_YARN): void {
+    let b = this.ball;
+    if (b && b.kind !== kind) {
+      this.events.push({ type: 'sparkle', x: b.x, z: b.z });
+      b = this.ball = null;
+    }
     if (!b) {
-      this.ball = { x: Math.max(this.minX, Math.min(this.maxX, x)), z: Math.max(this.minZ, Math.min(this.maxZ, z)), vx: 0, vz: 0, spin: 0 };
+      x = Math.max(this.minX, Math.min(this.maxX, x));
+      z = Math.max(this.minZ, Math.min(this.maxZ, z));
+      b = this.ball = { x, z, vx: 0, vz: 0, spin: 0, kind, wind: 0, head: this.random() * Math.PI * 2, turnAt: 0, batAt: -10 };
       this.events.push({ type: 'sparkle', x, z }, { type: 'sound', id: 'sfx.treat' });
+      if (kind === BALL_YARN) return;
+    }
+    if (kind === BALL_MOUSE) {
+      if (Math.hypot(x - b.x, z - b.z) > 0.4) b.head = Math.atan2(z - b.z, x - b.x);
+      b.wind = MOUSE_WIND;
+      b.turnAt = this.time + 0.7;
+      this.events.push({ type: 'wind', x: b.x, z: b.z });
       return;
     }
     const dx = x - b.x;
@@ -1370,9 +1403,29 @@ export class Room {
   private stepBall(dt: number): void {
     const b = this.ball;
     if (!b) return;
-    const f = Math.exp(-1.4 * dt);
-    b.vx *= f;
-    b.vz *= f;
+    const running = b.kind === BALL_MOUSE && b.wind > 0;
+    if (running) {
+      // the wind-up mouse: a zigzag, away from the cloth's edge, slower as its spring runs down
+      b.wind = Math.max(0, b.wind - dt);
+      if (this.time >= b.turnAt) {
+        b.head += (this.random() < 0.5 ? -1 : 1) * (0.45 + this.random() * 0.75);
+        b.turnAt = this.time + 0.45 + this.random() * 0.8;
+      }
+      const m = 1.1;
+      if (b.x < this.minX + m || b.x > this.maxX - m || b.z < this.minZ + m || b.z > this.maxZ - m) {
+        const want = Math.atan2((this.minZ + this.maxZ) / 2 - b.z, (this.minX + this.maxX) / 2 - b.x);
+        b.head += turn(b.head, want) * Math.min(1, dt * 5);
+      }
+      const sp = MOUSE_SPEED * Math.min(1, b.wind / 2.5) * (this.time - b.batAt < 0.35 ? 0 : 1);
+      const k = Math.min(1, dt * 6);
+      b.vx += (Math.cos(b.head) * sp - b.vx) * k;
+      b.vz += (Math.sin(b.head) * sp - b.vz) * k;
+      b.spin += dt * 12 * Math.min(1, b.wind / 2.5);
+    } else {
+      const f = Math.exp((b.kind === BALL_MOUSE ? -4 : -1.4) * dt);
+      b.vx *= f;
+      b.vz *= f;
+    }
     let nx = b.x + b.vx * dt;
     let nz = b.z + b.vz * dt;
     if (nx < this.minX || nx > this.maxX) {
@@ -1392,7 +1445,9 @@ export class Room {
       b.vz = -b.vz * 0.6;
       nz = b.z;
     }
-    b.spin += Math.hypot(nx - b.x, nz - b.z) / 0.17;
+    if (b.kind === BALL_YARN) b.spin += Math.hypot(nx - b.x, nz - b.z) / 0.17;
+    // a mouse that bounced off something runs the new way
+    else if (running && (nx === b.x || nz === b.z || nx <= this.minX || nx >= this.maxX || nz <= this.minZ || nz >= this.maxZ)) b.head = Math.atan2(b.vz, b.vx);
     b.x = nx;
     b.z = nz;
   }
@@ -1574,7 +1629,7 @@ export class Room {
           this.setAct(p, 'wand', 'scamper', 30);
           p.speed = RUN;
           p.eyes = 4;
-        } else if (this.ball && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) < 3.2 && this.random() < 0.02) {
+        } else if (this.ball && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) < (this.ball.wind > 0 ? 5 : 3.2) && this.random() < (this.ball.wind > 0 ? 0.06 : 0.02)) {
           this.setAct(p, 'chase', 'scamper', 6);
           p.speed = RUN - 1;
           p.eyes = 4;
@@ -1708,7 +1763,7 @@ export class Room {
       }
     }
     // the yarn ball, if it is near
-    if (this.ball && !full && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) < 3.2 && this.random() < 0.5) {
+    if (this.ball && !full && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) < (this.ball.wind > 0 ? 5 : 3.2) && this.random() < 0.5) {
       this.setAct(p, 'chase', 'scamper', 6);
       p.speed = RUN - 1;
       return;
@@ -2280,6 +2335,11 @@ export class Room {
         b.vz = Math.sin(a) * v;
         this.setAct(p, 'bat', 'pounce', 0.26);
         this.events.push({ type: 'bat', x: b.x, z: b.z });
+        if (b.kind === BALL_MOUSE) {
+          b.head = a;
+          if (this.time - b.batAt > 0.5) this.events.push({ type: 'sound', id: 'vox.squeak' });
+          b.batAt = this.time;
+        }
         return;
       }
       case 'wand':

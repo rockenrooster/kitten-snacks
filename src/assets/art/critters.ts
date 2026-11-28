@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { FLAVOURS, KITTEN } from '../palette.ts';
 import { type Clip, FPS, KITTEN_CLIPS, MAMA_CLIPS, PART, PART_COUNT, type Pose, type Xf, newPose, resetPose } from './kittenClips.ts';
-import { DRESS_FS, DRESS_KINDS, DRESS_TINTS, DRESS_VS, buildDressGeometry } from './dress.ts';
+import { DRESS_FS, DRESS_KINDS, DRESS_STRIPED, DRESS_TINTS, DRESS_VS, buildDressGeometry } from './dress.ts';
 import { GLSL_DEPTH_FS, GLSL_HEAD_FS, GLSL_HEAD_VS, GLSL_LIGHT } from './lighting.ts';
 import type { Look } from './look.ts';
 
@@ -452,7 +452,7 @@ export interface CritterState {
   full?: number;
   /** eye override, EYES.*; leave undefined to follow the clip */
   eyes?: number;
-  /** dress-up (the bean crowd only): DRESS kind 1..4 and its tint 0..5 (dress.ts); 0 or undefined: none */
+  /** dress-up (the bean crowd only): DRESS kind 1..DRESS_KINDS and its tint 0..5 (dress.ts); 0 or undefined: none */
   dress?: number;
   tint?: number;
 }
@@ -562,7 +562,7 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
       g.instanceCount = 0;
       const mat = new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3, vertexShader: DRESS_VS, fragmentShader: DRESS_FS,
-        uniforms: { ...look.uniforms, uPose: own.uPose, uTints: { value: tints }, uStripes: { value: k === 3 ? 1 : 0 } },
+        uniforms: { ...look.uniforms, uPose: own.uPose, uTints: { value: tints }, uStripes: { value: (DRESS_STRIPED as readonly number[]).includes(k) ? 1 : 0 } },
         defines: { ...look.defines },
       });
       const m = new THREE.Mesh(g, mat);

@@ -488,6 +488,10 @@ needs a few more content and polish passes".
   cream cloth, they were hard to see) and the milk is a cooler white. Names in a pile stack instead of overlapping and
   sit under the room's buttons. Baskets and bowls are saved with the room and come back after a restart, in their
   colours (a test). Checked on the emulator with a contact sheet of six moments and a restart.
+- **Content pass** (owner: "another content and polish pass"): the wind-up mouse in the toy tray (a felt mouse with a
+  turning gold key: wound by a tap, it zigzags off and runs down; kittens chase it and it squeaks when batted; a test),
+  four more things to wear (chef's hat, bell collar, bobble hat, strawberry cap: twelve in all, saved like the rest),
+  the dress-up tray in two rows of smaller tiles. Checked on the emulator up close.
 
 ## What was built, in numbers
 
