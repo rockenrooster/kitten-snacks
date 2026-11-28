@@ -43,7 +43,16 @@ const TOYS: { id: RoomToy; icon: IconName; label: string }[] = [
   { id: 'basket', icon: 'basket', label: 'Basket' },
   { id: 'milk', icon: 'milk', label: 'Milk bowl' },
 ];
-/** dress-up kinds 1..4 (src/assets/art/dress.ts) */
+/** the dress-up tray's name tag (not something worn: a tap names the kitten) */
+const NAME_TAG = 99;
+/** names to pick from (the dice in the name card) */
+const KITTEN_NAMES = ['Mochi', 'Biscuit', 'Pudding', 'Peaches', 'Bean', 'Muffin', 'Pebble', 'Sprinkles', 'Waffles', 'Noodle', 'Button',
+  'Cupcake', 'Tofu', 'Marshmallow', 'Pumpkin', 'Clover', 'Jellybean', 'Pickles', 'Nugget', 'Butterscotch', 'Cocoa', 'Honey', 'Dumpling',
+  'Truffle', 'Mittens', 'Socks', 'Whiskers', 'Toffee', 'Bubbles', 'Sugar', 'Cinnamon', 'Gumdrop', 'Peanut', 'Snowball', 'Sunny', 'Bramble'];
+/** the most photos kept */
+const PHOTOS = 12;
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
+/** dress-up kinds 1..8 (src/assets/art/dress.ts) */
 const DRESSES: { kind: number; icon: IconName; label: string }[] = [
   { kind: 1, icon: 'bow', label: 'Bow' },
   { kind: 2, icon: 'flower', label: 'Flower crown' },
@@ -53,6 +62,7 @@ const DRESSES: { kind: number; icon: IconName; label: string }[] = [
   { kind: 6, icon: 'tophat', label: 'Top hat' },
   { kind: 7, icon: 'glasses', label: 'Heart glasses' },
   { kind: 8, icon: 'scarf', label: 'Scarf' },
+  { kind: NAME_TAG, icon: 'tag', label: 'Name tag' },
 ];
 /** the tray's picture for treats: a few nibbles scattered */
 const TREATS_PIC = ['.......', '.C...P.', '...O...', '.P...C.', '...C...', '.O...P.', '.......'];
@@ -327,6 +337,8 @@ class App {
       this.room.setCount(Math.min(cap, saved ?? 12), true);
       const wardrobe = (this.save.room as { dress?: number[] } | undefined)?.dress;
       if (Array.isArray(wardrobe)) this.room.dressFrom(wardrobe);
+      const names = (this.save.room as { names?: string[] } | undefined)?.names;
+      if (Array.isArray(names)) this.room.namesFrom(names);
     }
     const upto = unlockedUpTo(this.save, LEVEL_COUNT);
     const world = levelByNumber(Math.max(1, Math.min(LEVEL_COUNT, upto - 1))).world;
@@ -342,6 +354,7 @@ class App {
 
   leaveRoom(): void {
     this.room?.endWand();
+    document.getElementById('rnames')?.remove();
     this.roomPointers.clear();
     this.pinch = null;
     $('ui').classList.remove('dusk');
@@ -354,7 +367,7 @@ class App {
 
   saveRoom(now = false): void {
     if (!this.room) return;
-    this.save.room = { count: this.room.count, dress: this.room.wardrobe() };
+    this.save.room = { count: this.room.count, dress: this.room.wardrobe(), names: this.room.naming() };
     if (now || this.time - this.roomSaveAt > 2) {
       this.roomSaveAt = this.time;
       this.persist();
@@ -367,7 +380,7 @@ class App {
     const tool = (t: RoomTool, ic: IconName, col: string, label: string) =>
       `<button class="ck-btn round ${col} hit${this.roomTool === t ? ' is-picked' : ''}" data-tool="${t}" aria-label="${label}">${icon(ic)}</button>`;
     html($('top'), `<button class="ck-btn round cream small hit" data-a="home" aria-label="Back">${icon('back')}</button><span class="ck-pill room-count"><button class="ck-btn round cream small hit" data-a="less" aria-label="Fewer kittens">${icon('minus', 20)}</button><span>${icon('paw', 18)}<b id="rcount">${room.count}</b></span><button class="ck-btn round cream small hit" data-a="more" aria-label="More kittens">${icon('plus', 20)}</button></span><button class="ck-btn round cream small hit" data-a="zoom" aria-label="Zoom">${icon('zoom')}</button><button class="ck-btn round cream small hit${room.napping ? ' is-on' : ''}" data-a="nap" aria-label="Nap time">${icon('moon')}</button>`);
-    html($('bar'), `${tool('hand', 'heart', 'pink', 'Pet')}${tool('snack', 'cookie', 'butter', 'Snacks')}${tool('toy', this.toyIcon(), 'mint', 'Toys')}${tool('dress', this.dressIcon(), 'grape', 'Dress up')}`);
+    html($('bar'), `${tool('hand', 'heart', 'pink', 'Pet')}${tool('snack', 'cookie', 'butter', 'Snacks')}${tool('toy', this.toyIcon(), 'mint', 'Toys')}${tool('dress', this.dressIcon(), 'grape', 'Dress up')}<button class="ck-btn round cream hit" data-a="photo" aria-label="Take a photo">${icon('camera')}</button>`);
     this.roomTray();
     const click = (e: MouseEvent) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('button');
@@ -377,6 +390,7 @@ class App {
       this.haptics.pulse(8);
       if (t.dataset.a === 'home') this.showTitle();
       else if (t.dataset.a === 'zoom') this.roomZoomStep();
+      else if (t.dataset.a === 'photo') this.takePhoto();
       else if (t.dataset.a === 'nap') {
         this.room.nap(!this.room.napping);
         t.classList.toggle('is-on', this.room.napping);
@@ -449,7 +463,7 @@ class App {
   roomTray(): void {
     const t = this.roomTool;
     if (t === 'hand' || !this.roomTrayOpen) {
-      html($('screen'), '');
+      this.photoThumb();
       return;
     }
     let items = '';
@@ -613,6 +627,126 @@ class App {
     st.roomView(st.roomZoom, fx + (sx / n - fx) * e, fz + (sz / n - fz) * e);
   }
 
+  /** The name card: type a name or roll one; OK names the kitten, the cross takes its name away. */
+  nameCard(k: Pet): void {
+    const roll = () => KITTEN_NAMES[Math.floor(Math.random() * KITTEN_NAMES.length)];
+    const wrap = this.openCard(
+      `<div class="ck-title">${icon('tag', 22)} Name this kitten</div>
+       <div class="row name-row"><input id="kname" class="name-input" maxlength="12" autocomplete="off" spellcheck="false" value="${esc(k.name)}" placeholder="${esc(roll())}"><button class="ck-btn round butter" data-a="dice" aria-label="Pick a name">${icon('dice')}</button></div>
+       <div class="row"><button class="ck-btn round cream" data-a="clear" aria-label="No name">${icon('close')}</button><button class="ck-btn big mint" data-a="ok">${icon('check')}</button></div>`,
+      (a) => {
+        const input = document.getElementById('kname') as HTMLInputElement | null;
+        if (!input || !this.room) return;
+        if (a === 'dice') {
+          input.value = roll();
+          return;
+        }
+        this.room.rename(k, a === 'clear' ? '' : (input.value.trim() || input.placeholder));
+        this.roomNameAt.set(k.id, this.time);
+        this.saveRoom(true);
+        this.closeCard();
+      },
+    );
+    const input = wrap.querySelector<HTMLInputElement>('#kname');
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') wrap.querySelector<HTMLElement>('[data-a="ok"]')?.click();
+    });
+  }
+
+  /** when each kitten was last named or petted (its name shows for a moment) */
+  roomNameAt = new Map<number, number>();
+
+  /** Names over the kittens: all of them up close (zoom 1.6 and more), else a moment after a pet or a naming. */
+  roomNames(): void {
+    const room = this.room!;
+    let box = document.getElementById('rnames');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'rnames';
+      $('ui').appendChild(box);
+    }
+    const close = this.stage.roomZoom >= 1.6;
+    let n = 0;
+    for (const p of room.kittens) {
+      if (!p.name || p.act === 'leave') continue;
+      if (p.heartAt > room.time - 0.05) this.roomNameAt.set(p.id, this.time);
+      if (!close && this.time - (this.roomNameAt.get(p.id) ?? -10) > 2.5) continue;
+      const s = this.stage.project(p.x, p.y + room.kh * 1.3, p.z, innerWidth, innerHeight);
+      if (s.x < -40 || s.y < -20 || s.x > innerWidth + 40 || s.y > innerHeight + 20) continue;
+      let el = box.children[n] as HTMLElement | undefined;
+      if (!el) {
+        el = document.createElement('span');
+        el.className = 'room-name';
+        box.appendChild(el);
+      }
+      if (el.textContent !== p.name) el.textContent = p.name;
+      el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`;
+      el.style.display = '';
+      n++;
+    }
+    for (let i = n; i < box.children.length; i++) (box.children[i] as HTMLElement).style.display = 'none';
+  }
+
+  /** The photos kept in the game (newest last), as JPEG data URLs. */
+  photos(): { at: number; data: string }[] {
+    const p = this.save.photos as { at: number; data: string }[] | undefined;
+    return Array.isArray(p) ? p : [];
+  }
+
+  /** Click: a flash, a shutter, the picture into the album (the oldest goes past twelve). */
+  takePhoto(): void {
+    const flash = document.createElement('div');
+    flash.className = 'flash';
+    $('ui').appendChild(flash);
+    setTimeout(() => flash.remove(), 450);
+    this.audio.play('sfx.reveal');
+    this.haptics.pulse(12);
+    this.stage.snapshot((data) => {
+      const list = this.photos().concat([{ at: Date.now(), data }]).slice(-PHOTOS);
+      this.save.photos = list;
+      this.persist();
+      if (this.screen === 'room' && (this.roomTool === 'hand' || !this.roomTrayOpen)) this.photoThumb();
+    });
+  }
+
+  /** The newest photo, small, above the bar (it opens the album), when no tray is open. */
+  photoThumb(): void {
+    const last = this.photos().at(-1);
+    html($('screen'), last ? `<button class="photo-thumb hit" data-album="1" aria-label="Photos"><img src="${last.data}" alt=""></button>` : '');
+    $('screen').onclick = (e) => {
+      if (!(e.target as HTMLElement).closest('[data-album]')) return;
+      this.audio.play('ui.tap');
+      this.albumCard();
+    };
+  }
+
+  /** The album: the photos, newest first; one tapped is shown big, to keep (on the web) or let go. */
+  albumCard(show = -1): void {
+    const list = this.photos();
+    const inApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+    if (!list.length) {
+      this.closeCard();
+      return;
+    }
+    const inner =
+      show >= 0 && list[show]
+        ? `<img class="photo-big" src="${list[show].data}" alt="">
+           <div class="row"><button class="ck-btn round cream" data-a="grid" aria-label="All photos">${icon('back')}</button>${inApp ? '' : `<a class="ck-btn round sky" data-a="save" href="${list[show].data}" download="kitten-snacks-${list[show].at}.jpg" aria-label="Save">${icon('download')}</a>`}<button class="ck-btn round coral" data-a="del" aria-label="Delete">${icon('trash')}</button></div>`
+        : `<div class="ck-title">${icon('camera', 22)} Photos</div>
+           <div class="photo-grid">${list.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => `<button class="photo-cell hit" data-a="show" data-i="${i}"><img src="${p.data}" alt=""></button>`).join('')}</div>
+           <div class="row"><button class="ck-btn round cream" data-a="close" aria-label="Close">${icon('close')}</button></div>`;
+    this.openCard(inner, (a, el) => {
+      if (a === 'show') this.albumCard(Number(el.dataset.i));
+      else if (a === 'grid') this.albumCard();
+      else if (a === 'del') {
+        this.save.photos = list.filter((_, i) => i !== show);
+        this.persist();
+        this.albumCard();
+        if (this.screen === 'room') this.roomTray();
+      } else if (a === 'close') this.closeCard();
+    }, true);
+  }
+
   /** The next dress's tint (they take turns: a room of colours). */
   nextTint(): number {
     this.roomTint = (this.roomTint + 1) % 6;
@@ -685,6 +819,10 @@ class App {
     if (this.roomTool === 'dress') {
       this.roomDressed.clear();
       const k = room.pick(pt.x, pt.z, 0.5);
+      if (k && this.roomDress === NAME_TAG) {
+        this.nameCard(k);
+        return;
+      }
       if (k) {
         this.roomDressed.add(k.id);
         room.dress(k, this.roomDress, this.nextTint());
@@ -718,7 +856,7 @@ class App {
         this.roomBlowAt = this.time;
         room.blowBubbles(pt.x, pt.z);
       }
-    } else if (this.roomTool === 'dress') {
+    } else if (this.roomTool === 'dress' && this.roomDress !== NAME_TAG) {
       // a drag over the crowd dresses every kitten it passes (only puts on)
       const k = room.pick(pt.x, pt.z, 0.45);
       if (k && !this.roomDressed.has(k.id)) {
@@ -1002,6 +1140,7 @@ class App {
     if (this.screen === 'room' && this.room && !this.paused) {
       this.roomHold();
       this.roomFollow(dt);
+      this.roomNames();
       this.room.update(dt);
       this.roomEvents();
     }

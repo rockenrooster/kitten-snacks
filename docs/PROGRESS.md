@@ -470,6 +470,13 @@ needs a few more content and polish passes".
 - **Third pass**: the basket toy (kittens hop in for a snooze, a knead or a peek; carry one in; a tap takes the basket
   away; solid to the crowd; a test), treats end with a twinkle instead of the confetti party, and up close the camera
   drifts after the nearest kittens once it is left alone for 3 s.
+- **Fourth pass** (owner: kittens walk through each other to the nap pile, "they should jump over"; "finish all of
+  the things that are missing ... you can also add a milk bowl"; "I seem to have to double tap the kittens to get the
+  bowtie to stay"): the nap walk (claim the nearest spot, keep apart, hop over when blocked), the milk bowl, dress-up
+  in one tap (a finger's wobble during the tap's wait counted as a drag), bow tie, top hat, heart glasses and scarf,
+  naming kittens (a name tag; names over the kittens), photos (a camera, an album of twelve). The GitHub release key
+  was made (`tools/release-key.ps1 -Generate`; `keys` holds it and its password: back them up) so the phone can
+  update itself: builds 15 to 18. Checked on the PC's emulator with its GPU (`-gpu host`).
 - Checked on the PC's emulator: the trays, treats eaten with a confetti party, every accessory on kittens awake and
   asleep (from close up), a real two-finger pinch sent through the WebView's debugger (zoom and pan; nothing dropped).
 

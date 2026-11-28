@@ -200,7 +200,7 @@ test('bubbles: they float and sink, kittens hop to pop the ones in reach, and ev
   assert.ok(batted >= 3, `kittens popped only ${batted}`);
 });
 
-test('dress-up: on, off again, a drag only puts on, a sleeper stays asleep, and the wardrobe comes back from the save', () => {
+test('dress-up and names: on, off again, a drag only puts on, a sleeper stays asleep, and the wardrobe and names come back from the save', () => {
   const r = room(12, 3);
   run(r, 2, false);
   const [a, b, c] = r.kittens;
@@ -221,6 +221,13 @@ test('dress-up: on, off again, a drag only puts on, a sleeper stays asleep, and 
   const r2 = room(12, 3);
   r2.dressFrom(saved);
   assert.deepEqual(r2.kittens.map((p) => [p.dress, p.tint]), r.kittens.map((p) => [p.dress, p.tint]));
+  // names: given, saved, back from the save (at most twelve letters)
+  r.rename(b, 'Mochi');
+  r.rename(c, 'Snickerdoodlepuff');
+  assert.equal(b.name, 'Mochi');
+  assert.equal(c.name.length, 12);
+  r2.namesFrom(r.naming());
+  assert.deepEqual(r2.kittens.map((p) => p.name), r.kittens.map((p) => p.name));
 });
 
 test('treats: a handful scattered round a tap, single nibbles, gone in seconds', () => {

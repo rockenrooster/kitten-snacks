@@ -2254,6 +2254,17 @@ export class Stage {
     } else frameCamera(this.camera, this.aspect);
 
     this.look.render(this.scene, this.camera, time);
+    // a photo: the picture just drawn, small, as a JPEG (no interface on it)
+    if (this.shotCb) {
+      const cb = this.shotCb;
+      this.shotCb = null;
+      const src = this.renderer.domElement;
+      const c = document.createElement('canvas');
+      c.width = 540;
+      c.height = Math.round((540 * src.height) / Math.max(1, src.width));
+      c.getContext('2d')?.drawImage(src, 0, 0, c.width, c.height);
+      cb(c.toDataURL('image/jpeg', 0.82));
+    }
   }
 
   /**
@@ -2912,6 +2923,12 @@ export class Stage {
       this.blocks.pop(x, y, this.time + k * 0.004);
       if (k % 6 === 0) this.fxAtCell('fx.crumbs', x, y, 0xe8c9a0, 0.8);
     });
+  }
+
+  private shotCb: ((url: string) => void) | null = null;
+  /** A photo of the next frame (the scene only), as a data URL. */
+  snapshot(cb: (url: string) => void): void {
+    this.shotCb = cb;
   }
 
   /** The Playroom's camera: zoom 1 (the whole table) to 3, looking at (fx, fz), kept over the table. */

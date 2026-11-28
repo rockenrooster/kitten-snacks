@@ -151,6 +151,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 /* the snack strip: two rows that scroll sideways (the next column peeks in at the edge) */
 .room-tray.scroll { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); justify-content: start; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
 .room-tray.scroll::-webkit-scrollbar { display: none; }
+/* names over the kittens; the name card; the camera's flash, thumbnail and album */
+#rnames { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.room-name { position: absolute; left: 0; top: 0; padding: 0.15em 0.6em; border-radius: 999px; background: rgba(255, 249, 238, 0.92); color: var(--ck-cocoa); font-weight: 800; font-size: calc(var(--ck-unit) * 0.8); box-shadow: 0 2px 6px var(--ck-shadow); white-space: nowrap; }
+.name-row { gap: calc(var(--ck-unit) * 0.5); align-items: center; }
+.name-input { flex: 1; min-width: 0; font: inherit; font-size: calc(var(--ck-unit) * 1.2); font-weight: 800; color: var(--ck-cocoa); padding: 0.45em 0.7em; border-radius: calc(var(--ck-unit) * 0.8); border: 3px solid #f1dfc4; background: #fff; outline: none; }
+.name-input:focus { border-color: var(--ck-pink-deep); }
+.flash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: flash 0.45s ease-out forwards; }
+@keyframes flash { from { opacity: 0.9; } to { opacity: 0; } }
+.photo-thumb { position: absolute; left: 12px; bottom: calc(var(--ck-unit) * 4.8 + env(safe-area-inset-bottom)); width: calc(var(--ck-unit) * 3.2); height: calc(var(--ck-unit) * 3.2); padding: 0; border: 3px solid #fff; border-radius: calc(var(--ck-unit) * 0.7); overflow: hidden; box-shadow: 0 4px 12px var(--ck-shadow); pointer-events: auto; cursor: pointer; transition: transform 0.08s; }
+.photo-thumb:hover { box-shadow: 0 0 0 3px var(--ck-pink-deep), 0 4px 12px var(--ck-shadow); }
+.photo-thumb:active { transform: scale(0.92); }
+.photo-thumb img, .photo-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--ck-unit) * 0.4); margin: calc(var(--ck-unit) * 0.5) 0; }
+.photo-cell { aspect-ratio: 3 / 4; padding: 0; border: 0; border-radius: calc(var(--ck-unit) * 0.5); overflow: hidden; cursor: pointer; box-shadow: inset 0 0 0 2px #f1dfc4; }
+.photo-cell:hover { box-shadow: 0 0 0 3px var(--ck-pink-deep); }
+.photo-cell:active { transform: scale(0.95); }
+.photo-big { width: 100%; max-height: 60vh; object-fit: contain; border-radius: calc(var(--ck-unit) * 0.6); display: block; margin-bottom: calc(var(--ck-unit) * 0.5); }
 .room-snack:hover { box-shadow: inset 0 0 0 2px var(--ck-butter-deep), 0 3px 0 #e3cfae; }
 .room-snack:active { transform: translateY(2px) scale(0.94); box-shadow: inset 0 0 0 2px var(--ck-butter-deep), 0 1px 0 #e3cfae; }
 .room-snack.is-on { box-shadow: inset 0 0 0 3px var(--ck-pink-deep), 0 0 0 3px #fff, 0 3px 0 #e3cfae; transform: scale(1.06); }

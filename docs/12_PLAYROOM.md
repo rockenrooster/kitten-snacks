@@ -24,8 +24,9 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
 |---|---|
 | **+ / −** with the count | adds or takes away one kitten; held down, five a second, then twenty. A new kitten tumbles in from the side with a little hop; one taken away waves (hop) and trots off the table |
 | **Snack** (a tray: a two-row strip that scrolls) | then a tap on the floor drops that snack there. 22 of the game's own pixel foods (jam heart cookie, pink donut, macaron, cake pop, ice cream cone, gummy bear, bubble tea, sundae, kitten teapot, birthday cake, ...), **treats** (a handful of single nibbles scattered round the tap; the last one gone is a twinkle and a chirp, not the confetti party) and "Surprise" (any of the 100) |
-| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, sparkle wand, bubbles, basket (below) |
-| **Dress up** (a tray; the button shows the dress in the hand) | bow, flower crown, party hat, crown: a tap on a kitten puts it on (the same again takes it off); a drag across the crowd dresses every kitten it passes. What they wear is saved |
+| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, sparkle wand, bubbles, basket, milk bowl (below) |
+| **Dress up** (a tray; the button shows the dress in the hand) | bow, flower crown, party hat, crown, bow tie, top hat, heart glasses, scarf: a tap on a kitten puts it on (the same again takes it off); a drag across the crowd dresses every kitten it passes. The **name tag**: a tap on a kitten opens a card to type a name (or roll one); names float over the kittens up close and for a moment after a pet. What they wear and their names are saved |
+| **Camera** (bar) | a photo of the room (the scene, no buttons): a flash, the last 12 kept in the game; the newest shows as a thumbnail above the bar and opens the album (big view, delete; on the web a download) |
 | **Zoom** (top) and **pinch** | the magnifier steps 1x, 2x, 3x (looking where the last touch was); two fingers zoom about their middle and pan. Up close the camera tilts down less, so faces and dress-up show; left alone for 3 s it drifts after the five kittens nearest its middle, so they stay in view. A tool waits 0.09 s after a finger goes down, so the second finger of a pinch calls it off |
 | **Nap** (top) | everyone curls up in one cuddle pile in the middle (the win's pile, `pile.ts`); a lullaby; a tap anywhere wakes them |
 | **Back** | to the title |
@@ -100,6 +101,12 @@ gentle pulse on a pet, on a pickup, on a snack landing.
 texture (critters.ts), so it nods, hops and sleeps with it; one draw per kind, of only the kittens wearing it. Cloth
 (the bow, the hat) takes one of six tints in turn; the hat has stripes and a pom-pom, the crown is gold with gems.
 
-## Not in yet
+## Also built (2026-11-28)
 
-Naming kittens, photos, more toys. Asked for later.
+- **Milk bowl** (Toys): a glazed bowl of milk where tapped (three at most); up to five kittens lap round it (the
+  hungry ones more often), the milk goes down, a drink rounds the belly a little; a tap on an empty bowl fills it, on a
+  full one takes it away.
+- **Nap walk**: each kitten claims the free spot nearest to it (the nearest first); on the way they keep apart and
+  step round the sleepers; one that stops getting nearer for 0.6 s hops over the others (a little overlap is fine),
+  so every kitten lies in its own spot (300: all asleep in about 5.5 s).
+- Naming kittens, photos, four more things to wear.

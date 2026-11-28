@@ -67,8 +67,10 @@ export interface Pet {
   /** seconds it has gone for its block without getting anywhere; when it began waiting its turn */
   stall: number;
   waitAt: number;
-  /** dress-up: what it wears (0 nothing, 1 bow, 2 flower crown, 3 party hat, 4 crown) and the cloth's tint 0..5 */
+  /** dress-up: what it wears (0 nothing, 1..8: dress.ts DRESS) and the cloth's tint 0..5 */
   dress: number;
+  /** its name ('' none) */
+  name: string;
   tint: number;
   /** its spot in the nap pile (-1: none yet), the nearest it has come to it, and where its hop over the others lands */
   spot: number;
@@ -628,7 +630,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, name: '', spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -703,6 +705,26 @@ export class Room {
     p.eyes = 1;
     if (p.dress) this.heart(p, false);
     return true;
+  }
+
+  /** A name for p ('' takes it away): it looks up, happy, and a heart floats up. */
+  rename(p: Pet, name: string): void {
+    p.name = name.slice(0, 12);
+    if (!name || p.act === 'nap' || p.act === 'napgo' || p.act === 'sleep' || p.act === 'held' || p.act === 'drop' || p.act === 'eat' || p.act === 'drink' || this.inBasket(p)) return;
+    this.release(p);
+    this.setAct(p, 'hop', 'hop_joy', 0.9);
+    p.eyes = 1;
+    this.heart(p, true);
+    this.events.push({ type: 'sound', id: 'vox.trill' });
+  }
+
+  /** Every kitten's name, in order, for the save; and back. */
+  naming(): string[] {
+    return this.kittens.filter((p) => p.act !== 'leave').map((p) => p.name);
+  }
+  namesFrom(list: readonly string[]): void {
+    const ks = this.kittens.filter((p) => p.act !== 'leave');
+    for (let i = 0; i < ks.length && i < list.length; i++) ks[i].name = typeof list[i] === 'string' ? list[i].slice(0, 12) : '';
   }
 
   /** What every kitten wears, in order (kind * 8 + tint), for the save; and back. */
