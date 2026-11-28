@@ -467,6 +467,9 @@ needs a few more content and polish passes".
   22 snacks plus treats in a scrolling two-row strip, toy and dress trays (the bar is Pet, Snacks, Toys, Dress up),
   zoom (pinch, and the magnifier 1x, 2x, 3x; a lower angle up close).
 - **Polish**: a pinch never drops a snack (abce826); bubbles bigger and in a picture-book look; nap beside the count.
+- **Third pass**: the basket toy (kittens hop in for a snooze, a knead or a peek; carry one in; a tap takes the basket
+  away; solid to the crowd; a test), treats end with a twinkle instead of the confetti party, and up close the camera
+  drifts after the nearest kittens once it is left alone for 3 s.
 - Checked on the PC's emulator: the trays, treats eaten with a confetti party, every accessory on kittens awake and
   asleep (from close up), a real two-finger pinch sent through the WebView's debugger (zoom and pan; nothing dropped).
 

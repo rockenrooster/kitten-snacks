@@ -35,11 +35,12 @@ const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
 type Screen = 'title' | 'shelf' | 'level' | 'album' | 'room';
 type RoomTool = 'hand' | 'snack' | 'toy' | 'dress';
-type RoomToy = 'yarn' | 'wand' | 'bubbles';
+type RoomToy = 'yarn' | 'wand' | 'bubbles' | 'basket';
 const TOYS: { id: RoomToy; icon: IconName; label: string }[] = [
   { id: 'yarn', icon: 'yarn', label: 'Yarn ball' },
   { id: 'wand', icon: 'wand', label: 'Sparkle wand' },
   { id: 'bubbles', icon: 'bubbles', label: 'Bubbles' },
+  { id: 'basket', icon: 'basket', label: 'Basket' },
 ];
 /** dress-up kinds 1..4 (src/assets/art/dress.ts) */
 const DRESSES: { kind: number; icon: IconName; label: string }[] = [
@@ -294,6 +295,11 @@ class App {
   pinch: { d0: number; z0: number; wx: number; wz: number } | null = null;
   /** where the last touch on the table was (the magnifier looks there) */
   roomLastPt: { x: number; z: number; at: number } | null = null;
+  /** the last touch on the table (game time), and the five kittens nearest the camera's focus (no allocation a frame) */
+  roomTouchAt = 0;
+  followD = new Float64Array(5);
+  followX = new Float64Array(5);
+  followZ = new Float64Array(5);
   roomSnack = 0;
   /** the finger on the table: where it went down, when, the kitten under it, whether it is held or stroked */
   rp: { id: number; x: number; y: number; t0: number; kitten: Pet | null; held: boolean; moved: boolean; pending: boolean; px: number; pz: number } | null = null;
@@ -560,6 +566,46 @@ class App {
     this.stage.roomView(zoom, pz.wx - mx * u, pz.wz - (my * u) / 0.8);
   }
 
+  /** Up close and left alone a while: the camera drifts after the kittens nearest its focus, so they stay in view. */
+  roomFollow(dt: number): void {
+    const room = this.room;
+    const st = this.stage;
+    if (!room || st.roomZoom < 1.3 || this.roomPointers.size || room.napping || this.time - this.roomTouchAt < 3) return;
+    const fx = st.roomFx;
+    const fz = st.roomFz;
+    const D = this.followD;
+    const X = this.followX;
+    const Z = this.followZ;
+    D.fill(Infinity);
+    for (const p of room.kittens) {
+      if (p.act === 'leave' || p.act === 'enter') continue;
+      const d = (p.x - fx) ** 2 + (p.z - fz) ** 2;
+      if (d >= D[4]) continue;
+      let k = 4;
+      while (k > 0 && D[k - 1] > d) {
+        D[k] = D[k - 1];
+        X[k] = X[k - 1];
+        Z[k] = Z[k - 1];
+        k--;
+      }
+      D[k] = d;
+      X[k] = p.x;
+      Z[k] = p.z;
+    }
+    let n = 0;
+    let sx = 0;
+    let sz = 0;
+    for (let k = 0; k < 5; k++) {
+      if (D[k] === Infinity) continue;
+      n++;
+      sx += X[k];
+      sz += Z[k];
+    }
+    if (!n) return;
+    const e = Math.min(1, dt * 0.8);
+    st.roomView(st.roomZoom, fx + (sx / n - fx) * e, fz + (sz / n - fz) * e);
+  }
+
   /** The next dress's tint (they take turns: a room of colours). */
   nextTint(): number {
     this.roomTint = (this.roomTint + 1) % 6;
@@ -581,6 +627,7 @@ class App {
       if (!this.pinch) this.pinchStart();
       return;
     }
+    this.roomTouchAt = this.time;
     if (this.rp || this.pinch) return;
     const pt = this.stage.tablePoint(e.clientX, e.clientY, innerWidth, innerHeight);
     if (!pt) return;
@@ -614,7 +661,9 @@ class App {
     }
     if (this.roomTool === 'toy') {
       if (this.roomToy === 'yarn') room.rollBall(pt.x, pt.z);
-      else if (this.roomToy === 'wand') {
+      else if (this.roomToy === 'basket') {
+        if (!room.toggleBasket(pt.x, pt.z)) this.audio.play('ui.locked');
+      } else if (this.roomToy === 'wand') {
         room.setWand(pt.x, pt.z);
         this.audio.play('sfx.reveal');
       } else {
@@ -635,7 +684,10 @@ class App {
   }
 
   roomMove(e: PointerEvent): void {
-    if (this.roomPointers.has(e.pointerId)) this.roomPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.roomPointers.has(e.pointerId)) {
+      this.roomPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.roomTouchAt = this.time;
+    }
     if (this.pinch) {
       this.pinchMove();
       return;
@@ -772,6 +824,17 @@ class App {
         case 'sparkle':
           this.stage.fxAt('fx.sparkle', e.x, 0.4, e.z, 0xffffff, 0.9);
           break;
+        case 'basket':
+          if (e.on) {
+            this.stage.fxAt('fx.land', e.x, 0.05, e.z, 0xffffff, 1.6);
+            this.stage.fxAt('fx.sparkle', e.x, 0.7, e.z, 0xffffff, 1);
+            play('sfx.basket.land', 0.1);
+            this.haptics.pulse(12);
+          } else {
+            this.stage.fxAt('fx.poof', e.x, 0.5, e.z);
+            play('ui.back', 0.1);
+          }
+          break;
         case 'dress':
           // ta-da: a twinkle on its head, a shimmer, now and then a trill
           this.stage.fxAt('fx.sparkle', e.x, kh * 1.15, e.z, e.kind ? 0xfff1a6 : 0xffffff, 0.75);
@@ -797,6 +860,13 @@ class App {
           this.haptics.pulse(e.ms);
           break;
         case 'finished':
+          if (e.small) {
+            // the last treat: a twinkle and a chirp
+            this.stage.fxAt('fx.sparkle', e.x, 0.5, e.z, 0xfff1a6, 0.9);
+            this.stage.fxAt('fx.heart', e.x, kh * 1.3, e.z, 0xff7fb0, 0.7);
+            play('vox.chirp', 0.3);
+            break;
+          }
           // a snack is gone: confetti, a cheer of chirps, a happy buzz
           this.stage.fxAt('fx.confetti', e.x, 0.6, e.z);
           this.stage.fxAt('fx.heart', e.x, kh * 1.6, e.z, 0xff7fb0, 1.1);
@@ -906,6 +976,7 @@ class App {
     }
     if (this.screen === 'room' && this.room && !this.paused) {
       this.roomHold();
+      this.roomFollow(dt);
       this.room.update(dt);
       this.roomEvents();
     }

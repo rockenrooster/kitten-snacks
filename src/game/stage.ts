@@ -2179,6 +2179,14 @@ export class Stage {
       if (this.mode === 'win') nk = this.celebrate(nk);
     } else if (this.mode === 'playroom' && this.playroom) {
       nk = this.roomScene(nk);
+      // the room's baskets: a bounce when one lands, a little one when a kitten lands in it
+      const rt = this.playroom.time;
+      for (const b of this.playroom.baskets) {
+        const u = rt - b.at;
+        const w = rt - b.bumpAt;
+        const squash = 1 + (u < 1.5 ? 0.2 * Math.exp(-6 * u) * Math.cos(14 * u) : 0) + (w < 1 ? 0.07 * Math.exp(-8 * w) * Math.cos(16 * w) : 0);
+        this.baskets.set(nb++, b.x, 0, b.z, b.color, squash);
+      }
     } else if (this.mode === 'title' || this.mode === 'album') {
       if (this.mode === 'title') this.baskets.set(nb++, 0, 0, TITLE_Z, 10, 1 + 0.02 * Math.sin(this.time * 1.3), 2.6);
       nk = this.titleScene(nk);

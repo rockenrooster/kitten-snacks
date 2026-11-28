@@ -23,10 +23,10 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
 | Button | What it does |
 |---|---|
 | **+ / −** with the count | adds or takes away one kitten; held down, five a second, then twenty. A new kitten tumbles in from the side with a little hop; one taken away waves (hop) and trots off the table |
-| **Snack** (a tray: a two-row strip that scrolls) | then a tap on the floor drops that snack there. 22 of the game's own pixel foods (jam heart cookie, pink donut, macaron, cake pop, ice cream cone, gummy bear, bubble tea, sundae, kitten teapot, birthday cake, ...), **treats** (a handful of single nibbles scattered round the tap) and "Surprise" (any of the 100) |
-| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, sparkle wand, bubbles (below) |
+| **Snack** (a tray: a two-row strip that scrolls) | then a tap on the floor drops that snack there. 22 of the game's own pixel foods (jam heart cookie, pink donut, macaron, cake pop, ice cream cone, gummy bear, bubble tea, sundae, kitten teapot, birthday cake, ...), **treats** (a handful of single nibbles scattered round the tap; the last one gone is a twinkle and a chirp, not the confetti party) and "Surprise" (any of the 100) |
+| **Toys** (a tray; the button shows the toy in the hand) | yarn ball, sparkle wand, bubbles, basket (below) |
 | **Dress up** (a tray; the button shows the dress in the hand) | bow, flower crown, party hat, crown: a tap on a kitten puts it on (the same again takes it off); a drag across the crowd dresses every kitten it passes. What they wear is saved |
-| **Zoom** (top) and **pinch** | the magnifier steps 1x, 2x, 3x (looking where the last touch was); two fingers zoom about their middle and pan. Up close the camera tilts down less, so faces and dress-up show. A tool waits 0.09 s after a finger goes down, so the second finger of a pinch calls it off |
+| **Zoom** (top) and **pinch** | the magnifier steps 1x, 2x, 3x (looking where the last touch was); two fingers zoom about their middle and pan. Up close the camera tilts down less, so faces and dress-up show; left alone for 3 s it drifts after the five kittens nearest its middle, so they stay in view. A tool waits 0.09 s after a finger goes down, so the second finger of a pinch calls it off |
 | **Nap** (top) | everyone curls up in one cuddle pile in the middle (the win's pile, `pile.ts`); a lullaby; a tap anywhere wakes them |
 | **Back** | to the title |
 
@@ -54,6 +54,11 @@ heads, it naps in a pile. Opened from the title (a second button under Play: a p
   and pounce at it; let go and they look round, puzzled (`look_up`).
 - **Bubbles** (built): a tap blows a few bubbles, a drag a trail of them; they float up, drift and sink; kittens run
   under them, look up and hop to pop them (`hop_joy`); a pop is `fx.popring`, a glint and `sfx.pop` at a random pitch.
+- **Basket** (built 2026-11-28): a tap puts one of the game's baskets on the table (at most three; a tap on one takes
+  it away and everyone in it hops out). Idle kittens near by trot over and hop in (more often with a round belly):
+  five seats, a snooze (`curl_sleep`), a knead or a peek over the rim, then a hop out. A kitten carried over a basket
+  and let go drops in. Kittens in a basket stay through nap time and ignore new snacks; a pet there is a sleepy purr,
+  a double tap hops it out. The basket is solid to the crowd (its cells are '#' in the room's grid, never drawn).
 
 ## Kittens, left alone
 

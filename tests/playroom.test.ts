@@ -28,7 +28,7 @@ function run(r: Room, sec: number, check = true): { inside: number; overlaps: nu
     const ks = r.kittens;
     for (const p of ks) {
       const c = r.cellAt(p.x, p.z);
-      if (c >= 0 && r.grid[c] && p.act !== 'held' && p.act !== 'enter' && p.act !== 'leave') inside++;
+      if (c >= 0 && r.grid[c] && p.act !== 'held' && p.act !== 'enter' && p.act !== 'leave' && p.act !== 'inbasket' && p.act !== 'hopin' && p.act !== 'hopout') inside++;
     }
     for (let a = 0; a < ks.length; a++) {
       for (let b = a + 1; b < ks.length; b++) {
@@ -205,6 +205,33 @@ test('treats: a handful scattered round a tap, single nibbles, gone in seconds',
   assert.ok(n >= 6 && n <= 12, `${n} treats`);
   run(r, 15, false);
   assert.equal(r.snacks.size, 0, 'treats left after 15 s');
+});
+
+test('baskets: kittens hop in and snooze, nobody walks through one, a tap takes it away and they hop out', () => {
+  const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 6 });
+  r.setCount(12, true);
+  run(r, 2, false);
+  assert.equal(r.toggleBasket(0, -2), 'placed');
+  assert.equal(r.baskets.length, 1);
+  const b = r.baskets[0];
+  let most = 0;
+  for (let s = 0; s < 40; s++) {
+    const a = run(r, 1);
+    assert.equal(a.inside, 0, 'a kitten walked into the basket');
+    const inIt = r.kittens.filter((p) => p.act === 'inbasket');
+    most = Math.max(most, inIt.length);
+    for (const p of inIt) assert.ok(Math.hypot(p.x - b.x, p.z - b.z) < 0.6 && p.y > 0.2, 'a kitten in the basket is not on a seat');
+  }
+  assert.ok(most >= 2, `only ${most} kittens hopped in`);
+  assert.ok(new Set(b.seats.filter((s) => s >= 0)).size === b.seats.filter((s) => s >= 0).length, 'two kittens in one seat');
+  // no basket on a snack
+  assert.ok(r.dropSnack(food('Pink donut').rows, food('Pink donut').materials, -3, 1));
+  assert.equal(r.toggleBasket(-3, 1), false);
+  // tapped again: it goes, and everyone in it hops out
+  assert.equal(r.toggleBasket(b.x, b.z), 'removed');
+  run(r, 1, false);
+  assert.equal(r.kittens.filter((p) => p.act === 'inbasket' || p.act === 'hopin').length, 0);
+  assert.equal(r.grid.filter((g) => g === '#').length, 0);
 });
 
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {
