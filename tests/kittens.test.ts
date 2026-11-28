@@ -20,3 +20,20 @@ test('the stage, played like a player: at least 3 head bonks a level, no kitten 
     assert.equal(r.stale, 0, `level ${n}: eaten blocks back after the graphics change`);
   }
 });
+
+// Owner, 2026-11-27: "on level complete, any cat still in a bowl can jump out and join the circle and cuddle pile"
+// (docs/09 "Bowl kittens join the pile").
+test('the win: kittens jump out of the bowls and join, nobody is drawn twice or lost, bowls stay, all end up in the pile', async () => {
+  const headless = '../tools/headless.mjs';
+  await import(headless);
+  const { checkLevel } = await import('../tools/bonk_probe.ts');
+  for (const n of [1, 5, 101]) {
+    const w = checkLevel(n, { win: true }).win!;
+    assert.ok(w, `level ${n}: no win`);
+    assert.ok(w.join > 0, `level ${n}: no kitten jumped out of a bowl`);
+    assert.equal(w.countOff, 0, `level ${n}: ${w.countOff} kittens drawn more (or fewer) at the win than before it`);
+    assert.equal(w.jumps, 0, `level ${n}: a kitten of the win moved ${w.maxStep.toFixed(2)} in one frame`);
+    assert.equal(w.unsettled, 0, `level ${n}: ${w.unsettled} kittens not on their pile spot at the end`);
+    assert.equal(w.bowlMoved, 0, `level ${n}: a bowl slid off at the win`);
+  }
+});

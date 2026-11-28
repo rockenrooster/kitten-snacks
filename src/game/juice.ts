@@ -124,7 +124,8 @@ export function juice(e: DirEvent, c: JuiceCtx): void {
       if (e.basket.full) stage.fxAtBasket('fx.zzz', e.basket, 0xffffff, 0.8);
       break;
     case 'leave': // 23
-      audio.play('sfx.basket.leave');
+      // at a win the bowls stay on the table (docs/09 "Bowl kittens join the pile")
+      if (!stage.staysAtWin(e.basket)) audio.play('sfx.basket.leave');
       break;
     case 'wait': // 24
       audio.play('sfx.wait');

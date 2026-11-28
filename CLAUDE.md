@@ -32,7 +32,7 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | Android debug APK into `apk\kitten-snacks-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
 | Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
 | How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
-| The stage played headless: bonks per level (at least 3), kittens that vanish or jump, eaten blocks back after a graphics change | `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap]` |
+| The stage played headless: bonks per level (at least 3), kittens that vanish or jump, eaten blocks back after a graphics change; extras `speed=2`, `cushion=8`, `whistle=10`, `rebuild=12` (director seconds) and `win=1` (the win followed for 7.5 s) | `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap] [first level] [extras]` |
 | Serve the last build without rebuilding (launch entry `crumbkins-built`); a second dev server for checks while the owner plays: launch entry `crumbkins-check` (port 8097, `--base http://localhost:8097/` for shots) | `npm run preview` |
 
 Node 24 runs the `.ts` files in `src/sim`, `tools` and `tests` directly: keep them to strippable syntax and write
@@ -40,9 +40,9 @@ imports with the `.ts` extension.
 
 ## Owner's rules
 
-- **Fable has 100% say on anything creative or asset** (owner, 2026-11-27: "assign the kitten meows rework to the fable
-  subagent. Fable should have 100% full say in anything creative or asset"). Creative and asset work goes to one Fable
-  agent; code stays with the engineer. No other subagents (the earlier "no subagents" of 2026-11-26 stands for those).
+- **No subagents and no Fable** (owner, 2026-11-28: "remember no subagents or fable now"). The session does all the
+  work itself, creative and asset work included, at the detail Fable gave (specs go in `docs/09_JUICE_CHECKLIST.md`
+  as before). This replaces the 2026-11-27 rule that one Fable agent had the say on anything creative or asset.
 - **PC runs are silent and off screen.** Headless Chrome with `--mute-audio`; the lab never plays sound without a
   click. Phones keep their sound.
 - **Shared phones.** Other sessions use the same devices (serials in the owner's notes, not in this public repository):

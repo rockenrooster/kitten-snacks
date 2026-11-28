@@ -9,6 +9,7 @@
  */
 import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
+import { pileShown } from '../src/assets/art/layout.ts';
 import { ASSETS } from '../src/assets/registry.ts';
 import { Controller } from '../src/game/controller.ts';
 import { Director, type VKitten } from '../src/game/director.ts';
@@ -32,10 +33,37 @@ export interface Check {
   close: number;
   won: boolean;
   notes: string[];
+  /** the win (Play.win): kittens jumping out of bowls (late: straight to the pile), side-entrants, kittens drawn at the
+   * win's first frame against the frame before less the side-entrants (0: nobody drawn twice or lost), steps longer
+   * than 0.3 units in one frame (the zoomies' 2.4 radians a second round a 6.6 ring is 0.26) and the longest, kittens not on their pile spot at the end, bowls that moved */
+  win?: { join: number; late: number; side: number; countOff: number; jumps: number; maxStep: number; unsettled: number; bowlMoved: number };
 }
 
 let stage: Stage | null = null;
 let bonks = 0;
+/** where each bean slot was drawn this frame (x, z), and the first slot of the win's kittens (Stage.celebrate) */
+const slotXZ = new Float64Array(2 * 1024);
+let celebrateFrom = -1;
+
+/** Taps the stage's drawing for the win check (again after a rebuild: Stage.build makes new beans). */
+function tapStage(st: Stage): void {
+  const S = st as unknown as { beans: { set(i: number, c: { x: number; z: number }): void }; celebrate(nk: number): number };
+  const set0 = S.beans.set.bind(S.beans);
+  S.beans.set = (i, c) => {
+    slotXZ[i * 2] = c.x;
+    slotXZ[i * 2 + 1] = c.z;
+    set0(i, c);
+  };
+  const P = Object.getPrototypeOf(st) as { celebrate(nk: number): number };
+  if (!(S as unknown as { tapped?: boolean }).tapped) {
+    (S as unknown as { tapped?: boolean }).tapped = true;
+    const cel0 = P.celebrate;
+    S.celebrate = function (this: Stage, nk: number) {
+      celebrateFrom = nk;
+      return cel0.call(this, nk);
+    };
+  }
+}
 
 /** A stage with a renderer that draws nothing. */
 function headlessStage(): Stage {
@@ -47,6 +75,7 @@ function headlessStage(): Stage {
   stage = new Stage(renderer, 'low');
   stage.setSize(390, 844, 1);
   stage.onBonk = () => bonks++;
+  tapStage(stage);
   return stage;
 }
 
@@ -62,6 +91,8 @@ export interface Play {
   /** director seconds: the whistle on the first waiting basket then; the stored solution may no longer fit after it, so
    * the play goes on with any tap the rules allow */
   whistleAt?: number;
+  /** go into the win after the last block, as main.ts does, and follow it for 7.5 s */
+  win?: boolean;
 }
 
 /**
@@ -113,6 +144,12 @@ function playLevel(n: number, play: Play): Check {
   let vanished = 0;
   let jumps = 0;
   let stale = 0;
+  let win: Check['win'];
+  let winBefore = 0;
+  let winFrames = 0;
+  const winPos: number[] = [];
+  const bowlAt = new Map<number, number[]>();
+  const onBefore = new Set<(typeof d.baskets)[number]>();
   const notes: string[] = [];
   const events: { type: string; x?: number; y?: number; color?: number; magic?: boolean }[] = [];
   const doing = (k: VKitten, at: number) => k.segs.find((g) => g.t0 <= at && at < g.t1)?.k ?? (k.segs.some((g) => g.t0 > at) ? 'between' : 'home');
@@ -143,19 +180,75 @@ function playLevel(n: number, play: Play): Check {
     idle = d.busy || c.status === 'playing' ? 0 : idle + 1;
     if (idle > 600) break;
     events.length = 0;
+    const prevNow = d.now;
     d.update(dt, events as never);
     for (const e of events) {
       if (e.type === 'pop') st.pop(e.x!, e.y!, e.color!, 'frosting', !!e.magic);
       if (e.type === 'clear' && cleared < 0) cleared = t;
     }
+    if (play.win && cleared >= 0 && st.mode !== 'win') {
+      // main.ts onWin: the stage's win begins in the frame of the last block
+      winBefore = (st as unknown as { beans: { count: number } }).beans.count;
+      onBefore.clear();
+      // the bowls drawn in the frame before (at its time)
+      for (const b of d.baskets) if (basketPos(b, prevNow, bpos).on) onBefore.add(b);
+      st.setMode('win');
+      const W = st as unknown as { celebrants: { sx?: number; px: number; pz: number }[]; hoppers: Map<unknown, { late: boolean; b: { id: number } }> };
+      win = { join: W.hoppers.size, late: [...W.hoppers.values()].filter((h) => h.late).length, side: W.celebrants.filter((cc) => cc.sx === undefined && !W.hoppers.has(cc)).length, countOff: 0, jumps: 0, maxStep: 0, unsettled: 0, bowlMoved: 0 };
+      winFrames = 0;
+      for (const b of d.baskets) if (st.staysAtWin(b)) {
+        const p = basketPos(b, d.now, bpos);
+        bowlAt.set(b.id, [p.x, p.z]);
+      }
+    }
     if (d.now >= rebuildAt) {
       rebuildAt = Infinity;
       st.build('mid');
+      tapStage(st);
       st.load(lv, c, d, false);
       const blocks = (st as unknown as { blocks: { has(x: number, y: number): boolean } }).blocks;
       for (let y = 0; y < lv.h; y++) for (let x = 0; x < lv.w; x++) if (blocks.has(x, y) && d.cellPop[y * lv.w + x] <= d.now) stale++;
     }
+    celebrateFrom = -1;
     st.frame(t0 + t, dt);
+    if (win && st.mode === 'win') {
+      // every kitten of the win: never further than a kitten goes in one frame; the bowls stay where they were
+      const W = st as unknown as { celebrants: { px: number; pz: number }[]; beans: { count: number } };
+      const m = W.celebrants.length;
+      if (winFrames === 0) {
+        // a bowl that was already sliding off may leave the table in this very frame, with its whole pile
+        let gone = 0;
+        const kh = (st as unknown as { kh: number }).kh;
+        for (const b of onBefore) if (!basketPos(b, d.now, bpos).on) gone += Math.max(b.kittens.length, pileShown(b.cap, kh));
+        win.countOff = W.beans.count - (winBefore - gone) - win.side;
+      }
+      if (celebrateFrom >= 0) {
+        for (let i = 0; i < m; i++) {
+          const x = slotXZ[(celebrateFrom + i) * 2];
+          const z = slotXZ[(celebrateFrom + i) * 2 + 1];
+          if (winFrames > 0) {
+            const step = Math.hypot(x - winPos[i * 2], z - winPos[i * 2 + 1]);
+            if (step > win.maxStep) win.maxStep = step;
+            if (step > 0.3) {
+              win.jumps++;
+              if (notes.length < 6) notes.push(`win: kitten ${i} moved ${step.toFixed(2)} at ${st.winTime.toFixed(2)} s`);
+            }
+          }
+          winPos[i * 2] = x;
+          winPos[i * 2 + 1] = z;
+        }
+      }
+      for (const b of d.baskets) {
+        const at = bowlAt.get(b.id);
+        if (!at) continue;
+        const p = basketPos(b, d.now, bpos);
+        if (Math.hypot(p.x - at[0], p.z - at[1]) > 1e-6 || !p.on) win.bowlMoved++;
+      }
+      winFrames++;
+      if (st.winTime >= 7.4) {
+        for (let i = 0; i < m; i++) if (Math.hypot(winPos[i * 2] - W.celebrants[i].px, winPos[i * 2 + 1] - W.celebrants[i].pz) > 1e-3) win.unsettled++;
+      }
+    }
     // out on the board one frame, not drawn the next while still out by its timeline: it vanished
     const drawn = st.debugOut();
     for (const k of seen) if (!drawn.has(k) && st.debugStillOut(k)) vanished++;
@@ -185,10 +278,10 @@ function playLevel(n: number, play: Play): Check {
         lastAt.set(k, st.debugFrame);
       }
     }
-    if (cleared >= 0 && t > cleared + 0.5) break;
+    if (cleared >= 0 && t > cleared + (play.win ? 7.5 : 0.5)) break;
   }
   const close = st.crowdStats.overlaps / Math.max(1, st.crowdStats.frames);
-  return { n, bonks, seconds: Math.round(t), vanished, hidden, jumps, stale, close, won: c.status === 'won', notes };
+  return { n, bonks, seconds: Math.round(t), vanished, hidden, jumps, stale, close, won: c.status === 'won', notes, win };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -197,14 +290,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const first = Number(process.argv[4] ?? 1);
   // extra: speed=2 rebuild=12 cushion=8 whistle=10 (director seconds)
   const opt = Object.fromEntries(process.argv.slice(5).map((a) => a.split('=')).map(([k, v]) => [k, Number(v)]));
-  const play: Play = { gap, speed: opt.speed, rebuildAt: opt.rebuild, cushionAt: opt.cushion, whistleAt: opt.whistle };
+  const play: Play = { gap, speed: opt.speed, rebuildAt: opt.rebuild, cushionAt: opt.cushion, whistleAt: opt.whistle, win: !!opt.win };
   const rows: Check[] = [];
   for (let n = first; n <= LEVELS.length; n += every) {
     const r = checkLevel(n, play);
     rows.push(r);
     const lv = LEVELS[n - 1];
     console.log(`L${String(n).padStart(3, '0')} ${lv.w}x${lv.h}  ${String(r.seconds).padStart(4)} s  bonks ${String(r.bonks).padStart(3)}  close ${(100 * r.close).toFixed(1).padStart(4)}%  vanished ${r.vanished}  hidden ${r.hidden}  jumps ${r.jumps}${r.stale ? '  stale ' + r.stale : ''}${r.won ? '' : '  NOT WON'}`);
+    if (r.win) console.log(`   win: ${r.win.join} out of bowls (${r.win.late} late), ${r.win.side} from the sides; drawn off by ${r.win.countOff}; steps over 0.3: ${r.win.jumps} (longest ${r.win.maxStep.toFixed(2)}); not on their spot at the end ${r.win.unsettled}; bowl moved ${r.win.bowlMoved}`);
     for (const note of r.notes) console.log('   ' + note);
+  }
+  if (play.win) {
+    const w = rows.map((r) => r.win!).filter(Boolean);
+    console.log(`${w.length} wins: ${w.reduce((a, x) => a + x.join, 0)} bowl kittens joined (${w.reduce((a, x) => a + x.late, 0)} late); drawn off ${w.filter((x) => x.countOff !== 0).length}; steps over 0.3 ${w.reduce((a, x) => a + x.jumps, 0)} (longest ${Math.max(...w.map((x) => x.maxStep)).toFixed(2)}); unsettled ${w.reduce((a, x) => a + x.unsettled, 0)}; bowls moved ${w.reduce((a, x) => a + x.bowlMoved, 0)}`);
   }
   const few = rows.filter((r) => r.bonks < 3);
   const sorted = rows.map((r) => r.bonks).sort((a, b) => a - b);

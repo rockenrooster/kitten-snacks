@@ -71,3 +71,47 @@ test('the cuddle pile: kittens touch, wind in smoothly at a kitten\'s pace, and 
     }
   }
 });
+
+// docs/09 "Bowl kittens join the pile": a bowl kitten that cannot make the ring runs straight to the edge of the pile.
+test('late bowl kittens: outer spots, there before they are due, the heap still fills from the middle, never over a sleeper', () => {
+  const p = [0, 0];
+  for (const kh of [0.5, 0.75, 1]) {
+    const cs = crowd(kh, 4);
+    const pace = 6.5 * kh;
+    const late: Celebrant[] = [];
+    for (let i = 0; i < 8; i++) {
+      // from the foot of a bowl's wall in the cushion row (z 4.3, a cushion row 7.4 above this test's pile centre)
+      const c = celebrant(2, 1.2, 5.4, cs.length);
+      c.late = { x: -3.5 + i, z: CZ + 7.3, t: 1.2 + i * 0.12, pace };
+      cs.push(c);
+      late.push(c);
+    }
+    planPile(cs, kh, CZ);
+    for (const c of late) {
+      const l = c.late!;
+      const run = Math.hypot(c.ax - l.x, c.az - l.z);
+      assert.ok(c.q >= 0.75, `kh ${kh}: a late one has an inner spot (rank ${c.q.toFixed(2)})`);
+      assert.ok(l.t + run / pace <= ZOOM_END + c.D + 1e-9, 'a late one is at the edge before its walk in');
+      assert.ok(Math.abs(Math.hypot(c.ax - c.px, c.az - c.pz) - WALK_FROM * kh) < 1e-6);
+      // its run, then its wait at the edge: never over a kitten already lying down
+      for (let s = 0; s <= 1.0001; s += 0.02) {
+        const t = l.t + (s * run) / pace;
+        p[0] = l.x + (c.ax - l.x) * s;
+        p[1] = l.z + (c.az - l.z) * s;
+        for (const o of cs) {
+          if (o === c || ZOOM_END + o.D + 0.35 > t) continue;
+          const d = Math.hypot(p[0] - o.px, p[1] - o.pz);
+          assert.ok(d >= 0.5 * kh, `kh ${kh}: a late one runs ${(d / kh).toFixed(2)} kitten heights from one already lying down`);
+        }
+      }
+      for (const o of cs) {
+        if (o === c || ZOOM_END + o.D + 0.35 > ZOOM_END + c.D) continue;
+        assert.ok(Math.hypot(c.ax - o.px, c.az - o.pz) >= 0.5 * kh, `kh ${kh}: a late one waits on top of a sleeper`);
+      }
+    }
+    // the heap fills from the middle out: the further out the spot, the later the kitten gets there
+    const bySpot = cs.slice().sort((a, b) => a.q - b.q);
+    for (let j = 1; j < bySpot.length; j++) assert.ok(bySpot[j].D >= bySpot[j - 1].D - 1e-9, `kh ${kh}: spot ${j} fills before the one inside it`);
+    assert.equal(new Set(cs.map((c) => `${c.px.toFixed(4)},${c.pz.toFixed(4)}`)).size, cs.length);
+  }
+});

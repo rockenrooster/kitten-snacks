@@ -139,6 +139,10 @@ have cute waiting animations"; and a main menu with more to do with the kittens.
   (-16 dB, rebaked). Game side for the engineer (`docs/09`, "Head bonk, made hard to miss"): 0.07 s hit-stop, the pair
   30% bigger and drawn on top, a hop, a second voice, a music duck, a stronger buzz, in-basket pairs rise above the
   pile, and the quota prefers calm moments. Unseen and unheard.
+- **Bowl kittens join the win (Fable, 2026-11-27)**: owner: "any cat still in a bowl can jump out and join the circle
+  and cuddle pile". Spec in `docs/09_JUICE_CHECKLIST.md`, "Bowl kittens join the pile": 40 kittens at most (24 on
+  LOW), real ones before the generic side-entrants, wall jump out from 0.15 s, late ones straight to the pile, bowls
+  stay as empty beds. Built 2026-11-28 (below, "Bowl kittens join the win").
 - **Cuddle pile, built (engineer)**: `src/game/pile.ts` (the maths) and `Stage.celebrate`. Each heap spot, the outer
   ones first, goes to the kitten whose winding ends nearest it, and the heap fills strictly from the middle out, so
   nobody walks over a kitten already lying down; winds are 0.9 to 2.6 s; the ring is smaller for small kittens. The
@@ -350,6 +354,39 @@ Vorbis, which older iPhones cannot play).
      fastest a kitten is drawn is 7.2. Lengths, a tap every 0.5 s: median 133 s (was 110), 90% 289 s (was 228),
      longest 654 s (level 440). Every 25th level on the stage: bonks min 3, median 14; crowding 11.7%; no snaps.
   Not yet seen on a phone.
+
+## Bowl kittens join the win (2026-11-28; a session picking up the one above)
+
+Owner: "on level complete, any cat still in a bowl can jump out and join the circle and cuddle pile". Built to the
+spec in `docs/09_JUICE_CHECKLIST.md` ("Bowl kittens join the pile"). From now on (owner, 2026-11-28: "remember no
+subagents or fable now") there is no Fable agent: design work is done in the session and written into docs/09.
+
+- **Who** (`Stage.startCelebration`): at most 40 kittens (24 on LOW). Every kitten out on the board first, as before;
+  then the kittens in the bowls that stay, evenly over the bowls, top of each pile first (eaters at home, then the
+  dozers); the generic side-entrants only fill what is left. Bowl kittens over the cap sleep on in their bowl.
+- **Out of the bowl** (`Stage.hopOut`): asleep where it sits; at 0.15 s it wakes (blend to `idle`, wide eyes) and
+  turns to its way out; from 0.15 + 0.08 s per bowl (left to right) + up to 0.12 s per kitten (top first) it goes
+  over the wall with the game's own wall jump (`wallJump`, as when a kitten sets off to eat) to `WALL_FOOT` outside
+  the wall, then at the run pace (6.5 kh a second) to the nearest point of the ring and into the zoomies. The bowl dips
+  6% at each jump. Sounds (`main.ts`, `onWinJump`): a pounce each, a chirp at the first, a short mew at 0.6 s half the
+  time.
+- **Late ones**: a kitten that cannot be on the ring by 2.0 s goes straight to the point 0.7 kh outside its pile spot,
+  waits there sleepily, and walks in when the ones inside it have lain down. `planPile` gives late ones spots of the
+  outer band (the outer 30%), each the one nearest the side it comes from, so its way in stays off the heap; the heap
+  still fills strictly from the middle out (a late one may wind the ones outside it later than WIND_MAX).
+- **Bowls stay**: a bowl that had not begun to slide off at the win stays on its cushion (`Stage.staysAtWin`), empty or
+  with its sleepers; its happy hop is kept; its badge goes when it would have left; no "basket leaves" sound for it;
+  the director does not prune baskets during a win (a staying bowl is not forgotten).
+- **Side-entrants at a kitten's pace** (owner's rule "Kittens should never move too fast for a kitten"): the generic
+  kittens running in from the sides took 0.5 to 0.9 s from x = +-10 whatever the distance, up to 33 units a second;
+  they now take the distance at the run pace (on the ring by 2.0 s at the latest).
+- **Reduced motion**: no jumps or runs; the bowl kittens are in the finished pile after the cross-fade at 2.8 s.
+- **Checked headless** (`node --import ./tools/headless.mjs tools/bonk_probe.ts 5 0.6 1 win=1`: the stage goes into its
+  win after the last block, as `main.ts` does, and every kitten of it is followed for 7.5 s): see the audit numbers in
+  the commit; nobody drawn twice or lost at the win's first frame, no kitten of the win moves more than 0.3 units in a
+  frame (the zoomies' 0.26 is the fastest), all on their pile spot at the end, no staying bowl moves. Also with
+  reduced motion and with the 40 cap (MID tier). `tests/kittens.test.ts` and `tests/pile.test.ts` hold the checks.
+  Not seen on a screen (no local web server): on the 12Rs as the APK.
 
 ## What was built, in numbers
 

@@ -50,7 +50,7 @@ part (what is missing is named), [ ] not built. Second pass the same day finishe
 |---|---|---|---|---|---|
 | 31 | Last block eaten | half a second of stillness, then `fx.shimmer` sweeps the board | `sfx.shimmer`, music ducks | - | [x] |
 | 32 | Zoomies | every kitten of the level races around the board (`zoomies`, `fx.pawtrail`) for 1.5 s (RM: a slow parade) | scatter of four: `vox.chirp`, `vox.mew.short`, `vox.chirp`, `vox.mew.short`, 0.35 s apart; `sfx.win` | win pattern | [x] |
-| 33 | Cuddle pile | the zoomies wind inward and slow to a walk; kittens reach the middle one by one, knead, yawn and curl up touching (`snuggle`, then `curl_sleep`; 1 in 5 stays awake in `cuddle`); the camera pushes in while the pile forms (RM: cross-fade to the finished pile); Mama `purr`. Beat: "Cuddle pile" below | `vox.purr`, `vox.mama.purr`, one `vox.yawn` | - | [x] |
+| 33 | Cuddle pile | the zoomies wind inward and slow to a walk; kittens reach the middle one by one, knead, yawn and curl up touching (`snuggle`, then `curl_sleep`; 1 in 5 stays awake in `cuddle`); the camera pushes in while the pile forms (RM: cross-fade to the finished pile); Mama `purr`. Kittens still in a bowl jump out and join ("Bowl kittens join the pile"). Beat: "Cuddle pile" below | `vox.purr`, `vox.mama.purr`, one `vox.yawn` | - | [x] |
 | 34 | Confetti | `fx.confetti` from both sides (RM: `fx.sparkle` rain) | `sfx.confetti` | - | [x] |
 | 35 | Win card | slides up; stars pop one by one with `fx.starburst` | `ui.star.1` to `.3` | 12 ms each | [x] |
 | 36 | Treats | fly from each new star into the Treat Jar; the jar wobbles | `sfx.treat`, rising | - | [x] |
@@ -188,6 +188,48 @@ the finished pile, in `curl_sleep` and `cuddle`, with the new packing.
 Small kittens and the run pace: at kh 0.5 a kitten may cover 4.5 units a second, and the ellipse is up to 6.6 units
 from the middle. Scaling the ellipse by min(1, kh / 0.8) keeps every spiral inside its time; otherwise the rule in the
 table (D grows) holds and the card waits for the last kitten, at most until 6.0 s.
+
+### Bowl kittens join the pile
+
+Owner, 2026-11-27: "on level complete, any cat still in a bowl can jump out and join the circle and cuddle pile".
+t = seconds since the win; kh = kitten height; run pace 6.5 kh a second, never more.
+
+**Who.** A cap on everyone in the celebration: T = 40 (LOW tier: 24). Real kittens come first:
+out = the kittens out on the board (all of them, as now); joiners = min(bowl kittens shown, T - out), taken evenly from
+the bowls, from the top of each pile down (eaters before dozers); side-entrants = max(0, min(today's n, T - out -
+joiners)). So on a big level the generic ones disappear and the pile is the level's own kittens. Bowl kittens over the
+cap stay asleep in their bowl (`curl_sleep`), as today.
+
+**Leaving the bowl.** From t = 0.15 s. Bowl b (left to right), kitten j of its m joiners (top first) starts at
+0.15 + 0.08 * b + j * min(0.12, 1.0 / m): everyone is out by about 1.6 s.
+
+| Step | Time | What |
+|---|---|---|
+| wake | 0.15 s | where it sits: blend to `idle` (a dozer from `curl_sleep`), eyes `EYES.wide`, turning toward the ring |
+| jump | as in play | the wall jump of the game (`wallJump`), over the wall on the side nearest the ring, landing `WALL_FOOT` outside; `sfx.pounce` (its own limits apply). The bowl dips 6% and springs back (0.18 s) at each jump |
+| run | dist / (6.5 * kh) | `scamper` to the nearest point of the ring, then `zoomies` with the others |
+
+One `vox.chirp` at the first jump of all, and `vox.mew.short` half the time at 0.6 s.
+
+**Late ones.** A kitten that cannot be on the ring by 2.0 s does not join the circle: it runs (same pace) straight to
+0.7 kh outside its pile spot and goes on as every pile kitten does (`waddle` 0.35 s, `snuggle`, `curl_sleep`). Give
+the latest arrivals the outermost spots, so the heap still fills from the middle. The win card rule stands: 0.25 s
+after the last kitten has curled up, at 6.0 s at the latest; whoever is still on the way keeps coming behind the card.
+
+**The bowls.** At a win no cushion bowl slides off any more. An emptied bowl stays as an empty bed; a bowl that keeps
+sleepers (over the cap) stays with them. The happy hop of the bowl that was filled last is kept.
+
+**Pile size.** `planPile` packs out + joiners + side-entrants: 40 kittens make a heap 4.7 kh across (24: 3.6).
+
+**Reduced motion.** No jumps and no running: the joiners are simply part of the finished pile and their bowls are
+empty, in the same cross-fade as the rest.
+
+**Built (2026-11-28).** `Stage.startCelebration` / `hopOut` / `staysAtWin`, `planPile` (late ones), `main.ts`
+`onWinJump` (sounds). Late ones take spots of the outer band (the outer 30%, or as many as there are late ones), each
+the one nearest where it comes from, so its straight run stays off the heap; it waits at the edge, `idle` with sleepy
+eyes, until its walk in. One change to the table above ("0 to 2.2 s: as now: run in"): the side-entrants now run in
+at the run pace (on the ring by 2.0 s at the latest); they used to take 0.5 to 0.9 s whatever the way, up to 33 units
+a second (owner: "Kittens should never move too fast for a kitten").
 
 ## Mama (row 30): what the game does with her
 

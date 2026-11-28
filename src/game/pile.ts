@@ -41,6 +41,12 @@ export interface Celebrant {
   /** how long it winds inward (s) and how far that is */
   D: number;
   L: number;
+  /**
+   * A kitten that cannot be on the ring in time (a bowl kitten jumping out late; docs/09 "Bowl kittens join the
+   * pile"): it runs straight to the point outside its pile spot from (x, z), where it is at time t, at `pace` (world
+   * units a second). It takes one of the outer spots, the one nearest where it comes from, and D is when it is there.
+   */
+  late?: { x: number; z: number; t: number; pace: number };
 }
 
 export function celebrant(color: number, a: number, r: number, i: number): Celebrant {
@@ -66,33 +72,76 @@ export function planPile(cs: Celebrant[], kh: number, cz0: number): void {
   for (const c of cs) c.a2 = c.a + (ZOOM_END - enterTime(c)) * ZOOM_SPIN;
   const free = cs.slice();
   const bySpot: Celebrant[] = [];
+  const spotAt = (j: number, out: number[]) => {
+    const rho = 0.372 * kh * Math.sqrt(j + 0.35);
+    out[0] = Math.cos(j * 2.39996) * rho;
+    out[1] = cz0 + Math.sin(j * 2.39996) * rho;
+  };
+  // the late ones first: spots of the outer band (the outer 30%, or as many as there are late ones), the latest
+  // arrival first, each the spot nearest the point it runs in from, so its way in stays off the heap
+  const late = free.filter((c) => c.late).sort((a, b) => b.late!.t - a.late!.t);
+  const band: number[] = [];
+  for (let j = m - 1; j >= Math.max(0, m - Math.max(late.length, Math.ceil(0.3 * m))); j--) band.push(j);
+  const p = [0, 0];
+  for (const c of late) {
+    let bi = 0;
+    let bd = Infinity;
+    band.forEach((j, i) => {
+      spotAt(j, p);
+      const d = Math.hypot(p[0] - c.late!.x, p[1] - c.late!.z);
+      if (d < bd) {
+        bd = d;
+        bi = i;
+      }
+    });
+    const j = band.splice(bi, 1)[0];
+    free.splice(free.indexOf(c), 1);
+    place(c, j, m, R, kh, cz0);
+    bySpot[j] = c;
+  }
   for (let j = m - 1; j >= 0; j--) {
+    if (bySpot[j]) continue;
     const th = j * 2.39996;
     // where its winding ends with a typical 1.2 s wind: the sweep is half the spin times the time
     let best = 0;
     for (let k = 1; k < free.length; k++) if (Math.abs(angleTo(free[k].a2 + 0.6 * ZOOM_SPIN, th)) < Math.abs(angleTo(free[best].a2 + 0.6 * ZOOM_SPIN, th))) best = k;
     const c = free.splice(best, 1)[0];
-    const rnd = (k: number) => ((Math.sin((j + 1) * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
-    const rho = 0.372 * kh * Math.sqrt(j + 0.35);
-    const jx = (rnd(1) - 0.5) * 0.08 * kh;
-    const jz = (rnd(2) - 0.5) * 0.08 * kh;
-    c.px = Math.cos(th) * rho + jx;
-    c.pz = cz0 + Math.sin(th) * rho + jz;
-    c.ax = Math.cos(th) * (rho + WALK_FROM * kh) + jx;
-    c.az = cz0 + Math.sin(th) * (rho + WALK_FROM * kh) + jz;
-    c.q = m > 1 ? rho / R : 0;
-    c.lift = 0.2 * kh * (1 - c.q) * (1 - c.q);
-    // lying along the ring, alternating; the middle three any way
-    c.face = j < 3 ? rnd(3) * Math.PI * 2 : Math.atan2(-Math.cos(th), -Math.sin(th)) + ((j % 2 ? 1 : -1) * Math.PI) / 2 + (rnd(3) - 0.5) * 0.8;
-    c.awake = j >= 3 && rnd(4) < 0.2;
-    c.sleepRate = 0.85 + rnd(5) * 0.3;
-    c.D = 0.9 + 0.6 * c.q;
-    for (let pass = 0; pass < 6; pass++) c.D = Math.min(WIND_MAX, Math.max(c.D, windLength(c, cz0) / (6 * kh)));
+    place(c, j, m, R, kh, cz0);
     bySpot[j] = c;
   }
-  // the heap fills strictly from the middle out: nobody walks over a kitten already lying down
-  for (let j = 1; j < m; j++) bySpot[j].D = Math.min(WIND_MAX, Math.max(bySpot[j].D, bySpot[j - 1].D + 0.005));
+  // the heap fills strictly from the middle out: nobody walks over a kitten already lying down. A late one may need
+  // more than WIND_MAX; then the ones outside it wait for it too
+  for (let j = 1; j < m; j++) {
+    const prev = bySpot[j - 1].D + 0.005;
+    bySpot[j].D = Math.max(bySpot[j].D, bySpot[j].late || bySpot[j - 1].D > WIND_MAX ? prev : Math.min(WIND_MAX, prev));
+  }
   for (const c of cs) c.L = windLength(c, cz0);
+}
+
+/** Celebrant c takes heap spot j of m (R: the heap's radius). */
+function place(c: Celebrant, j: number, m: number, R: number, kh: number, cz0: number): void {
+  const th = j * 2.39996;
+  const rnd = (k: number) => ((Math.sin((j + 1) * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
+  const rho = 0.372 * kh * Math.sqrt(j + 0.35);
+  const jx = (rnd(1) - 0.5) * 0.08 * kh;
+  const jz = (rnd(2) - 0.5) * 0.08 * kh;
+  c.px = Math.cos(th) * rho + jx;
+  c.pz = cz0 + Math.sin(th) * rho + jz;
+  c.ax = Math.cos(th) * (rho + WALK_FROM * kh) + jx;
+  c.az = cz0 + Math.sin(th) * (rho + WALK_FROM * kh) + jz;
+  c.q = m > 1 ? rho / R : 0;
+  c.lift = 0.2 * kh * (1 - c.q) * (1 - c.q);
+  // lying along the ring, alternating; the middle three any way
+  c.face = j < 3 ? rnd(3) * Math.PI * 2 : Math.atan2(-Math.cos(th), -Math.sin(th)) + ((j % 2 ? 1 : -1) * Math.PI) / 2 + (rnd(3) - 0.5) * 0.8;
+  c.awake = j >= 3 && rnd(4) < 0.2;
+  c.sleepRate = 0.85 + rnd(5) * 0.3;
+  c.D = 0.9 + 0.6 * c.q;
+  if (c.late) {
+    // straight in at its own pace, then it waits at the edge until the ones inside it have lain down
+    c.D = Math.max(c.D, c.late.t + Math.hypot(c.ax - c.late.x, c.az - c.late.z) / c.late.pace - ZOOM_END);
+    return;
+  }
+  for (let pass = 0; pass < 6; pass++) c.D = Math.min(WIND_MAX, Math.max(c.D, windLength(c, cz0) / (6 * kh)));
 }
 
 /** How far celebrant c winds inward. */

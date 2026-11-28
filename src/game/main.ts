@@ -138,6 +138,14 @@ class App {
       this.audio.play('vox.mew.short', { delay: 0.75 });
       this.haptics.pulse([22, 40, 12]);
     };
+    // a bowl kitten jumps out to join the win: a pounce each; at the first one a chirp, and half the time a short mew at
+    // 0.6 s (docs/09 "Bowl kittens join the pile")
+    this.stage.onWinJump = (first) => {
+      this.audio.play('sfx.pounce');
+      if (!first) return;
+      this.audio.play('vox.chirp');
+      if (Math.random() < 0.5) this.audio.play('vox.mew.short', { delay: Math.max(0, 0.6 - this.stage.winTime) });
+    };
     this.applySettings();
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -278,7 +286,7 @@ class App {
         if (e.type === 'clear') this.onWin();
         if (e.type === 'jam') this.onJam();
       }
-      this.dir.prune();
+      if (this.result !== 'win') this.dir.prune();
       this.updatePeek();
       this.updateIdle();
       this.updateTutorial();
