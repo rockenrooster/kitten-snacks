@@ -1,0 +1,1342 @@
+/**
+ * CRUMBKINS — the game. Screens: title, shelf (chapters of 20 levels), level, album; cards: pause, win, fail;
+ * the settings sheet. Owns the loop: input -> controller -> director -> juice -> stage.
+ *
+ * URL parameters: level=N (start there), debug=1 (debug panel), tier=low|mid|high, shot=<name> (scripted screenshots,
+ * see tools/shots.mjs), fresh=1 (ignore the save), mute=1.
+ */
+import * as THREE from 'three';
+import type { Tier } from '../assets/art/lighting.ts';
+import { ASSETS } from '../assets/registry.ts';
+import type { IconName } from '../assets/ui/icons.ts';
+import { mulberry32 } from '../sim/rng.ts';
+import { hashState } from '../sim/rules.ts';
+import { solve } from '../sim/solver.ts';
+import { AudioEngine, Haptics } from './audio.ts';
+import { CHAPTERS, LEVEL_COUNT, LEVELS, levelByNumber } from './catalog.ts';
+import { Controller, type Move } from './controller.ts';
+import { type DirEvent, Director } from './director.ts';
+import { juice, juiceJam, juiceWin, resetJuice } from './juice.ts';
+import { type LevelData, PER_CHAPTER, worldOfChapter } from './levels.ts';
+import { BAK_KEY, SAVE_KEY, type Save, type Settings, boosterKnown, freshSave, introduce, kindness, levelNumber, loadSave, recordFail, recordWin, spend, totalStars, unlockedUpTo, writeSave } from './save.ts';
+import { Stage } from './stage.ts';
+import { Governor, PIXEL_CAP, gpuName, tierFor } from './tier.ts';
+import { type BoosterId, TUNING } from './tuning.ts';
+
+const icon = (name: IconName, size = 24) => ASSETS['icon.ui'].svg(name, size);
+const FLAVOURS = ASSETS['pal.flavours'];
+const RIGS = ASSETS['rig.worlds'];
+const params = new URLSearchParams(location.search);
+const $ = (id: string) => document.getElementById(id)!;
+const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
+
+type Screen = 'title' | 'shelf' | 'level' | 'album';
+
+class App {
+  store = (() => {
+    try {
+      return params.has('fresh') ? null : window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  save: Save = params.has('fresh') ? freshSave() : loadSave(this.store);
+  canvas = $('gl') as HTMLCanvasElement;
+  renderer: THREE.WebGLRenderer;
+  stage: Stage;
+  audio = new AudioEngine();
+  haptics = new Haptics();
+  governor: Governor;
+  screen: Screen = 'title';
+  level: LevelData | null = null;
+  ctrl: Controller | null = null;
+  dir: Director | null = null;
+  result: 'none' | 'win' | 'jam' = 'none';
+  paused = false;
+  whistleArmed = false;
+  speed2x = false;
+  time = 0;
+  last = performance.now();
+  frameMs: number[] = [];
+  raf = 0;
+  events: DirEvent[] = [];
+  pointer: { id: number; x: number; y: number; t0: number; lane: number; row: number; peeking: boolean; moved: boolean } | null = null;
+  idleAt = 0;
+  tut = { on: false, step: 0, peekShown: false, booster: null as BoosterId | null };
+  autoSolve: { path: number[]; next: number } | null = null;
+  shelfChapter = 1;
+  frozen: number | null = null;
+  reducedMotion = false;
+  debug = params.has('debug');
+  /** the automated playthrough: no waiting for animations */
+  fast = false;
+
+  /**
+   * Milestone 3, acceptance 1: from an empty save, win every level through the interface (shelf medal, lane taps,
+   * the win card's next button), then check stars, boosters and that the save reads back the same.
+   */
+  async playthrough(): Promise<{ won: number; stars: number; boosters: Record<string, number>; saveRoundTrip: boolean; errors: string[] }> {
+    this.fast = true;
+    // an empty save in this browser profile (the tool runs in its own profile)
+    this.store = window.localStorage;
+    this.store.removeItem(SAVE_KEY);
+    this.store.removeItem(BAK_KEY);
+    this.save = loadSave(this.store);
+    const errors: string[] = [];
+    this.showShelf(1);
+    ($('screen').querySelector('[data-n="1"]') as HTMLElement).click();
+    let won = 0;
+    for (let n = 1; n <= LEVEL_COUNT; n++) {
+      if (!this.level || this.level.n !== n || !this.ctrl || !this.dir) {
+        errors.push(`level ${n}: not started (on ${this.level?.n})`);
+        break;
+      }
+      for (const lane of this.level.solution) {
+        this.tapLane(lane, 0);
+        this.dir.drain(this.events);
+        for (const e of this.events) {
+          if (e.type === 'clear') this.onWin();
+          if (e.type === 'jam') this.onJam();
+        }
+        this.events.length = 0;
+      }
+      if (this.result !== 'win') {
+        errors.push(`level ${n}: not won (${this.ctrl.status})`);
+        break;
+      }
+      won++;
+      if (this.save.levels[this.level.id]?.stars !== 3) errors.push(`level ${n}: ${this.save.levels[this.level.id]?.stars} stars`);
+      const next = $('cards').querySelector<HTMLElement>('[data-a="next"]');
+      if (n < LEVEL_COUNT) {
+        if (!next) {
+          errors.push(`level ${n}: no next button`);
+          break;
+        }
+        next.click();
+      }
+      if (n % 25 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    this.fast = false;
+    const reread = loadSave(this.store);
+    return { won, stars: totalStars(this.save), boosters: { ...this.save.boosters }, saveRoundTrip: JSON.stringify(reread) === JSON.stringify(this.save), errors };
+  }
+
+  constructor() {
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
+    const forced = params.get('tier') as Tier | null;
+    const setting = this.save.settings.tier;
+    const tier: Tier = forced && ['low', 'mid', 'high'].includes(forced) ? forced : setting !== 'auto' ? setting : ((this.save.perf.tier as Tier) || tierFor(gpuName(this.renderer)));
+    this.governor = new Governor(tier, setting === 'auto' && !forced ? this.save.perf.scale || 1 : 1);
+    this.governor.enabled = setting === 'auto' && !forced && !params.has('shot');
+    this.stage = new Stage(this.renderer, tier);
+    // a head bonk (docs/09_JUICE_CHECKLIST.md "Head bonk"): the knock, one squeak, a tiny buzz
+    this.stage.onBonk = () => {
+      this.audio.play('sfx.bonk');
+      this.audio.play('vox.squeak', { delay: 0.08 });
+      this.haptics.pulse(8);
+    };
+    this.applySettings();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => (document.hidden ? this.sleep() : this.wake()));
+    this.bindInput();
+    // in the Android app (Capacitor): hardware back, and pause/resume from the system
+    const capApp = (window as unknown as { Capacitor?: { Plugins?: { App?: { addListener(ev: string, f: () => void): unknown; exitApp(): void } } } }).Capacitor?.Plugins?.App;
+    if (capApp) {
+      capApp.addListener('backButton', () => this.back(() => capApp.exitApp()));
+      capApp.addListener('pause', () => this.sleep());
+      capApp.addListener('resume', () => this.wake());
+    }
+    // the first touch anywhere unlocks sound and vibration (browsers refuse both before it)
+    document.addEventListener('pointerdown', () => {
+      this.haptics.armed = true;
+      this.audio.unlock();
+      // owner: the browser's address bar is in the way on a phone: full screen on the first touch
+      this.fullScreen();
+    }, { capture: true });
+    if (this.debug) this.buildDebug();
+    if (params.has('mute')) this.audio.muted = true;
+    if (params.has('symbols') || params.has('cvd')) {
+      this.save.settings.symbols = params.has('symbols');
+      this.save.settings.cvdPalette = params.has('cvd');
+      this.applySettings();
+    }
+    const start = Number(params.get('level') ?? 0);
+    if (params.has('shot')) void this.shot(params.get('shot')!);
+    else if (start) this.startLevel(start);
+    else this.showTitle();
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    (window as unknown as { __game: App }).__game = this;
+  }
+
+  /**
+   * The web app on a phone: Play goes full screen and holds portrait (the browser's bars would take a fifth of the
+   * screen). Not on a PC, not in the Android app, not when it already runs from the home screen.
+   */
+  fullScreen(): void {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+    const inApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+    if (!touch || standalone || inApp || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+    document.documentElement
+      .requestFullscreen({ navigationUI: 'hide' })
+      .then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('portrait').catch(() => {}))
+      .catch(() => {});
+  }
+
+  /**
+   * An iPhone browser cannot go full screen: once, on the title, a hint to add the game to the home screen (it then
+   * opens full screen, manifest.webmanifest). Not in the app, not when it already runs from the home screen.
+   */
+  homeScreenHint(): string {
+    const iphone = /iPhone|iPod/.test(navigator.userAgent);
+    const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (!iphone || standalone || this.save.flags.homeHint) return '';
+    return `<button class="ck-pill a2hs hit" data-a="hint">Tap <b>Share</b>, then <b>Add to Home Screen</b> ${icon('close', 16)}</button>`;
+  }
+
+  /** The phone's back button: close a card; in a level the pause card, then leave; shelf to title; title exits. */
+  back(exit: () => void): void {
+    const cardOpen = !!$('cards').innerHTML;
+    if (this.screen === 'level') {
+      if (this.paused && cardOpen) this.showShelf();
+      else if (cardOpen && this.result !== 'none') this.showShelf();
+      else this.pauseCard();
+    } else if (cardOpen) this.closeCard();
+    else if (this.screen === 'album') this.showAlbum();
+    else if (this.screen === 'shelf') this.showTitle();
+    else exit();
+  }
+
+  // ---- settings, size, sleep -----------------------------------------------------------------------
+
+  get settings(): Settings {
+    return this.save.settings;
+  }
+
+  applySettings(): void {
+    const s = this.settings;
+    this.reducedMotion = s.reducedMotion ?? window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    document.body.classList.toggle('reduced', this.reducedMotion);
+    this.stage.setOptions({ symbols: s.symbols, cvd: s.cvdPalette, reducedMotion: this.reducedMotion });
+    this.audio.setVolumes(s.music, s.sfx);
+    this.haptics.on = s.haptics;
+  }
+
+  persist(): void {
+    writeSave(this.store, this.save); // no store with ?fresh=1
+  }
+
+  resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, PIXEL_CAP[this.stage.tier]) * this.governor.scale;
+    this.stage.setSize(w, h, dpr);
+  }
+
+  sleep(): void {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.audio.suspend();
+    this.persist();
+  }
+
+  wake(): void {
+    if (this.raf) return;
+    this.audio.resume();
+    this.last = performance.now();
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  setTier(t: Tier): void {
+    if (t === this.stage.tier) return;
+    this.stage.build(t);
+    this.applySettings();
+    this.resize();
+    if (this.level && this.ctrl && this.dir && this.screen === 'level') this.stage.load(this.level, this.ctrl, this.dir, false);
+    else if (this.screen === 'title') this.stage.showPicture(levelByNumber(Math.max(1, unlockedUpTo(this.save, LEVEL_COUNT) - 1)), 'title');
+  }
+
+  // ---- the loop --------------------------------------------------------------------------------------
+
+  frame(ts: number): void {
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    const realDt = Math.min(0.1, (ts - this.last) / 1000);
+    const ms = ts - this.last;
+    this.last = ts;
+    this.time = this.frozen ?? this.time + realDt;
+    const dt = this.frozen !== null ? 0 : realDt;
+    if (this.screen === 'level' && this.dir && this.ctrl && this.level && !this.paused) {
+      this.events.length = 0;
+      this.dir.update(dt, this.events);
+      const ctx = { stage: this.stage, audio: this.audio, haptics: this.haptics, level: this.level, ctrl: this.ctrl, dir: this.dir, reducedMotion: this.reducedMotion, total: this.totalBlocks };
+      for (const e of this.events) {
+        juice(e, ctx);
+        if (e.type === 'clear') this.onWin();
+        if (e.type === 'jam') this.onJam();
+      }
+      this.dir.prune();
+      this.updatePeek();
+      this.updateIdle();
+      this.updateTutorial();
+      this.updateAuto();
+      if (this.dir.freeCushions() !== this.ctrl.slots - this.cushUsed) this.updateHud();
+    }
+    this.audio.tick();
+    this.stage.frame(this.time, this.paused ? 0 : dt);
+    // performance: the governor watches the frame time
+    this.frameMs.push(ms);
+    if (this.frameMs.length > 240) this.frameMs.shift();
+    if (this.frozen === null && ms < 250) {
+      const change = this.governor.frame(ms, ts / 1000);
+      if (change === 'tier') {
+        this.setTier(this.governor.tier);
+        this.save.perf = { tier: this.governor.tier, scale: this.governor.scale };
+      } else if (change === 'scale') {
+        this.resize();
+        this.save.perf = { tier: this.governor.tier, scale: this.governor.scale };
+      }
+    }
+    if (this.debug) this.updateDebug();
+    (window as unknown as { __frames: number }).__frames = ((window as unknown as { __frames: number }).__frames ?? 0) + 1;
+  }
+
+  totalBlocks = 1;
+
+  // ---- levels --------------------------------------------------------------------------------------
+
+  startLevel(n: number, opts: { retry?: boolean } = {}): void {
+    n = Math.max(1, Math.min(LEVEL_COUNT, n));
+    const lv = levelByNumber(n);
+    const lent = kindness(this.save, n);
+    const firstOfChapter = (n - 1) % PER_CHAPTER === 0 && !opts.retry;
+    this.level = lv;
+    this.ctrl = new Controller(lv, { lent });
+    this.dir = new Director(lv.w, lv.h, this.ctrl.def.cells, this.ctrl.slots, lv.lanes.length);
+    this.dir.speed = this.speed2x ? 2 : 1;
+    this.totalBlocks = this.dir.viewBlocks;
+    this.result = 'none';
+    this.paused = false;
+    this.whistleArmed = false;
+    this.autoSolve = null;
+    this.screen = 'level';
+    this.speed2x = this.settings.keep2x ? this.save.speed2x : false;
+    this.dir.speed = this.speed2x ? 2 : 1;
+    resetJuice();
+    this.audio.setJam(false);
+    this.stage.load(lv, this.ctrl, this.dir, true, !!opts.retry);
+    this.moveBites = [];
+    if (firstOfChapter && n > 1 && !opts.retry) {
+      this.stage.introAt = this.time;
+      this.audio.play('sfx.unlock');
+      this.haptics.pulse(15);
+    }
+    this.audio.startMusic(lv.world);
+    this.audio.progress(0, false, false);
+    if (!opts.retry) this.audio.play('sfx.level.start', { delay: 0.25 });
+    if (!opts.retry && Math.random() < 0.4) this.audio.play('vox.mew.short', { delay: 0.6 });
+    if (!opts.retry && Math.random() < 0.3) this.audio.play('vox.mama.mrow', { delay: 0.9 });
+    // tutorial and booster introductions
+    const intro = introduce(this.save, n);
+    this.tut = { on: n <= 3 && !this.save.levels[lv.id], step: 0, peekShown: false, booster: intro };
+    if (intro) this.persist();
+    this.idleAt = this.time;
+    html($('screen'), '');
+    this.closeCard();
+    $('ui').classList.remove('dim');
+    this.buildHud();
+    if (lent) this.toast('cushion', '+1');
+  }
+
+  retry(): void {
+    if (!this.level) return;
+    this.audio.play('sfx.booster.rewind', { gain: 0.6 });
+    this.haptics.pulse(8);
+    const n = this.level.n;
+    // the picture pops back in a wave from the far row (juice 41)
+    this.startLevel(n, { retry: true });
+  }
+
+  /** A tap on a lane basket. */
+  tapLane(lane: number, row: number): void {
+    const ctrl = this.ctrl;
+    const dir = this.dir;
+    if (!ctrl || !dir || this.result !== 'none' || this.paused) return;
+    this.idleAt = this.time;
+    // a basket goes only where it can be seen to land: a cushion that is empty on screen
+    if (row > 0 || !ctrl.canTap(lane) || dir.freeCushions() === 0) {
+      this.stage.refuse(lane);
+      this.audio.play('ui.locked');
+      return;
+    }
+    const m = ctrl.tap(lane);
+    if (!m) return;
+    this.stage.pressLane(lane);
+    this.stage.laneAdvanced(lane);
+    dir.play(m);
+    this.afterMove(m);
+  }
+
+  /** the bites of each move, for Yarn Rewind's reverse playback */
+  moveBites: { x: number; y: number }[][] = [];
+
+  afterMove(m: Move): void {
+    this.moveBites.push(m.bites.map((b) => ({ x: b.x, y: b.y })));
+    if (this.moveBites.length > 64) this.moveBites.shift();
+    if (this.tut.on && this.level) {
+      if (this.level.solution[this.ctrl!.taps - 1] === m.lane) this.tut.step++;
+      else this.tut.on = false;
+    }
+    if (this.settings.hints && m.status === 'playing' && this.ctrl && !this.ctrl.winnable(TUNING.hintNodes)) this.stage.mamaSays('worry');
+    this.updateHud();
+  }
+
+  onWin(): void {
+    if (!this.ctrl || !this.level || this.result !== 'none') return;
+    this.result = 'win';
+    this.clearPeek();
+    this.stage.setMode('win');
+    juiceWin({ stage: this.stage, audio: this.audio, haptics: this.haptics, reducedMotion: this.reducedMotion });
+    const stars = this.ctrl.stars();
+    const res = recordWin(this.save, this.level.n, stars, this.ctrl.state.peak, LEVEL_COUNT);
+    this.persist();
+    this.hideHud();
+    if (this.fast) {
+      this.winCard(res.stars, res.treats, res.payouts);
+      return;
+    }
+    // the card waits for the cuddle pile to form (5.3 s, or until the last kitten has curled up, 6 s at most; Fable's
+    // beat, docs/09 "Cuddle pile"); a tap after 2.6 s opens it at once (bindInput)
+    this.winAt = this.time;
+    const open = () => {
+      if (this.winOpen !== open || this.screen !== 'level' || this.result !== 'win') return;
+      this.winOpen = null;
+      this.winCard(res.stars, res.treats, res.payouts);
+    };
+    this.winOpen = open;
+    setTimeout(open, this.reducedMotion ? 1500 : 1000 * Math.min(6, Math.max(5.3, this.stage.pileDone)));
+  }
+
+  /** this win's card, until it opens (onWin), and when the win began */
+  private winOpen: (() => void) | null = null;
+  private winAt = 0;
+
+  onJam(): void {
+    if (!this.ctrl || !this.level || this.result !== 'none') return;
+    this.result = 'jam';
+    this.clearPeek();
+    this.stage.setMode('jam');
+    juiceJam({ stage: this.stage, audio: this.audio, haptics: this.haptics });
+    $('ui').classList.add('dim');
+    recordFail(this.save, this.level.n);
+    this.persist();
+    setTimeout(() => this.screen === 'level' && this.result === 'jam' && this.failCard(), 1300);
+  }
+
+  /** Leave a jam or a waiting state through a booster. */
+  useBooster(b: BoosterId): void {
+    const ctrl = this.ctrl;
+    const dir = this.dir;
+    if (!ctrl || !dir || this.result === 'win') return;
+    if (this.save.boosters[b] <= 0) {
+      this.audio.play('ui.locked');
+      this.toast('jar', `${this.save.jar}/${TUNING.jarSize}`);
+      const btn = document.querySelector<HTMLElement>(`#bar [data-b="${b}"]`);
+      btn?.classList.remove('is-shaking');
+      void btn?.offsetWidth;
+      btn?.classList.add('is-shaking');
+      return;
+    }
+    if (b === 'rewind') {
+      if (!ctrl.canRewind) { this.audio.play("ui.locked"); return; }
+      ctrl.rewind();
+      spend(this.save, b);
+      this.audio.play('sfx.booster.rewind');
+      this.haptics.pulse(8);
+      dir.reset(this.rulesCells(), ctrl.state.slots);
+      dir.setSlots(ctrl.slots);
+      this.stage.unpop(this.moveBites.pop() ?? []);
+      this.stage.syncPictureFromRules(false);
+      this.leaveJam();
+    } else if (b === 'cushion') {
+      if (!ctrl.addSlot()) { this.audio.play("ui.locked"); return; }
+      spend(this.save, b);
+      dir.setSlots(ctrl.slots);
+      this.stage.setSlots(ctrl.slots);
+      this.audio.play('sfx.booster.cushion');
+      this.haptics.pulse(15);
+      this.stage.fxAt('fx.poof', 0, 0.3, 5.7);
+      this.leaveJam();
+    } else {
+      if (!ctrl.waitingSlots().length) { this.audio.play("ui.locked"); return; }
+      this.whistleArmed = !this.whistleArmed;
+      if (this.result === 'jam') this.leaveJam();
+      this.toast('whistle', '');
+    }
+    if (this.tut.booster === b && b !== 'whistle') this.tut.booster = null;
+    this.persist();
+    this.updateHud();
+  }
+
+  whistleSlot(slot: number): void {
+    const ctrl = this.ctrl;
+    const dir = this.dir;
+    if (!ctrl || !dir) return;
+    if (!ctrl.state.slots[slot]) {
+      this.audio.play('ui.locked');
+      return;
+    }
+    const m = ctrl.whistle(slot);
+    if (!m) return;
+    spend(this.save, 'whistle');
+    this.whistleArmed = false;
+    if (this.tut.booster === 'whistle') this.tut.booster = null;
+    dir.play(m);
+    this.afterMove(m);
+    this.persist();
+  }
+
+  leaveJam(): void {
+    if (this.result !== 'jam') return;
+    this.result = 'none';
+    this.audio.setJam(false);
+    $('ui').classList.remove('dim');
+    this.stage.setMode('play');
+    this.closeCard();
+    this.showHud();
+  }
+
+  rulesCells(): Uint8Array {
+    const { cells, geo } = this.ctrl!.state;
+    const out = new Uint8Array(geo.w * geo.h);
+    for (let y = 0; y < geo.h; y++) for (let x = 0; x < geo.w; x++) out[y * geo.w + x] = cells[(y + 1) * geo.pw + x + 1];
+    return out;
+  }
+
+  // ---- input -----------------------------------------------------------------------------------------
+
+  bindInput(): void {
+    const c = this.canvas;
+    c.addEventListener('pointerdown', (e) => {
+      this.audio.unlock();
+      if (this.screen === 'title') {
+        // poke a kitten: it reacts; tap the floor: a treat, and a kitten trots over for it; the basket: a kitten wakes
+        const i = this.stage.pickTitleKitten(e.clientX, e.clientY, innerWidth, innerHeight);
+        if (i >= 0) {
+          this.audio.play(this.stage.pokeTitle(i));
+          this.haptics.pulse(8);
+          return;
+        }
+        const treat = this.stage.dropTreat(e.clientX, e.clientY, innerWidth, innerHeight);
+        if (treat) {
+          this.audio.play('vox.chirp');
+          this.audio.play('sfx.pounce', { delay: treat.arrive });
+          this.audio.play('sfx.nom', { delay: treat.arrive + 0.4 });
+          this.audio.play('sfx.nom', { delay: treat.arrive + 0.95 });
+          this.audio.play('vox.purr', { delay: treat.eaten + 0.1 });
+          return;
+        }
+        this.stage.titleWake = this.time;
+        this.audio.play('vox.mew.short');
+        return;
+      }
+      if (this.screen === 'album') {
+        const i = this.stage.pickTitleKitten(e.clientX, e.clientY, innerWidth, innerHeight);
+        if (i >= 0) {
+          this.stage.pet(i);
+          this.audio.play('vox.purr');
+          this.haptics.pulse([5, 33, 5, 33, 5, 33, 5]);
+          const p = this.stage.project(0, 1, 0, innerWidth, innerHeight);
+          void p;
+        }
+        return;
+      }
+      if (this.screen !== 'level' || this.paused || !this.ctrl) return;
+      if (this.whistleArmed) {
+        // the finger picks a cushion on screen; the rules know it by its rules slot
+        const slot = this.stage.pickSlot(e.clientX, e.clientY, innerWidth, innerHeight);
+        if (slot >= 0) this.whistleSlot(this.dir ? this.dir.rulesSlot(slot) : slot);
+        else {
+          this.whistleArmed = false;
+          this.updateHud();
+        }
+        return;
+      }
+      // watching the cuddle pile form: a tap opens the win card at once
+      if (this.result === 'win' && this.winOpen && this.time - this.winAt > 2.6) {
+        this.winOpen();
+        return;
+      }
+      if (this.result !== 'none') return;
+      const hit = this.stage.pickLane(e.clientX, e.clientY, innerWidth, innerHeight);
+      if (!hit) return;
+      try {
+        c.setPointerCapture(e.pointerId);
+      } catch {
+        /* synthetic events have no pointer to capture */
+      }
+      // the hold for peek is timed in real seconds, not game time
+      this.pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: performance.now() / 1000, lane: hit.lane, row: hit.row, peeking: false, moved: false };
+      if (hit.row === 0) this.stage.pressLane(hit.lane);
+      this.haptics.pulse(8);
+    });
+    c.addEventListener('pointermove', (e) => {
+      const p = this.pointer;
+      if (!p || p.id !== e.pointerId) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TUNING.slop) p.moved = true;
+    });
+    const up = (e: PointerEvent) => {
+      const p = this.pointer;
+      if (!p || p.id !== e.pointerId) return;
+      this.pointer = null;
+      // a long press is a peek, never a tap (GDD 4: release does nothing)
+      if (p.peeking || performance.now() / 1000 - p.t0 >= TUNING.peekHold) {
+        this.clearPeek();
+        return;
+      }
+      if (!p.moved && e.type === 'pointerup') this.tapLane(p.lane, p.row);
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.screen === 'level') this.pauseCard();
+      if (this.screen === 'level' && /^[1-4]$/.test(e.key)) this.tapLane(Number(e.key) - 1, 0);
+    });
+  }
+
+  updatePeek(): void {
+    const p = this.pointer;
+    if (!p || p.peeking || p.moved || p.row !== 0 || !this.ctrl) return;
+    if (performance.now() / 1000 - p.t0 < TUNING.peekHold) return;
+    const pk = this.ctrl.peek(p.lane);
+    if (!pk) return;
+    p.peeking = true;
+    const cells: number[] = [];
+    for (const b of pk.bites) cells.push(b.x, b.y);
+    this.stage.setPeek(p.lane, cells, pk.wouldWait);
+    this.audio.play('sfx.peek');
+  }
+
+  clearPeek(): void {
+    this.stage.clearPeek();
+  }
+
+  updateIdle(): void {
+    if (!this.ctrl || this.result !== 'none' || this.dir?.busy) {
+      this.idleAt = Math.max(this.idleAt, this.time - 1);
+      return;
+    }
+    if (this.time - this.idleAt < TUNING.idleHint) return;
+    this.idleAt = this.time;
+    const r = solve(this.ctrl.def, { from: this.ctrl.state, nodeBudget: 3000 });
+    const lane = r.solvable && r.solution.length ? r.solution[0] : this.ctrl.state.head.findIndex((_, i) => this.ctrl!.canTap(i));
+    if (lane >= 0) this.stage.hint(lane);
+    this.audio.play('vox.yawn');
+  }
+
+  // ---- tutorial (GDD section 8) ------------------------------------------------------------------------
+
+  updateTutorial(): void {
+    const paw = $('paw');
+    let at: { x: number; y: number } | null = null;
+    let hold = false;
+    if (this.tut.on && this.level && this.ctrl && this.result === 'none' && !this.paused) {
+      const lane = this.level.solution[this.ctrl.taps];
+      if (lane !== undefined) {
+        at = this.stage.laneScreen(lane, innerWidth, innerHeight);
+        // level 3: once, the paw holds a basket and its blocks twinkle (peek)
+        if (this.level.n === 3 && !this.tut.peekShown && this.ctrl.taps === 1 && !this.dir?.busy) {
+          this.tut.peekShown = true;
+          const pk = this.ctrl.peek(lane);
+          if (pk) {
+            const cells: number[] = [];
+            for (const b of pk.bites) cells.push(b.x, b.y);
+            this.stage.setPeek(lane, cells, pk.wouldWait);
+            setTimeout(() => this.stage.clearPeek(), 1600);
+          }
+        }
+        hold = this.level.n === 3 && this.ctrl.taps === 1 && this.time - this.idleAt < 1.6;
+      }
+    } else if (this.tut.booster && this.screen === 'level' && this.result === 'none') {
+      const btn = document.querySelector<HTMLElement>(`#bar [data-b="${this.tut.booster}"]`);
+      const show = this.tut.booster !== 'whistle' || (this.ctrl?.waitingSlots().length ?? 0) > 0;
+      if (btn && show) {
+        const r = btn.getBoundingClientRect();
+        at = { x: r.left + r.width / 2, y: r.top + r.height * 0.3 };
+      }
+    }
+    paw.classList.toggle('on', !!at && !hold);
+    paw.classList.toggle('hold', hold);
+    if (at) {
+      paw.style.left = `${at.x}px`;
+      paw.style.top = `${at.y}px`;
+      if (!paw.innerHTML) paw.innerHTML = icon('paw', 64);
+    } else paw.classList.remove('on', 'hold');
+  }
+
+  // ---- auto-solve (debug, stress, screenshots) ---------------------------------------------------------
+
+  startAuto(): void {
+    if (!this.ctrl) return;
+    const r = solve(this.ctrl.def, { from: this.ctrl.state });
+    this.autoSolve = r.solvable ? { path: r.solution, next: this.time } : null;
+    if (!r.solvable) this.toast('hourglass', '');
+  }
+
+  updateAuto(): void {
+    const a = this.autoSolve;
+    if (!a || !this.ctrl || this.result !== 'none' || this.time < a.next) return;
+    const lane = a.path[0];
+    if (lane === undefined) {
+      this.autoSolve = null;
+      return;
+    }
+    a.next = this.time + 0.35 / (this.speed2x ? 2 : 1);
+    // a refused tap (no cushion free on screen yet) is tried again, not skipped
+    const before = this.ctrl.taps;
+    this.tapLane(lane, 0);
+    if (this.ctrl.taps > before) a.path.shift();
+  }
+
+  // ---- HUD -------------------------------------------------------------------------------------------
+
+  buildHud(): void {
+    const lv = this.level!;
+    const hard = lv.difficulty.score >= 70;
+    html($('top'), `<button class="ck-btn round cream small hit" data-a="pause" aria-label="Pause">${icon('pause')}</button><span class="ck-pill ${hard ? 'hard' : ''}">${lv.n}${hard ? ` ${icon('star', 16)}` : ''}</span><span class="ck-pill" id="cush">${icon('cushion', 18)}<b>0/${this.ctrl!.slots}</b></span>`);
+    const bar = $('bar');
+    const b = (id: BoosterId, ic: IconName, col: string) =>
+      boosterKnown(this.save, id) ? `<button class="ck-btn round ${col} hit${this.tut.booster === id ? ' is-breathing' : ''}" data-b="${id}" aria-label="${id}">${icon(ic)}<span class="ck-count">${this.save.boosters[id]}</span></button>` : '';
+    html(bar, `${b('rewind', 'yarn', 'grape')}${b('cushion', 'cushion', 'mint')}${b('whistle', 'whistle', 'butter')}<span class="spacer"></span><button class="ck-btn round cream small hit${this.speed2x ? ' is-on' : ''}" data-a="speed" aria-label="Speed">${icon('speed')}</button>`);
+    $('top').onclick = bar.onclick = (e) => {
+      const t = (e.target as HTMLElement).closest('button');
+      if (!t) return;
+      this.audio.unlock();
+      this.audio.play('ui.tap');
+      this.haptics.pulse(8);
+      if (t.dataset.a === 'pause') this.pauseCard();
+      else if (t.dataset.a === 'speed') {
+        this.speed2x = !this.speed2x;
+        if (this.dir) this.dir.speed = this.speed2x ? 2 : 1;
+        this.save.speed2x = this.speed2x;
+        if (this.settings.keep2x) this.persist();
+        t.classList.toggle('is-on', this.speed2x);
+      } else if (t.dataset.b) this.useBooster(t.dataset.b as BoosterId);
+    };
+    this.showHud();
+    this.updateHud();
+  }
+
+  cushUsed = 0;
+
+  updateHud(): void {
+    if (!this.ctrl) return;
+    const c = $('cush');
+    // cushions in use as the player sees them (a basket still eating holds its cushion)
+    this.cushUsed = this.dir ? this.ctrl.slots - this.dir.freeCushions() : this.ctrl.waiting;
+    if (c) c.querySelector('b')!.textContent = `${this.cushUsed}/${this.ctrl.slots}`;
+    for (const id of ['rewind', 'cushion', 'whistle'] as BoosterId[]) {
+      const btn = document.querySelector<HTMLElement>(`#bar [data-b="${id}"]`);
+      if (!btn) continue;
+      btn.querySelector('.ck-count')!.textContent = String(this.save.boosters[id]);
+      btn.classList.toggle('is-armed', id === 'whistle' && this.whistleArmed);
+      btn.classList.toggle('is-breathing', this.tut.booster === id);
+    }
+  }
+
+  hideHud(): void {
+    $('top').classList.add('is-hidden');
+    $('bar').classList.add('is-hidden');
+  }
+  showHud(): void {
+    $('top').classList.remove('is-hidden');
+    $('bar').classList.remove('is-hidden');
+  }
+  clearHud(): void {
+    html($('top'), '');
+    html($('bar'), '');
+    $('paw').classList.remove('on', 'hold');
+  }
+
+  toastTimer = 0;
+  toast(ic: IconName, text: string): void {
+    const t = $('toast');
+    html(t, `<span class="ck-pill">${icon(ic)}${text ? ` ${text}` : ''}</span>`);
+    t.classList.add('on');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => t.classList.remove('on'), 1400);
+  }
+
+  // ---- cards -----------------------------------------------------------------------------------------
+
+  openCard(inner: string, onClick: (action: string, el: HTMLElement) => void, sheet = false): HTMLElement {
+    const cards = $('cards');
+    html(cards, `<div class="ck-scrim"></div><div class="card-wrap"><div class="${sheet ? 'ck-sheet' : 'ck-card'}">${inner}</div></div>`);
+    const wrap = cards.querySelector<HTMLElement>('.card-wrap')!;
+    requestAnimationFrame(() => {
+      wrap.classList.add('is-open');
+      wrap.firstElementChild?.classList.add('is-open');
+      cards.querySelector('.ck-scrim')?.classList.add('is-open'); // gone if another card replaced it meanwhile
+    });
+    this.audio.play('ui.open');
+    cards.onclick = (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
+      if (!t) return;
+      this.audio.unlock();
+      this.audio.play(t.dataset.a === 'close' || t.dataset.a === 'resume' ? 'ui.back' : 'ui.tap');
+      this.haptics.pulse(8);
+      onClick(t.dataset.a!, t);
+    };
+    return wrap;
+  }
+
+  closeCard(): void {
+    const cards = $('cards');
+    if (!cards.innerHTML) return;
+    this.audio.play('ui.close');
+    html(cards, '');
+  }
+
+  pauseCard(): void {
+    if (this.screen !== 'level' || this.result !== 'none') return;
+    this.paused = true;
+    this.openCard(
+      `<div class="row"><button class="ck-btn big mint" data-a="resume">${icon('play')}</button></div>
+       <div class="row"><button class="ck-btn round coral" data-a="retry" aria-label="Retry">${icon('retry')}</button><button class="ck-btn round sky" data-a="settings" aria-label="Settings">${icon('settings')}</button><button class="ck-btn round cream" data-a="home" aria-label="Home">${icon('home')}</button></div>`,
+      (a) => {
+        if (a === 'resume') {
+          this.paused = false;
+          this.closeCard();
+        } else if (a === 'retry') this.retry();
+        else if (a === 'settings') this.settingsSheet(() => this.pauseCard());
+        else if (a === 'home') this.showShelf();
+      },
+    );
+  }
+
+  winCard(stars: number, treats: number[], payouts: BoosterId[]): void {
+    const lv = this.level!;
+    const next = lv.n < LEVEL_COUNT;
+    const jarDots = (fill: number) => Array.from({ length: TUNING.jarSize }, (_, i) => `<i class="${i < fill ? 'on' : ''}"></i>`).join('');
+    const startJar = treats.length ? (treats[0] - 1) % TUNING.jarSize : this.save.jar;
+    const wrap = this.openCard(
+      `<div class="big-stars">${icon('star')}${icon('star')}${icon('star')}</div>
+       <div class="row"><span class="ck-pill jar">${icon('jar', 20)}<span class="dots">${jarDots(startJar)}</span></span></div>
+       <div class="row">${next ? `<button class="ck-btn big mint" data-a="next" aria-label="Next">${icon('next')}</button>` : `<button class="ck-btn big pink" data-a="album" aria-label="Album">${icon('album')}</button>`}</div>
+       <div class="row"><button class="ck-btn round coral" data-a="retry" aria-label="Retry">${icon('retry')}</button><button class="ck-btn round cream" data-a="home" aria-label="Home">${icon('home')}</button></div>`,
+      (a) => {
+        if (a === 'next') this.startLevel(lv.n + 1);
+        else if (a === 'retry') this.startLevel(lv.n, { retry: true });
+        else if (a === 'home') this.showShelf();
+        else if (a === 'album') this.showAlbum();
+      },
+    );
+    const svgs = wrap.querySelectorAll('.big-stars svg');
+    for (let i = 0; i < stars; i++) {
+      setTimeout(() => {
+        svgs[i]?.classList.add('on');
+        this.audio.play(`ui.star.${i + 1}`);
+        this.haptics.pulse(12);
+        const r = svgs[i]?.getBoundingClientRect();
+        void r;
+      }, 450 + i * 380);
+    }
+    // treats fly into the jar, one per new star (juice 36, 37)
+    const jar = wrap.querySelector<HTMLElement>('.jar');
+    // a treat flies from each new star into the jar (juice 36)
+    const newStarFrom = stars - treats.length;
+    treats.forEach((fill, i) => {
+      const at = 450 + stars * 380 + i * 300;
+      setTimeout(() => {
+        const from = svgs[newStarFrom + i]?.getBoundingClientRect();
+        const to = jar?.getBoundingClientRect();
+        if (from && to && !this.reducedMotion) {
+          const t = document.createElement('i');
+          t.className = 'treat';
+          t.style.left = `${from.left + from.width / 2}px`;
+          t.style.top = `${from.top + from.height / 2}px`;
+          document.body.append(t);
+          requestAnimationFrame(() => {
+            t.style.left = `${to.left + 28}px`;
+            t.style.top = `${to.top + to.height / 2}px`;
+            t.style.transform = 'scale(0.6)';
+          });
+          setTimeout(() => t.remove(), 600);
+        }
+      }, at - 550);
+      setTimeout(() => {
+        const f = ((fill - 1) % TUNING.jarSize) + 1;
+        if (jar) {
+          jar.querySelector('.dots')!.innerHTML = jarDots(f === TUNING.jarSize ? TUNING.jarSize : f);
+          jar.classList.remove('wobble');
+          void jar.offsetWidth;
+          jar.classList.add('wobble');
+        }
+        this.audio.play('sfx.treat', { step: i });
+      }, at);
+    });
+    // a full jar: the booster jumps out of it (juice 37)
+    payouts.forEach((b, i) => {
+      setTimeout(() => {
+        this.audio.play('ui.gift');
+        this.haptics.pulse(20);
+        const r = jar?.getBoundingClientRect();
+        if (r) {
+          const g = document.createElement('div');
+          g.className = 'gift';
+          g.innerHTML = icon(b === 'rewind' ? 'yarn' : b === 'cushion' ? 'cushion' : 'whistle', 44);
+          g.style.left = `${r.left + 18}px`;
+          g.style.top = `${r.top + r.height / 2}px`;
+          document.body.append(g);
+          setTimeout(() => g.remove(), 1200);
+        }
+        this.toast(b === 'rewind' ? 'yarn' : b === 'cushion' ? 'cushion' : 'whistle', '+1');
+        if (jar) jar.querySelector('.dots')!.innerHTML = jarDots(this.save.jar);
+      }, 700 + stars * 380 + treats.length * 300 + i * 900);
+    });
+  }
+
+  failCard(): void {
+    const owned = (b: BoosterId) => this.save.boosters[b] > 0 && boosterKnown(this.save, b);
+    const ctrl = this.ctrl!;
+    const opts = [
+      owned('rewind') && ctrl.canRewind ? `<button class="ck-btn round grape" data-a="b-rewind" aria-label="Rewind">${icon('yarn')}<span class="ck-count">${this.save.boosters.rewind}</span></button>` : '',
+      owned('cushion') && !ctrl.spareUsed ? `<button class="ck-btn round mint" data-a="b-cushion" aria-label="Cushion">${icon('cushion')}<span class="ck-count">${this.save.boosters.cushion}</span></button>` : '',
+      owned('whistle') && ctrl.waitingSlots().length ? `<button class="ck-btn round butter" data-a="b-whistle" aria-label="Whistle">${icon('whistle')}<span class="ck-count">${this.save.boosters.whistle}</span></button>` : '',
+    ].join('');
+    this.openCard(
+      `<div class="row"><button class="ck-btn big coral is-breathing" data-a="retry" aria-label="Retry">${icon('retry')}</button></div>
+       ${opts ? `<div class="row">${opts}</div>` : ''}
+       <div class="row"><button class="ck-btn round cream small" data-a="home" aria-label="Home">${icon('home')}</button></div>`,
+      (a) => {
+        if (a === 'retry') this.retry();
+        else if (a === 'home') this.showShelf();
+        else if (a.startsWith('b-')) {
+          const b = a.slice(2) as BoosterId;
+          this.useBooster(b);
+        }
+      },
+    );
+  }
+
+  settingsSheet(back?: () => void): void {
+    const s = this.settings;
+    const tog = (k: keyof Settings, on: boolean) => `<button class="ck-toggle" role="switch" aria-checked="${on}" data-a="t-${k}"></button>`;
+    const sl = (k: 'music' | 'sfx') => `<input class="ck-slider" type="range" min="0" max="100" step="5" value="${Math.round(s[k] * 100)}" style="--v:${Math.round(s[k] * 100)}%" data-k="${k}" />`;
+    const rm = s.reducedMotion === null ? this.reducedMotion : s.reducedMotion;
+    const tiers: [Settings['tier'], string][] = [['auto', 'Auto'], ['low', 'Low'], ['mid', 'Med'], ['high', 'High']];
+    const wrap = this.openCard(
+      `<h3 class="card-title">${icon('settings')}</h3>
+       <div class="set-row">${icon('music')}<span>Music</span>${sl('music')}</div>
+       <div class="set-row">${icon('sound')}<span>Effects</span>${sl('sfx')}</div>
+       <div class="set-row">${icon('haptics')}<span>Vibration</span>${tog('haptics', s.haptics)}</div>
+       <div class="set-row">${icon('eye')}<span>Colour symbols</span>${tog('symbols', s.symbols)}</div>
+       <div class="set-row">${icon('eye')}<span>High-contrast colours</span>${tog('cvdPalette', s.cvdPalette)}</div>
+       <div class="set-row">${icon('heart')}<span>Reduced motion</span>${tog('reducedMotion', rm)}</div>
+       <div class="set-row">${icon('paw')}<span>Mama's hints</span>${tog('hints', s.hints)}</div>
+       <div class="set-row">${icon('speed')}<span>Keep 2x</span>${tog('keep2x', s.keep2x)}</div>
+       <div class="set-row">${icon('star')}<span>Graphics</span><span class="seg">${tiers.map(([k, n]) => `<button data-a="tier-${k}" class="${s.tier === k ? 'on' : ''}">${n}</button>`).join('')}</span></div>
+       <div class="row"><button class="ck-btn mint" data-a="close" aria-label="Close">${icon('check')}</button></div>`,
+      (a, el) => {
+        if (a === 'close') {
+          this.closeCard();
+          back?.();
+          return;
+        }
+        if (a.startsWith('t-')) {
+          const k = a.slice(2) as keyof Settings;
+          const on = el.getAttribute('aria-checked') !== 'true';
+          el.setAttribute('aria-checked', String(on));
+          (s as unknown as Record<string, unknown>)[k] = on;
+          this.audio.play(on ? 'ui.toggle.on' : 'ui.toggle.off');
+        } else if (a.startsWith('tier-')) {
+          s.tier = a.slice(5) as Settings['tier'];
+          el.parentElement!.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+          this.governor.enabled = s.tier === 'auto';
+          this.setTier(s.tier === 'auto' ? tierFor(gpuName(this.renderer)) : s.tier);
+          this.governor.tier = this.stage.tier;
+          this.governor.scale = 1;
+          this.resize();
+        }
+        this.applySettings();
+        this.persist();
+      },
+      true,
+    );
+    wrap.querySelectorAll<HTMLInputElement>('.ck-slider').forEach((inp) => {
+      inp.oninput = () => {
+        const k = inp.dataset.k as 'music' | 'sfx';
+        s[k] = Number(inp.value) / 100;
+        inp.style.setProperty('--v', `${inp.value}%`);
+        this.applySettings();
+        this.audio.play('ui.slider');
+      };
+      inp.onchange = () => this.persist();
+    });
+  }
+
+  // ---- screens ---------------------------------------------------------------------------------------
+
+  leaveLevel(): void {
+    this.screen = 'title';
+    this.ctrl = null;
+    this.dir = null;
+    this.paused = false;
+    this.result = 'none';
+    this.closeCard();
+    this.clearHud();
+    $('ui').classList.remove('dim');
+    this.audio.setJam(false);
+  }
+
+  showTitle(): void {
+    this.leaveLevel();
+    this.screen = 'title';
+    const upto = unlockedUpTo(this.save, LEVEL_COUNT);
+    const lastDone = Math.max(1, Math.min(LEVEL_COUNT, upto - 1));
+    this.stage.showPicture(null, 'title');
+    this.stage.applyWorld(levelByNumber(lastDone).world);
+    html($('screen'), `<div class="title"><h1 class="logo">Crumbkins<small>kittens love snacks</small></h1><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button>${this.homeScreenHint()}</div>`);
+    $('screen').onclick = (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
+      if (!t) return;
+      this.audio.unlock();
+      this.audio.play('ui.tap');
+      this.haptics.pulse(8);
+      this.fullScreen();
+      if (t.dataset.a === 'hint') {
+        this.save.flags.homeHint = true;
+        this.persist();
+        t.remove();
+        return;
+      }
+      this.showShelf();
+    };
+    this.audio.startMusic(levelByNumber(lastDone).world);
+    this.audio.setStems({ bed: 1, lead: 1, counter: 0, sparkle: 0 });
+  }
+
+  showShelf(chapter?: number): void {
+    this.leaveLevel();
+    this.screen = 'shelf';
+    const upto = unlockedUpTo(this.save, LEVEL_COUNT);
+    this.shelfChapter = Math.max(1, Math.min(CHAPTERS, chapter ?? Math.ceil(upto / PER_CHAPTER)));
+    const ch = this.shelfChapter;
+    const world = worldOfChapter(ch);
+    this.stage.showPicture(null, 'title');
+    this.stage.applyWorld(world);
+    const first = (ch - 1) * PER_CHAPTER + 1;
+    const medals = LEVELS.slice(first - 1, first - 1 + PER_CHAPTER).map((lv) => {
+      const rec = this.save.levels[lv.id];
+      const locked = lv.n > upto;
+      const stars = rec?.stars ?? 0;
+      const st = locked ? '' : `<span class="st">${[0, 1, 2].map((i) => icon('star', 12).replace('<svg', `<svg class="${i < stars ? 'on' : ''}"`)).join('')}</span>`;
+      // juice 50: a level unlocked since the shelf was last seen drops its padlock and fills with colour
+      const fresh = lv.n === upto && lv.n > 1 && !this.save.flags[`seen.${lv.id}`];
+      const lock = locked || fresh ? icon('lock').replace('<svg', '<svg class="lock"') : '';
+      return `<button class="medal hit ${locked ? 'locked' : ''} ${fresh ? 'fresh' : ''} ${lv.n === upto ? 'next' : ''} ${lv.difficulty.score >= 70 ? 'hard' : ''}" data-n="${lv.n}"><img alt="" src="${thumb(lv, locked)}" />${lock}<span class="n">${lv.n}</span>${st}</button>`;
+    });
+    const freshId = `seen.L${String(upto).padStart(3, '0')}`;
+    if (upto > 1 && !this.save.flags[freshId] && Math.ceil(upto / PER_CHAPTER) === ch) {
+      this.save.flags[freshId] = true;
+      this.persist();
+      setTimeout(() => {
+        this.audio.play('sfx.treat', { step: 4 });
+        this.haptics.pulse(8);
+      }, 450);
+    }
+    html(
+      $('screen'),
+      `<div class="shelf">
+        <div class="shelf-head"><button class="ck-btn round small cream" data-a="prev" aria-label="Previous" ${ch <= 1 ? 'disabled' : ''}>${icon('back')}</button>
+          <h2>${RIGS[world - 1].name}<small>${ch} / ${CHAPTERS}</small></h2>
+          <button class="ck-btn round small cream" data-a="next" aria-label="Next" ${ch >= CHAPTERS ? 'disabled' : ''}>${icon('next')}</button></div>
+        <div class="grid">${medals.join('')}</div>
+        <div class="shelf-foot"><button class="ck-btn round small cream" data-a="home" aria-label="Home">${icon('home')}</button>
+          <span class="ck-pill">${icon('star', 18)} ${totalStars(this.save)}</span>
+          <span class="ck-pill jar">${icon('jar', 18)} ${this.save.jar}/${TUNING.jarSize}</span>
+          <button class="ck-btn round small pink" data-a="album" aria-label="Album">${icon('album')}</button>
+          <button class="ck-btn round small sky" data-a="settings" aria-label="Settings">${icon('settings')}</button></div>
+      </div>`,
+    );
+    $('screen').onclick = (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-n]');
+      if (!t) return;
+      this.audio.unlock();
+      this.haptics.pulse(8);
+      if (t.dataset.n) {
+        const n = Number(t.dataset.n);
+        if (n > upto) {
+          this.audio.play('ui.locked');
+          t.classList.remove('rattle');
+          void t.offsetWidth;
+          t.classList.add('rattle');
+          return;
+        }
+        this.audio.play('ui.tap');
+        this.startLevel(n);
+        return;
+      }
+      this.audio.play('ui.tap');
+      const a = t.dataset.a;
+      if (a === 'prev') this.showShelf(ch - 1);
+      else if (a === 'next') this.showShelf(ch + 1);
+      else if (a === 'home') this.showTitle();
+      else if (a === 'album') this.showAlbum();
+      else if (a === 'settings') this.settingsSheet();
+    };
+    this.audio.startMusic(world);
+    this.audio.setStems({ bed: 1, lead: 1, counter: 0, sparkle: 0 });
+  }
+
+  showAlbum(page = 0): void {
+    this.leaveLevel();
+    this.screen = 'shelf';
+    const done = LEVELS.filter((l) => this.save.levels[l.id]);
+    const per = 12;
+    const pages = Math.max(1, Math.ceil(done.length / per));
+    page = Math.max(0, Math.min(pages - 1, page));
+    const items = done.slice(page * per, page * per + per);
+    html(
+      $('screen'),
+      `<div class="shelf">
+        <div class="shelf-head"><button class="ck-btn round small cream" data-a="prev" ${page <= 0 ? 'disabled' : ''} aria-label="Previous">${icon('back')}</button><h2>${icon('album')}<small>${done.length}</small></h2><button class="ck-btn round small cream" data-a="next" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Next">${icon('next')}</button></div>
+        <div class="grid album-grid">${items.map((lv) => `<button class="medal hit" data-n="${lv.n}"><img alt="" src="${thumb(lv, false)}" /><span class="n">${lv.n}</span></button>`).join('') || `<span style="grid-column:1/-1;text-align:center">${icon('album', 64)}</span>`}</div>
+        <div class="shelf-foot"><button class="ck-btn round small cream" data-a="back" aria-label="Back">${icon('back')}</button></div>
+      </div>`,
+    );
+    $('screen').onclick = (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-n]');
+      if (!t) return;
+      this.audio.play('ui.tap');
+      if (t.dataset.n) this.sculpture(Number(t.dataset.n), page);
+      else if (t.dataset.a === 'prev') this.showAlbum(page - 1);
+      else if (t.dataset.a === 'next') this.showAlbum(page + 1);
+      else this.showShelf();
+    };
+  }
+
+  /** The album's photo view: the picture as a slowly turning sculpture with kittens asleep around it. */
+  sculpture(n: number, page: number): void {
+    this.screen = 'album';
+    const lv = levelByNumber(n);
+    this.stage.showPicture(lv, 'album');
+    html($('screen'), `<div class="title" style="justify-content:flex-end"><button class="ck-btn round cream hit" data-a="back" aria-label="Back">${icon('back')}</button></div>`);
+    $('screen').onclick = (e) => {
+      if (!(e.target as HTMLElement).closest('[data-a]')) return;
+      this.audio.play('ui.back');
+      this.showAlbum(page);
+    };
+    this.audio.startMusic(lv.world);
+    this.audio.setStems({ bed: 1, lead: 1, counter: 0, sparkle: 0 });
+  }
+
+  // ---- debug panel (?debug=1) -------------------------------------------------------------------------
+
+  buildDebug(): void {
+    const d = $('debug');
+    d.classList.add('on');
+    d.innerHTML = `<div id="dbg-stats"></div>
+      <input id="dbg-n" type="number" min="1" max="${LEVEL_COUNT}" value="1" /><button data-d="go">go</button><button data-d="auto">auto-solve</button><button data-d="skip">skip</button>
+      <button data-d="boost">+boosters</button><button data-d="win">win</button><button data-d="reset">reset save</button><br/>
+      <button data-d="low">low</button><button data-d="mid">mid</button><button data-d="high">high</button>
+      <button data-d="bloom">bloom</button><button data-d="tilt">tilt</button><button data-d="shadows">shadows</button>
+      <select id="dbg-speed"><option>1</option><option>0.25</option><option>0.5</option><option>2</option><option>4</option></select>`;
+    d.onclick = (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-d]');
+      if (!t) return;
+      const a = t.dataset.d!;
+      if (a === 'go') this.startLevel(Number(($('dbg-n') as HTMLInputElement).value));
+      else if (a === 'auto') this.startAuto();
+      else if (a === 'skip') this.dir?.drain(this.events);
+      else if (a === 'boost') {
+        for (const b of ['rewind', 'cushion', 'whistle'] as BoosterId[]) {
+          this.save.boosters[b] = 9;
+          this.save.flags[`intro.${b}`] = true;
+        }
+        this.persist();
+        if (this.screen === 'level') this.buildHud();
+      } else if (a === 'win' && this.level) {
+        recordWin(this.save, this.level.n, 3, 0, LEVEL_COUNT);
+        this.persist();
+        this.showShelf();
+      } else if (a === 'reset') {
+        this.save = freshSave();
+        this.persist();
+        this.showTitle();
+      } else if (a === 'low' || a === 'mid' || a === 'high') {
+        this.governor.enabled = false;
+        this.setTier(a);
+      } else if (a === 'bloom') this.stage.look.fx.bloom = this.stage.look.fx.bloom ? 0 : 0.3;
+      else if (a === 'tilt') this.stage.look.fx.tilt = this.stage.look.fx.tilt ? 0 : 1;
+      else if (a === 'shadows') this.stage.look.fx.shadows = !this.stage.look.fx.shadows;
+    };
+    ($('dbg-speed') as HTMLSelectElement).onchange = (e) => {
+      if (this.dir) this.dir.speed = Number((e.target as HTMLSelectElement).value);
+    };
+  }
+
+  dbgAt = 0;
+  updateDebug(): void {
+    if (this.time - this.dbgAt < 0.5) return;
+    this.dbgAt = this.time;
+    const a = [...this.frameMs].sort((x, y) => x - y);
+    const q = (p: number) => (a[Math.floor(a.length * p)] ?? 0).toFixed(1);
+    const info = this.stage.info();
+    const hash = this.ctrl ? hashState(this.ctrl.state).toString(36) : '-';
+    $('dbg-stats').textContent = `${this.stage.tier} x${this.governor.scale.toFixed(2)} | ms p50 ${q(0.5)} p90 ${q(0.9)} p99 ${q(0.99)} | draws ${info.draws} tris ${(info.tris / 1000).toFixed(0)}k | L${this.level?.n ?? '-'} ${this.ctrl?.status ?? ''} hash ${hash} | eat ${this.audio.stats.maxEat} gr ${this.audio.stats.maxReduction.toFixed(1)}dB`;
+  }
+
+  // ---- scripted screenshots (?shot=name) ---------------------------------------------------------------
+
+  async shot(name: string): Promise<void> {
+    const done = () => ((window as unknown as { __shotReady: boolean }).__shotReady = true);
+    const n = Number(params.get('n') ?? 8);
+    const step = (sec: number) => {
+      for (let t = 0; t < sec; t += 1 / 60) {
+        this.time += 1 / 60;
+        this.events.length = 0;
+        this.dir?.update(1 / 60, this.events);
+        for (const e of this.events) {
+          if (this.level && this.ctrl && this.dir) juice(e, { stage: this.stage, audio: this.audio, haptics: this.haptics, level: this.level, ctrl: this.ctrl, dir: this.dir, reducedMotion: this.reducedMotion, total: this.totalBlocks });
+          if (e.type === 'clear') this.onWin();
+          if (e.type === 'jam') this.onJam();
+        }
+        this.stage.frame(this.time, 1 / 60);
+      }
+    };
+    const playTaps = (k: number, gap = 2.5) => {
+      for (let i = 0; i < k && this.ctrl && this.level; i++) {
+        this.tapLane(this.level.solution[this.ctrl.taps], 0);
+        step(gap);
+      }
+    };
+    await new Promise((r) => setTimeout(r, 300));
+    if (name === 'playthrough') {
+      const r = await this.playthrough();
+      (window as unknown as { __playthrough: unknown }).__playthrough = r;
+      console.log(`PLAYTHROUGH ${JSON.stringify(r)}`);
+      done();
+      return;
+    }
+    if (name === 'stress') {
+      // milestone 2, acceptance 4: auto-solve at 2x with sound on (the PC's Chrome is muted), read the mix stats
+      this.audio.muted = false;
+      this.audio.unlock();
+      this.applySettings();
+      this.startLevel(n);
+      this.tut.on = false;
+      this.speed2x = true;
+      this.dir!.speed = 2;
+      await new Promise((r) => setTimeout(r, 1500));
+      this.startAuto();
+      const t0 = performance.now();
+      // kittens are never sped up, so a big level takes minutes even at 2x
+      while (this.result !== 'win' && performance.now() - t0 < 600000) await new Promise((r) => setTimeout(r, 250));
+      const a = [...this.frameMs].sort((x, y) => x - y);
+      const r = { level: n, won: this.result === 'win', seconds: Math.round((performance.now() - t0) / 100) / 10, ...this.audio.stats, context: this.audio.ctx?.state, p50: a[a.length >> 1], p90: a[Math.floor(a.length * 0.9)] };
+      (window as unknown as { __stress: unknown }).__stress = r;
+      done();
+      return;
+    }
+    if (name === 'crowd') {
+      // owner, 2026-11-27: kittens never go through one another. Auto-solve at 2x (fast taps, a crowded board) and
+      // count the frames where two kittens on the ground still overlap with neither hopping
+      this.startLevel(n);
+      this.tut.on = false;
+      this.speed2x = true;
+      this.dir!.speed = 2;
+      this.stage.crowdStats = { frames: 0, overlaps: 0 };
+      // and (owner: kittens "just clip through" the basket) frames where one passes a basket's wall below its rim
+      this.stage.rimStats = { over: 0, low: 0, deepest: 0 };
+      await new Promise((r) => setTimeout(r, 800));
+      this.startAuto();
+      const t0 = performance.now();
+      while (this.result !== 'win' && performance.now() - t0 < 600000) await new Promise((r) => setTimeout(r, 250));
+      const r = { level: n, won: this.result === 'win', seconds: Math.round((performance.now() - t0) / 100) / 10, ...this.stage.crowdStats, rim: this.stage.rimStats };
+      (window as unknown as { __stress: unknown }).__stress = r;
+      done();
+      return;
+    }
+    if (name === 'title') this.showTitle();
+    else if (name === 'shelf') this.showShelf(Number(params.get('chapter') ?? 1));
+    else if (name === 'settings') {
+      this.showShelf(1);
+      this.settingsSheet();
+    } else if (name === 'album') {
+      this.sculpture(n, 0);
+      step(3);
+    } else {
+      this.startLevel(n);
+      this.tut.on = false;
+      if (name === 'start') step(1.6);
+      else if (name === 'swarm') {
+        playTaps(Number(params.get('taps') ?? 2));
+        this.tapLane(this.level!.solution[this.ctrl!.taps], 0);
+        step(Number(params.get('at') ?? 1.0));
+        // hop=1: play on until a kitten is high in a leapfrog hop (the picture of it)
+        if (params.has('hop')) for (let i = 0; i < 1800 && this.stage.maxLift < 0.85; i++) step(1 / 60);
+      } else if (name === 'warn' || name === 'fail' || name === 'wait') {
+        // random taps (seeded) until the tray is one short of full, or jammed
+        const rng = mulberry32(Number(params.get('seed') ?? 1));
+        for (let tries = 0; tries < 400 && this.ctrl; tries++) {
+          this.startLevel(n);
+          this.tut.on = false;
+          while (this.ctrl.status === 'playing') {
+            const lanes = this.level!.lanes.map((_, i) => i).filter((i) => this.ctrl!.canTap(i));
+            const lane = lanes[Math.floor(rng() * lanes.length)];
+            this.tapLane(lane, 0);
+            this.dir!.drain(this.events);
+            this.events.length = 0;
+            if (name === 'wait' && this.ctrl.waiting >= 1) break;
+            if (name === 'warn' && this.ctrl.free === 1) break;
+          }
+          if ((name === 'fail' && this.ctrl.status === 'jammed') || (name === 'warn' && this.ctrl.free === 1) || (name === 'wait' && this.ctrl.waiting >= 1 && this.ctrl.status === 'playing')) break;
+        }
+        this.stage.syncPictureFromRules(false);
+        if (this.ctrl?.status === 'jammed') this.onJam();
+        step(name === 'fail' ? 2.2 : 1.2);
+        if (name === 'fail') await new Promise((r) => setTimeout(r, 1700));
+      } else if (name === 'win' || name === 'wincard') {
+        playTaps(this.level!.solution.length - 1, 1.2);
+        this.tapLane(this.level!.solution[this.ctrl!.taps], 0);
+        // nothing is sped up: play on until the picture is cleared, then into the win sequence
+        for (let i = 0; i < 900 && this.result !== 'win'; i++) step(1);
+        step(name === 'win' ? 5 : 5.3);
+        if (name === 'wincard') await new Promise((r) => setTimeout(r, 5900)); // the card opens at 5.3 s
+      }
+    }
+    this.frozen = this.time;
+    await new Promise((r) => setTimeout(r, 600));
+    done();
+  }
+}
+
+// ---- level thumbnails (the shelf and the album) ----------------------------------------------------------
+
+const thumbs = new Map<string, string>();
+function thumb(lv: LevelData, locked: boolean): string {
+  const key = `${lv.id}${locked ? 'L' : ''}`;
+  const have = thumbs.get(key);
+  if (have) return have;
+  const s = Math.max(1, Math.floor(64 / Math.max(lv.w, lv.h)));
+  const c = document.createElement('canvas');
+  c.width = lv.w * s;
+  c.height = lv.h * s;
+  const g = c.getContext('2d')!;
+  lv.rows.forEach((row, y) => {
+    for (let x = 0; x < lv.w; x++) {
+      const id = '.ROYGTBVPNWKC'.indexOf(row[x]);
+      if (id <= 0) continue;
+      const col = locked ? 0xb8a890 : FLAVOURS[id].block;
+      g.fillStyle = `#${col.toString(16).padStart(6, '0')}`;
+      g.fillRect(x * s, y * s, s, s);
+    }
+  });
+  const url = c.toDataURL();
+  thumbs.set(key, url);
+  return url;
+}
+
+new App();
+void levelNumber;

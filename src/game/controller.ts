@@ -1,0 +1,168 @@
+/**
+ * The controller owns the rules state of one level: taps, boosters, history for Yarn Rewind, peek, stars, hints.
+ * It runs the rules at once (the simulation runs ahead, GDD section 3) and hands each move's bites to the director.
+ * No rendering, no clock: the tests drive it directly.
+ */
+import { solve } from '../sim/solver.ts';
+import { type Bite, type LevelDef, type State, type Status, addSlot, canTap, clone, createState, frontBasket, status, tap, waiting, whistle } from '../sim/rules.ts';
+import { type LevelData, toLevelDef } from './levels.ts';
+
+/** A bite with its place in the whole level: `gid` is the rules' bite counter, `gcause` the bite that uncovered it. */
+export interface GBite extends Bite {
+  gid: number;
+  gcause: number;
+}
+
+export interface Move {
+  kind: 'tap' | 'whistle';
+  lane: number;
+  slot: number;
+  color: number;
+  cap: number;
+  bites: GBite[];
+  status: Status;
+  /** cushions in use after the move */
+  waiting: number;
+}
+
+export class Controller {
+  readonly level: LevelData;
+  readonly def: LevelDef;
+  state: State;
+  /** states before each move, for Yarn Rewind */
+  private history: State[] = [];
+  boostersUsed = 0;
+  spareUsed = false;
+  /** Mama lent a cushion (kindness rule): the win is worth one star */
+  readonly lent: boolean;
+
+  constructor(level: LevelData, opts: { lent?: boolean } = {}) {
+    this.level = level;
+    this.lent = !!opts.lent;
+    this.def = toLevelDef(level, this.lent ? 1 : 0);
+    this.state = createState(this.def);
+  }
+
+  get status(): Status {
+    return status(this.state);
+  }
+  get slots(): number {
+    return this.state.slots.length;
+  }
+  get waiting(): number {
+    return waiting(this.state);
+  }
+  get free(): number {
+    return this.slots - this.waiting;
+  }
+  get canRewind(): boolean {
+    return this.history.length > 0;
+  }
+  get taps(): number {
+    return this.state.taps;
+  }
+
+  canTap(lane: number): boolean {
+    return this.status === 'playing' && canTap(this.state, lane);
+  }
+
+  /** Lane index of the front basket of each lane, or -1 when the lane is empty. */
+  front(lane: number) {
+    return frontBasket(this.state, lane);
+  }
+
+  tap(lane: number): Move | null {
+    if (!this.canTap(lane)) return null;
+    const before = clone(this.state);
+    const b = frontBasket(this.state, lane)!;
+    const slot = this.state.slots.indexOf(null);
+    const out: Bite[] = [];
+    const base = this.state.bites;
+    const st = tap(this.state, lane, out);
+    this.history.push(before);
+    return { kind: 'tap', lane, slot, color: b.color, cap: b.cap, bites: this.globalize(out, base), status: st, waiting: this.waiting };
+  }
+
+  /** Treat Whistle on a waiting basket. */
+  whistle(slot: number): Move | null {
+    const b = this.state.slots[slot];
+    if (!b || this.status !== 'playing' && this.status !== 'jammed') return null;
+    const before = clone(this.state);
+    const out: Bite[] = [];
+    const base = this.state.bites;
+    const st = whistle(this.state, slot, out);
+    this.history.push(before);
+    this.boostersUsed++;
+    return { kind: 'whistle', lane: -1, slot, color: b.color, cap: b.cap, bites: this.globalize(out, base), status: st, waiting: this.waiting };
+  }
+
+  /** Spare Cushion: once per level. */
+  addSlot(): boolean {
+    if (this.spareUsed || this.status === 'won') return false;
+    addSlot(this.state);
+    // the history keeps the extra cushion too, so a rewind does not take it back
+    for (const h of this.history) addSlot(h);
+    this.spareUsed = true;
+    this.boostersUsed++;
+    return true;
+  }
+
+  /** Yarn Rewind: back to the state before the last move. */
+  rewind(): boolean {
+    const prev = this.history.pop();
+    if (!prev) return false;
+    this.state = prev;
+    this.boostersUsed++;
+    return true;
+  }
+
+  /** Back to the start (retry). Keeps a spare cushion if one was used? No: a retry is a fresh try. */
+  restart(): void {
+    this.state = createState(this.def);
+    this.history = [];
+    this.boostersUsed = 0;
+    this.spareUsed = false;
+  }
+
+  /** What a tap on this lane would eat right now (GDD 3, peek). Runs the real rules on a copy. */
+  peek(lane: number): { bites: Bite[]; slot: number; wouldWait: boolean } | null {
+    if (!this.canTap(lane)) return null;
+    const c = clone(this.state);
+    const slot = c.slots.indexOf(null);
+    const out: Bite[] = [];
+    tap(c, lane, out);
+    return { bites: out, slot, wouldWait: c.slots[slot] !== null };
+  }
+
+  /** Can the current state still be won? (Mama's hints; at most `nodes` search nodes; true when unsure.) */
+  winnable(nodes: number): boolean {
+    const st = this.status;
+    if (st === 'won') return true;
+    if (st === 'jammed') return false;
+    const r = solve(this.def, { from: this.state, nodeBudget: nodes, slots: this.slots });
+    return r.solvable || !r.proven;
+  }
+
+  /** Stars for a win (GDD section 6). */
+  stars(): number {
+    if (this.status !== 'won') return 0;
+    if (this.lent || this.boostersUsed > 0) return 1;
+    const S = this.level.slots;
+    const peak = this.state.peak;
+    if (peak <= Math.max(this.level.par, S - 3)) return 3;
+    if (peak <= Math.max(this.level.par + 1, S - 2)) return 2;
+    return 1;
+  }
+
+  /** The waiting baskets, by slot. */
+  waitingSlots(): number[] {
+    const out: number[] = [];
+    this.state.slots.forEach((b, i) => b && out.push(i));
+    return out;
+  }
+
+  private globalize(out: Bite[], base: number): GBite[] {
+    const { pw } = this.state.geo;
+    return out.map((b, i) => ({ ...b, gid: base + i, gcause: b.cause >= 0 ? base + b.cause : this.state.exposer[(b.y + 1) * pw + b.x + 1] }));
+  }
+}

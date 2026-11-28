@@ -1,0 +1,9 @@
+{
+  "appId": "dev.crumbkins.game",
+  "appName": "Crumbkins",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#f6dcc4",
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "crumbkins",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "levels": "node tools/levelgen.ts",
+    "audio": "node tools/audio/bake.ts",
+    "shots": "node tools/shots.mjs",
+    "apk": "build-apk.cmd",
+    "serve": "vite build && vite preview",
+    "preview": "vite preview --bypass-lock"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/app": "^6.0.3",
+    "@capacitor/core": "^6.2.4",
+    "@capacitor/haptics": "^6.0.3",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.4",
+    "@types/node": "^24.19.4",
+    "@types/three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}

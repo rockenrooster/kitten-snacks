@@ -1,0 +1,71 @@
+# CRUMBKINS — notes for Claude sessions
+
+Read `docs/PROGRESS.md` first (what exists, as built, and the open questions), then the numbered documents in `docs/`
+by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio, `06` levels, `09` juice, `10` risks.
+`docs/11_KICKOFF_PROMPT.md` is the engineer's briefing.
+
+## Roles
+
+- **Fable 5.2**: plan and all assets (`docs/`, `src/sim`, `src/assets`, `tools/audio`, `tools/levelgen.ts`,
+  `public/audio`, the lab). By the owner's rule this work is done first, completely.
+- **Opus 5.5**: the game (`src/game`, `index.html`, `tools/shots.mjs`, `android/`), five milestones.
+- **Owner**: plays builds on an Android phone, not a professional developer: plain steps, short replies.
+
+## Commands (repository root)
+
+| Task | Command |
+|---|---|
+| Tests: rules, generator, solver, level gates | `npm test` |
+| Dev server, port 8094, all interfaces | `npm run dev` |
+| The finished web app on port 8094 (what `run.cmd` starts; the owner plays this) | `npm run serve` |
+| The game / the asset lab | `http://<PC LAN address>:8094/` and `/lab.html` |
+| Regenerate levels (`--only L137`, `--all`, `--check`; `--all` takes about 8 minutes on 4 workers) | `npm run levels` |
+| Bake audio into `public/audio` (needs ffmpeg, which is installed; about 35 s) | `npm run audio` |
+| Type check | `npm run typecheck` |
+| Production build | `npm run build` |
+| Publish to GitHub Pages (commit on master first) | `node tools/publish.mjs "what changed"` |
+| Scripted screenshots and checks (dev server running): `--set m1`, `m2`, `m3`, `layout --size 360x640@3`, `playthrough`, `stress`, `crowd` (frames where two kittens overlap), `kittens` | `npm run shots -- --set m1` |
+| Android debug APK into `apk\crumbkins-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
+| Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
+| How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
+| Serve the last build without rebuilding (launch entry `crumbkins-built`); a second dev server for checks while the owner plays: launch entry `crumbkins-check` (port 8097, `--base http://localhost:8097/` for shots) | `npm run preview` |
+
+Node 24 runs the `.ts` files in `src/sim`, `tools` and `tests` directly: keep them to strippable syntax and write
+imports with the `.ts` extension.
+
+## Owner's rules
+
+- **Fable has 100% say on anything creative or asset** (owner, 2026-11-27: "assign the kitten meows rework to the fable
+  subagent. Fable should have 100% full say in anything creative or asset"). Creative and asset work goes to one Fable
+  agent; code stays with the engineer. No other subagents (the earlier "no subagents" of 2026-11-26 stands for those).
+- **PC runs are silent and off screen.** Headless Chrome with `--mute-audio`; the lab never plays sound without a
+  click. Phones keep their sound.
+- **Shared phones.** Other sessions use the same devices (serials in the owner's notes, not in this public repository):
+  a Motorola One 5G Ace (the 60 fps reference), a OnePlus 12R, a Galaxy Tab A11+, a Galaxy S25 Ultra (pass `--user 0`
+  to `pm` and `adb install` there). Always `adb -s <serial>`; never `adb kill-server`, reboot, `logcat -c`, or change settings; check the
+  foreground app before taking the screen; touch only `dev.crumbkins.game` (and `.dev`). Pairing codes are the owner's
+  to type.
+- **Ask first** for anything that downloads (including `npm install` of a new package and a JDK), publishes, pushes,
+  or changes system settings. Remote (owner, 2026-11-27: "publish to github pages"): the public repository
+  `rockenrooster/crumbkins`; `node tools/publish.mjs` publishes master (its own one-commit-per-publish history, a
+  check for personal details first) and GitHub builds the web app at https://rockenrooster.github.io/crumbkins/.
+  Never push master itself: its old commits hold phone serials and paths.
+- **Addresses for the owner**: the PC's LAN address (the `http://192.168...` one `run.cmd` prints), never `localhost`. Ports
+  8080, 8091, 8092, 8093 belong to the other games; this one is 8094.
+- **An original game**: no other game's name, characters, pictures, interface or sound; no branded foods.
+- Never edit or build inside the sibling game folders (`..\Raveform`, `..\Glowtide`, `..\Papermarch`, `..\Lightwell`);
+  reading them for working patterns is fine.
+
+## Conventions
+
+- `src/sim` imports nothing outside itself and uses no clock and no `Math.random`. `src/assets` imports three.js and
+  never `src/game`. `src/game` imports both.
+- Asset ids (`src/assets/registry.ts`) are never renamed. `src/lab/beauty.ts` shows how to stage a level with the kit.
+- 500 levels in 25 chapters (five worlds taking turns), built by `src/assets/levels/campaign.ts` from the 100 hand-drawn
+  pictures in `pictures.ts`; the game reads only `levels.json`. The last five must keep exactly one winning order
+  (`unique: true`; `npm test` proves it).
+- A change in the behaviour of `src/sim/rules.ts` needs `npm run levels -- --all` and a note in `docs/PROGRESS.md`.
+- Shaders: GLSL ES 3.00; no variable-indexed arrays in fragment shaders; no loops with non-constant bounds.
+- No allocation per frame in `update` paths.
+- Scripts that edit files are written with the Write tool, not shell heredocs.
+- Update `docs/PROGRESS.md` at the end of every work session.

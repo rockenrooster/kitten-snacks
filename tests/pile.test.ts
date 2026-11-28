@@ -1,0 +1,73 @@
+// The win's cuddle pile (src/game/pile.ts; Fable's beat, docs/09_JUICE_CHECKLIST.md "Cuddle pile").
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type Celebrant, WALK_FROM, WIND_MAX, ZOOM_END, ZOOM_SPIN, celebrant, enterTime, planPile, windAt } from '../src/game/pile.ts';
+
+const CZ = 3;
+
+/** The stage's crowd: up to 30 kittens of the level's colours round the ring, and a few that were still out. */
+function crowd(kh: number, extra: number): Celebrant[] {
+  const ring = Math.min(1, kh / 0.8);
+  const cs: Celebrant[] = [];
+  for (let i = 0; i < 30; i++) cs.push(celebrant(i % 5, (i / 30) * Math.PI * 2, (5.4 + (i % 3) * 0.6) * ring, i));
+  for (let i = 0; i < extra; i++) {
+    const c = celebrant(1, i * 1.7, (5.4 + (cs.length % 3) * 0.6) * ring, cs.length);
+    c.enter = 0.4 + (i % 4) * 0.4;
+    cs.push(c);
+  }
+  return cs;
+}
+
+test('the cuddle pile: kittens touch, wind in smoothly at a kitten\'s pace, and nobody crosses the heap', () => {
+  const p = [0, 0];
+  for (const kh of [0.5, 0.75, 1]) {
+    for (const extra of [0, 7]) {
+      const cs = crowd(kh, extra);
+      planPile(cs, kh, CZ);
+      for (const c of cs) {
+        // touching: the nearest neighbour 0.5 to 0.72 kitten heights away (a kitten is 0.68 wide, more curled up)
+        let near = Infinity;
+        for (const o of cs) if (o !== c) near = Math.min(near, Math.hypot(o.px - c.px, o.pz - c.pz));
+        assert.ok(near >= 0.5 * kh && near <= 0.72 * kh, `kh ${kh}: a kitten's nearest neighbour is ${(near / kh).toFixed(2)} kitten heights away`);
+        // the wind starts where the zoomies leave it and ends where its walk begins
+        assert.ok(Math.abs(enterTime(c) - (c.enter ?? enterTime(c))) < 1e-9);
+        windAt(c, 0, CZ, p);
+        assert.ok(Math.hypot(p[0] - Math.cos(c.a2) * c.r, p[1] - (CZ + Math.sin(c.a2) * c.r * 0.8)) < 1e-6, 'the wind starts off the ring');
+        assert.ok(Math.abs(c.a2 - (c.a + (ZOOM_END - enterTime(c)) * ZOOM_SPIN)) < 1e-9);
+        windAt(c, 1, CZ, p);
+        assert.ok(Math.hypot(p[0] - c.ax, p[1] - c.az) < 1e-6, 'the wind ends where the walk starts');
+        assert.ok(Math.abs(Math.hypot(c.ax - c.px, c.az - c.pz) - WALK_FROM * kh) < 1e-6);
+        assert.ok(c.D >= 0.9 && c.D <= WIND_MAX, `a wind of ${c.D.toFixed(2)} s`);
+        // it never speeds up from the zoomies (2.4 radians a second round its ring) and slows to a walk at the end
+        const zoom = ZOOM_SPIN * c.r;
+        let last = [0, 0];
+        windAt(c, 0, CZ, p);
+        last = [p[0], p[1]];
+        for (let w = 0.01; w <= 1.0001; w += 0.01) {
+          windAt(c, w, CZ, p);
+          const v = Math.hypot(p[0] - last[0], p[1] - last[1]) / (0.01 * c.D);
+          assert.ok(v <= Math.max(zoom, 9 * kh) * 1.1, `kh ${kh}: winds in at ${(v / kh).toFixed(2)} kitten heights a second (zoomies ${(zoom / kh).toFixed(2)})`);
+          last = [p[0], p[1]];
+        }
+        windAt(c, 0.98, CZ, p);
+        const [x0, z0] = p;
+        windAt(c, 1, CZ, p);
+        const end = Math.hypot(p[0] - x0, p[1] - z0) / (0.02 * c.D);
+        assert.ok(end <= 4 * kh, `the wind ends at ${(end / kh).toFixed(2)} kitten heights a second`);
+        // never over a kitten already lying in the heap
+        for (let w = 0; w <= 1; w += 0.01) {
+          windAt(c, w, CZ, p);
+          const t = ZOOM_END + w * c.D;
+          for (const o of cs) {
+            if (o === c || ZOOM_END + o.D + 0.35 > t) continue;
+            const d = Math.hypot(p[0] - o.px, p[1] - o.pz);
+            assert.ok(d >= 0.5 * kh, `kh ${kh}: a kitten winding in passes ${(d / kh).toFixed(2)} kitten heights from one already lying down`);
+          }
+        }
+      }
+      // every spot taken once
+      const spots = new Set(cs.map((c) => `${c.px.toFixed(4)},${c.pz.toFixed(4)}`));
+      assert.equal(spots.size, cs.length);
+    }
+  }
+});

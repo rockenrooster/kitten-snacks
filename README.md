@@ -1,0 +1,54 @@
+# Crumbkins
+
+A relaxing puzzle about feeding baby kittens. Each level is a pixel-art food picture made of little blocks. Tap a
+basket: its kittens tumble out and eat every block of their colour they can reach. There are only a few cushions for
+baskets that have to wait, so the order of your taps matters. 500 levels in 25 chapters across five worlds, with pictures that grow from
+7x7 to 40x40 blocks.
+
+**State: the plan and all art, sound and levels are finished. The game itself is not built yet** (that is the next
+step, done by Claude Opus 5.5). What you can open today is the *asset lab*: a page that shows every kitten, food,
+world, effect, button and sound on its own.
+
+## Look at it
+
+1. Open a terminal in this folder and run:
+
+   ```powershell
+   npm run dev
+   ```
+
+2. On this PC open `http://localhost:8094/lab.html` in Chrome.
+3. On the phone (same network as the PC) open `http://<the PC's address>:8094/lab.html`. If the page does not load, the
+   Windows firewall is blocking port 8094; ask Claude to set it up.
+
+In the lab, the tabs along the top switch between: the **Beauty shot** (what a level will look like), **Kittens**,
+**Food**, **Effects**, **Worlds**, **Sound** (tap a button to hear a sound; nothing plays by itself), **Interface**
+and **Levels** (all 500 pictures; tap one to see it staged).
+
+**Anywhere, in a browser:** https://rockenrooster.github.io/crumbkins/ (on a phone the game goes full screen on the
+first touch; on an iPhone, Share, then Add to Home Screen).
+
+**On the phone in Chrome from this PC:** double-click `run.cmd` on the PC, then open the
+`http://192.168...:8094/` address it prints on the phone (phone on the PC's hotspot). Tap Play: the game goes full
+screen. In Chrome's menu, "Add to Home screen" gives it an icon that opens full screen.
+
+**On the phone as an app (parked for now):** double-click `build-apk.cmd` (about a minute); it makes `apk\crumbkins-debug.apk`.
+Copy that file to the phone and open it to install (allow "install unknown apps" for your file manager once), or ask
+Claude to install it over the cable. The app is called Crumbkins; it works without internet. `low`, `mid`, `high` change the graphics quality and
+`W1` to `W5` the world.
+
+## Build the game
+
+Open `docs/11_KICKOFF_PROMPT.md`, copy everything below the line, and paste it into a new Claude Opus 5.5 session
+started in this folder.
+
+## Where things are
+
+| Folder | What |
+|---|---|
+| `docs/` | the plan (start with `01_VISION.md`), `PROGRESS.md` (what exists), `LEVEL_REPORT.md` (all 500 levels), `img/` (pictures) |
+| `src/sim/` | the rules of the game, the level generator, the solver |
+| `src/assets/` | all art (as code), the level pictures, the sound list |
+| `public/audio/` | the sound files |
+| `src/lab/`, `lab.html` | the asset lab |
+| `tools/` | the level tool and the sound synthesiser |

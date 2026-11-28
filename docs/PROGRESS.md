@@ -1,0 +1,356 @@
+# CRUMBKINS — Progress
+
+Read this first. It says what really exists, how it was checked, and what was not.
+
+## Status (2026-11-27)
+
+| Phase | Owner | State |
+|---|---|---|
+| F1 Rules, generator, solver | Fable | **done**, 14 tests green (`npm test`, 1.0 s) |
+| F2 Plan (`docs/01` to `docs/11`) | Fable | **done**, corrected against what was built |
+| F3 100 pictures, 500 levels | Fable | **done**: 500 levels in 25 chapters at the scale of *Food Hunt* (owner, 2026-11-27), every gate passes, 0 off target |
+| F4 Art kit | Fable | **done**: look pipeline, blocks, kittens, Mama, props, ground, 5 sets, effects, UI kit, registry |
+| F5 Audio | Fable | **done, unheard**: 176 files baked; checked by numbers and spectrograms only |
+| F6 Asset lab | Fable | **done**: 8 tabs, production build passes |
+| M1 Playable loop | Opus | **built** (2026-11-27): controller, director, stage from the asset kit (all tiers), input with peek, HUD, win and jam, debug panel, `run.cmd`, `tools/shots.mjs`; director tests green. Not yet on a phone |
+| M2 Vertical slice | Opus | **built**: audio engine (buses, limiter, voice limits, munch bed, stems by progress), haptics, juice table, win and fail sequences. Unheard; phone frame times not measured |
+| M3 Content and menus | Opus | **built**: 500 levels, title, shelf (25 chapters), win/fail/pause cards, settings sheet, album with sculpture view, boosters with the Treat Jar, intros at 5/8/11, kindness rule, tutorial paw (levels 1 to 3), saves with backup, Mama's hints, chapter camera move |
+| Web app | Opus | **the owner's choice for now (2026-11-27: "Only Web app for now")**: `run.cmd` builds and serves the finished game on port 8094 (`npm run serve`); on a phone, Play goes full screen in portrait; `manifest.webmanifest` lets it be added to the home screen and open full screen. The production build passes the screenshot set and the 500-level playthrough |
+| M4 Android | Opus | **parked by the owner** (web app only for now). Built, never run on a phone: Capacitor 6 (owner's choice, JDK 17), `android/`, debug APK 11.7 MB (`build-apk.cmd` -> `apk\crumbkins-debug.apk`, id `dev.crumbkins.game.dev`), portrait, immersive, back button, pause/resume, haptics plugin, icon and splash from the icon scene, tier detection and frame-time governor. No phone was connected: the acceptance numbers (frame times, soak, cold start) are still to measure |
+| Owner's notes, 2026-11-27 afternoon | Opus | **done** (below, "Kitten pass"): kittens walk round food and baskets, never sped up, never stand in one another, queue with idle animations, leap into walled-in holes; hearts the right way up; higher mews; a title screen to play with. Not yet seen by the owner |
+| M5 Polish | Opus | **done; owner's playtest passed 2026-11-27 ("Played: all good")**: layouts at 1080x2400, 1080x1920, 1264x2780, 1200x1920; juice checklist 55 of 56 rows (`docs/09`; the yarn-ball prop does not exist); every level in its target band; both palettes checked on one level of every chapter; text contrast at least 4.5:1, icons outlined; kittens' scamper follows the distance run (no sliding). Open: the owner's balance notes, the final mix on the phone, the owner's playthrough |
+
+### Engineer's notes (Opus 5.5, 2026-11-27)
+
+- Game code: `src/game/` (`main.ts` app and screens, `controller.ts`, `director.ts`, `stage.ts`, `audio.ts`, `juice.ts`,
+  `save.ts`, `tier.ts`, `tuning.ts`, `levels.ts`, `catalog.ts`, `game.css`). Tests: `tests/director.test.ts` (all 500
+  stored solutions played through controller and director, causes, kitten pace and cushions under the fastest tapping,
+  taps during playback, routes round the food, screen = rules after random play with rewinds and boosters, peek), `tests/save.test.ts` (saves, broken saves, stars, jar, boosters, kindness).
+- **Android**: `capacitor.config.json` (a JSON config: Capacitor 6's CLI cannot read a TypeScript config under
+  TypeScript 7). The Gradle wrapper points at Gradle 8.11.1, which was already cached on this PC (the template's
+  8.2.1 was not). Gradle installed Android SDK Platform 34 into the SDK folder on the first build. `tools/make_icons.py`
+  makes the launcher icons and splash from `docs/img/icon_scene.jpg`. The APK also carries the asset lab (about
+  0.4 MB); it could be left out of the app build if size matters.
+- **Accessibility pass**: every text colour pair is 4.6:1 or better (cocoa on cream 9.5:1; the shelf's subtitle 4.7:1;
+  locked level numbers were 3.1:1 and now keep full colour). White icons on the pink, sky, grape and coral buttons
+  were 1.8 to 2.4:1 against the button; they now carry a dark outline (white to outline 4.9 to 6.4:1).
+- **Feet do not slide**: the scamper clip's time follows the distance run (`TUNING.stride`, 0.95 kitten heights per
+  cycle), so a faster run plays the cycle faster. The stride value is an estimate from the clip, not measured.
+- **No frenzy, no catch-up any more** (owner, 2026-11-27): see "Kitten pass" below. A kitten may set off before the
+  block that hides its target has popped; its pounce waits for that pop (the promise "no bite before its cause" holds).
+- Scripted screenshots: `npm run shots -- --set m1|m2|m3|all` (dev server must run) write `captures/<set>/*.png`
+  through headless muted Chrome and print console errors (none at present).
+- URL parameters of the game: `?level=N`, `?debug=1`, `?tier=low|mid|high`, `?fresh=1` (ignore the save), `?mute=1`,
+  `?shot=<name>`.
+- **Playthrough** (milestone 3, acceptance 1): `npm run shots -- --set playthrough` wins all 500 levels from an empty
+  save through the interface (shelf medal, lane taps, the win card's next button): 500 won, 1500 stars, boosters 9/9/9,
+  the save reads back identical. 2.3 s in headless Chrome.
+- **Audio stress** (milestone 2, acceptance 4): `npm run shots -- --set stress` auto-solves levels 8 and 380 at 2x with
+  sound on in a muted Chrome: at most 4 eating voices (limit 6), the munch bed takes over, limiter gain reduction at
+  most 0.19 dB (3.7 dB before new effects were made quieter when more than 4 play at once). Re-run after the kitten pass.
+- **Touch targets**: a front basket's hit area includes its number badge and wins ties with the basket behind it (the
+  first version sent taps on the badge to the second basket). A hold of 350 ms is a peek and never a tap.
+- The game's copy of `levels.json` drops `golden`, `src` and `seed` at build time (`vite.config.ts`): 150 kB compressed.
+- Frame times measured so far are from headless Chrome on the PC (software-ish GPU path, p90 about 18.6 ms on LOW):
+  meaningless for the phone. The phone numbers are milestone 4's job.
+
+Local git repository: first commit `4f5dceb` on 2026-11-27 (owner's yes). No remote; nothing pushed.
+
+## Kitten pass (owner's notes, 2026-11-27 afternoon)
+
+The owner asked: kittens follow a path and never clip through objects or food; the hearts were upside down; too fast
+when many baskets are tapped; "Kittens should never move too fast for a kitten, them queuing up is fine"; "can even
+have cute waiting animations"; and a main menu with more to do with the kittens.
+
+- **Routes** (`src/game/paths.ts`, director): a grid search round the food on every run, walk home and trot-off;
+  kittens leave and enter the tray straight up and down to a corridor line, so they never cross a neighbouring
+  basket; a kitten waits where it is until its way is clear. A hole the food still walls in (rare: 2 walks in
+  845 000) is reached by a leap over the food. Checked: every walk of all 500 levels at two tapping speeds crosses no
+  block before it pops (test on 30 levels; full sweep by hand, 844 745 walks, 0 crossings).
+- **Pace**: `TUNING.runPace` 9 and `waddlePace` 4.5 kitten heights a second are hard limits (9 is what the largest
+  kittens always ran). Frenzy and catch-up are gone (catch-up multiplied 3x per extra tap: that was the "too fast").
+  The 2x button still runs the whole clock faster: the player's choice. Test: no walk of any level, tapped every 20 ms,
+  is faster than the pace.
+- **Cushions**: the view puts each new basket on a cushion that is empty on screen, nearest its lane (rules slots map to
+  cushions, `Director.cushionOf` / `rulesSlot`; the whistle maps back). Only when every cushion is busy does a full
+  basket hop away early; its kittens finish and trot off the table after it along the corridor line. Tapping every
+  3 s, 30% of baskets leave early (90% before this pass).
+- **Spots**: each kitten holds the spot it eats from (`Director.spots`, `KITTEN_SPACING` 0.88 kitten heights apart:
+  a body is longer than its head is wide), and its last bite of a filling basket holds it through the sit-back;
+  another kitten takes a free open side or waits its turn. Two kittens eating in one spot: 0% of frames (was 58%).
+- **Never through one another** (owner, evening: "they still clip into each other including the other color
+  variants ... walk around each other or jump/duck over each other like leapfrog, or bump into each other and then
+  walk around, make it as cutesy as possible"). `Stage.spread`, every frame: kittens standing still shuffle apart
+  (the waiting one gives way, the eating one hardly moves, a little closer to food only where they squeeze smaller);
+  a waiting kitten makes way early for one walking up; a kitten on the move that meets another hops over it,
+  leapfrog style, in a stretched pounce pose with happy eyes, and the other ducks (ears flat, eyes shut); two on the
+  move: the higher-numbered one hops; now and then a boop earns a little heart. A bug parted two kittens standing on
+  exactly the same point in the wrong direction (most of the leftovers): fixed. Check: `npm run shots -- --set crowd`
+  auto-solves levels 8, 41 and 150 at 2x and counts frames where two kittens on the ground still overlap (closer than
+  70% of the spacing, neither hopping): 0 of 353, 12 of 680, 27 of 1 436 (under 2%: a kitten arriving where another
+  has just finished, for the two or three frames that one takes to scoot aside). `--set kittens --only hop_L41` shows
+  a hop.
+- **Waiting**: a short wait is an eager butt-wiggle; a longer one idles, kneads, looks up or stretches.
+- **Lengths** (`node tools/settles.ts`, tapping every 0.5 s): a level plays 120 s median, 242 s at the 90th
+  percentile, 451 s for the longest (40x40 finales) since kittens keep their distance (89, 219 and 384 s before). Before, frenzy and catch-up made it a fraction of that.
+  **Decision**: kept as it is, on the owner's own words ("queuing up is completely fine"); the 2x button halves it.
+  Should that change, `TUNING.runPace` is the one number to raise (or fewer, larger baskets in the generator).
+- **Re-checked after the pass** on the production build: the 500-level playthrough through the interface (500 won,
+  1500 stars, save round trip identical, no errors) and the audio stress run (level 8 and level 380 auto-solved at 2x:
+  at most 4 eating voices, limit 6; limiter at most 0.19 dB, limit 3 dB; level 380 now takes 104 s at 2x).
+- **Hearts** (`src/assets/art/vfx.ts`): the heart shape was drawn point up; now lobes up.
+- **Voices**: kittens' mews raised about 5 semitones (`KITTEN_PITCH`, smaller vocal tract) and rebaked: peaks now
+  820 to 1630 Hz (were 570 to 1080). Mama unchanged. Heard by nobody yet.
+- **Voices, second pass (Fable, 2026-11-27)**: the owner heard the lifted mews and said "most of the meows still do
+  NOT sound like tiny kittens". The kittens' nine voice ids were rebuilt (same ids, same variant counts, 33 files):
+  a new recipe `kitten()` in `tools/audio/voices.ts` (a few pure harmonics, a 3 cm mouth that opens and closes, a
+  wobble, breath, a tenth of the room) replaces the filtered buzz, which stays for Mama and `sfx.nom`. Mews now measure
+  1 170 to 1 960 Hz, 0.15 to 0.52 s, with nothing below 1 kHz; the full table is in `docs/04_AUDIO_BIBLE.md` section
+  4.1. Voices are 1 to 2 dB quieter and their files about 40% shorter (the `seconds` field in the manifest). Mama, the
+  effects and the music are byte-for-byte the committed files. Judged by spectrograms and numbers only: **the owner's
+  ears on the phone are the test**. If they still miss: `TOY = true` (plush whistle) is one flag and a 35 s bake.
+- **Voices, louder and more often (Fable, 2026-11-27 evening)**: owner: "Not hearing a lot of mews, maybe they are
+  quiet??? I don't know". Kitten voices rebaked 3 dB up (short mew -17 dB; sneeze +1, sad mrrp and purr +2; Mama
+  untouched); `vox.mew.short` may start at most every 600 ms (manifest `gapMs`). New trigger chances are in
+  `docs/09_JUICE_CHECKLIST.md` rows 1, 8, 11, 20, 24, 25, 32 (about one mew every 5 to 10 s instead of two or three a
+  level); the engineer puts them into `src/game/juice.ts`. The vox bus stays at 2 kitten voices at once. Unheard.
+- **Head bonk, assets and spec (Fable, 2026-11-27)**: owner: "I'm not seeing them bonk heads at all. They should do
+  it sometimes." New in the kit: kitten clip `bonk` (1.0 s, the 21st clip; looked at in the lab at five times), effect
+  `fx.bonk` (the 19th preset: a flash and three dizzy stars), sound `sfx.bonk` (3 files, -20 dB, 179 audio files
+  now). The beat with every number is in `docs/09_JUICE_CHECKLIST.md`, row 57 and "Head bonk"; the engineer builds it
+  into `spread()`. Not built into the game yet; the effect was not looked at, the sound not heard.
+- **Cuddle pile, spec and one clip (Fable, 2026-11-27)**: owner: "more of a kitten cuddle pile, where they are all
+  touching ... allow 1-2 secs transition from running in circles". New kitten clip `snuggle` (1.0 s, the 22nd: kneads,
+  yawns, sinks and curls, ending on the first frame of `curl_sleep`; checked by numbers only, no browser). The beat
+  (spiral in from 2.2 s, walk the last step, snuggle, touching spots 0.62 kitten heights apart, camera 3.0 to 4.4 s,
+  win card at 5.3 s) is in `docs/09_JUICE_CHECKLIST.md`, "Cuddle pile"; the engineer builds it into `celebrate()`.
+- **Cuddle pile, built (engineer)**: `src/game/pile.ts` (the maths) and `Stage.celebrate`. Each heap spot, the outer
+  ones first, goes to the kitten whose winding ends nearest it, and the heap fills strictly from the middle out, so
+  nobody walks over a kitten already lying down; winds are 0.9 to 2.6 s; the ring is smaller for small kittens. The
+  card opens when the last kitten has curled up (5.3 to 6 s), or at once on a tap after 2.6 s; a yawn at 3.6 s and a
+  purr at 4.3 s. `npm test` ("the cuddle pile"): neighbours 0.5 to 0.72 kitten heights apart, smooth joins, never
+  faster than the zoomies, ending at a walk. Not yet seen on screen.
+- **Voices that never played (engineer, same evening)**: no sound file was loaded before its first use, and a sound
+  asked for before its file arrived was skipped, so most kitten voices of a first level never played (level 8: 23 of 35
+  dropped). Every effect and voice now loads when sound starts (1.5 MB). Fable's trigger table is in `juice.ts` and the
+  level-start mew in `main.ts`. `npm run shots -- --set stress` now also counts voices: level 8 plays 6 mews in 22 s
+  of play, level 380 plays 28 in about 3.6 minutes (2 or 3 a level before); limiter at most 1.2 dB (limit 3).
+- **Jumping into the basket** (owner: kittens "don't jump into the bowl when done, they just clip through it"): the
+  walk home ends a body length in front of the basket (`wallFoot`, straight down from the corridor), then `hopin`
+  jumps over the wall onto the seat (`hopAhead`: it rises before it moves on); a kitten setting off jumps out the same
+  way; tumbling kittens stay inside. The arc (`wallJump`) keeps the feet above the rim all the way over the wall: 1.0
+  to 1.25 units high (rim 0.72). The jump lasts the hop_in clip's 0.4 s, longer for small kittens so it never moves on
+  faster than a kitten runs (`hopTime`). Proved by `npm test` ("kittens jump over the basket wall"), not yet looked at:
+  the browser checks wait (below).
+- **No floating over each other** (owner, playing the APK: "sometimes the kittens float over each other when running
+  around"): two kittens on the move the same way (within 60 degrees: the walk home along the corridor, two running out
+  together) no longer leapfrog, which kept one in the air as long as they stayed together; they step apart and run
+  side by side (`Stage.sideBySide`). Only crossing or head-on meetings hop, and those hops are short. Kittens are not
+  nudged into basket walls either (`room()` counts them).
+- **Head bonks** (owner: "They should do it sometimes"; Fable's beat, docs/09 row 57): two kittens walking home or off
+  the table meeting head on (1 in 3), or one walking straight into a kitten that waits with at least 1.15 s to spare
+  (1 in 6), bonk: eyes wide as they close in, the `bonk` clip, `fx.bonk` stars, `sfx.bonk` and one squeak, a short slide
+  back, the daze, then they walk on, each half a spacing to its own right; a heart half the time. At most one every
+  2.5 s, one per kitten every 4 s, the first meeting that qualifies after 20 s without one bonks for certain. The
+  director holds the walkers 1 s (`Director.hold`: their walk splits and everything after moves 1 s later; refused
+  for a full basket's last kitten and during a jam). Kittens running to food are never held (their bites are timed to
+  the board), so they never bonk. `npm test` ("head bonks") holds kittens far more often than play does and checks
+  every level still plays out at a kitten's pace. Not yet seen: the browser checks wait (below).
+- **Black flashing circles** (owner, on the 12R: "black pixelated circle artifacts that flash for a milisecond or 2"):
+  phone GPUs give NaN for pow() of a negative number, and the HDR bloom blur smears one NaN pixel into a black blocky
+  blob for a frame. `nv = max(dot(n, v), 0.0)` can come out a hair above 1, so `pow(1.0 - nv, ...)` went NaN on
+  rounded surfaces facing the camera. Clamped in `lighting.ts` shade() and the kitten fuzz (`critters.ts`); the heart
+  effect squares by hand and the marble counter clamps its pow base too (same maths, no change to the look; Fable
+  told). Not yet confirmed on the phone.
+- **Bonks for runners too** (owner: "i'm not seeing any kittens getting bonked, they should get bonked, dazed and then
+  recover and start walking/running again"): `Director.hold` also stops a kitten running to food that would wait at
+  its spot at least 1 s anyway (it arrives later, nothing else moves). A director-only estimate (levels 6, 16, ...,
+  496, a tap every 0.5 s): head-on meetings 2.5 a minute, walking into a waiter 78, bonks after the dice and cooldowns
+  about 6 a minute; every sampled level had at least one.
+- **Kittens blinking home** (found while testing bonks): a basket fed again while its kittens were still eating out
+  on the board, tumbling out or jumping in sent them off again from their seats, so a kitten blinked from the food to
+  its basket (1 662 times over 100 levels); its timeline pieces were also stored out of order, so the stage could draw
+  it in the basket for seconds. Now it finishes, then sets off from where it is (`busyUntil`, `cutHome`), and hops for
+  joy only when it is really at home. `npm test` ("a kitten never jumps from place to place"): 0. Lengths: a level
+  plays 122 s median, 252 s at the 90th percentile.
+- **Everyone joins the win's zoomies** (owner: "some kittens are still running back to their bowl, but since the level
+  is finished, they should join the circle too"): when the picture is cleared, every kitten still out on the board
+  (walking home, trotting off, sitting back) runs from where it stands to the nearest point of the circle, at no more
+  than a kitten's pace, and races and cuddles with the rest (`startCelebration`); it is no longer drawn with its basket.
+- **PC crashes, 2026-11-27**: the PC crashed at 11:55 and 16:27 (bugcheck 0x13C), both soon after a headless-Chrome
+  shot run against the dev server. Owner: "don't start the local webserver only apk from now on, until the webserver
+  causing the crashing is fixed". No dev or preview server and no `npm run shots` until then; builds go to the phone as
+  the APK (`build-apk.cmd`, installed on the OnePlus 12R). The shots' new basket-wall count (`rimStats` in the crowd
+  set) has not run yet.
+- **End-of-level pile**: the sleepy kittens take the picture's kitten size.
+- **Title screen**: poke a kitten and it reacts (pet and purr, happy hop, zoomies, stretch and yawn, cuddle; in turn);
+  tap the floor and a treat twinkles there: the nearest kitten perks up, trots over round the basket and its friends,
+  pounces, nibbles, hops for joy and waddles back; kittens also stir by themselves now and then.
+- Planning cost: 2.0 ms per tap median, 11 ms at most (levels 381 to 500, PC).
+- Shots: `--set kittens` (swarm, crowd and pile on small, middle and big pictures); the win shot plays until the
+  picture is cleared.
+- **No more baskets than cushions** (owner, 2026-11-27 evening: "tapping lots of kitten bowls seems to be able to queue
+  the entire stock of kittens which shouldn't be possible"): the rules free a cushion the moment a basket will finish,
+  long before its kittens have eaten, so fast taps sent baskets onto cushions still in use (the one there left early)
+  and the whole stock could be out at once. A tap is now accepted only when a cushion is empty on screen
+  (`Director.freeCushions`, checked in `main.tapLane`; refused taps shake the basket as before). The rules are
+  unchanged: only the timing of taps is held back. The cushion count at the top shows cushions in use on screen.
+  `npm test` ("tapping as fast as the game allows") taps every frame on 4 levels: never more baskets than cushions.
+- **Level selector scrolls only up and down** (owner: "should only allow vertical scrolling not horizontal, so scaling
+  should be fixed"): fixed column widths (`minmax(0, 1fr)`), no sideways overflow, `touch-action: pan-y` (no pinch
+  zoom), and the page's viewport no longer scales. Same for the album and the settings sheet.
+
+## Basket piles (Fable's design, 2026-11-27; wired into the game the same evening)
+
+Owner: "there only seems to be a max visual of 3 kittens per bowl ... make piles, kittens are tiny and squishy and
+adorable, we can do better." Design and numbers: art bible 4.1.
+
+- `src/assets/art/layout.ts`: `pileMax(kh)` (5 to 12), `pileShown(cap, kh)`, `pileEaters(cap, kh)` (the same number
+  as before: the pace of a level does not change), `pileSeat(i, n, kh)` (x, y, z, yaw, phase; cached), `pileClip(i,
+  n, eaters)`, `basketWallAt(y)`, `PILE_MAX`, `PILE_TOP`. `basketFit` and `basketSeat` are untouched.
+- New clip `doze` (`kittenClips.ts`). No shader change, no new `CritterState` field.
+- `tests/basketpile.test.ts`: no kitten inside another or through the wall, every one held up; counts.
+- **For the engineer**: seats are in fill order: sleepyheads are seats 0 .. shown - eaters - 1, eaters the rest; a
+  kitten coming home takes the lowest free seat (not "its own"), and the highest seats leave first, or kittens float.
+  Upper seats are up to 1.5 kitten heights above the basket floor: hops in and out must land at `seat.y`. Worst case
+  22 baskets x 12 = 264 kittens in baskets (117 000 triangles on MID, 78 000 before): raise the bean capacity from
+  320 to 400. Piles reach 1.9 units: check that a pile in one lane row does not cover the badge of the row behind it.
+- **Wired (engineer)**: lane baskets show the whole pile (`pileShown`, `pileClip`, seat phase); a basket on a cushion
+  draws its dozers (seats below the eaters; `Stage.drawDozers`, droop on a jam) and its eaters on the top seats
+  (`Director.seatOf` and `Stage.sampleKitten` use `pileSeat(shown - eaters + i)`). Each eater keeps one seat, so
+  the director's routes and the drawing agree; instead of seats changing hands, a kitten whose support is out eating
+  sinks onto what is still there and rises back when it returns, eased over about a tenth of a second
+  (`src/game/basketpile.ts` `settleHeights`, Fable's two-ball kittens). Hops into the basket land at that height.
+  `tests/pilesettle.test.ts`: for every pile size and kitten size and every set of kittens away, nobody floats,
+  nobody is inside another, nobody pokes through the wall, and with everyone home each kitten is on its own seat.
+  Bean capacity 400. Badges are drawn over everything (the overlay), so a pile never hides a number. Not yet seen on
+  a screen (no web server): on the 12R as the APK.
+- **Not seen on a screen**: built while the web server and shots were banned. Typecheck and `npm test` only.
+
+## GitHub Pages (2026-11-27)
+
+Owner: "can we publish to github pages too and have it work? if so then do it". The web app is static files with
+relative paths, so it runs from a sub-folder: https://rockenrooster.github.io/crumbkins/ (public repository
+`rockenrooster/crumbkins`, like the owner's other games). `.github/workflows/pages.yml` builds it with `npm run build`
+on every push to `main` (the asset lab is at `lab.html` there too). Before publishing, the owner's user name (a path in
+the tech spec), the phone serials and the hotspot address were taken out of the files, `.claude/` is no longer tracked,
+and the public history starts fresh: `node tools/publish.mjs` makes one commit of master's files on the local branch
+`public` and pushes it as `main` (it refuses if a personal detail is found). Master's own commits never leave the PC.
+On a phone the game asks for full screen on the first touch and locks portrait; an iPhone (no full screen for pages)
+shows a one-time "Share, then Add to Home Screen" pill on the title. Not checked: iPhone sound (the sounds are Ogg
+Vorbis, which older iPhones cannot play).
+
+## What was built, in numbers
+
+- **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
+  Generator, tuner, uniqueness tuner: `generator.ts`.
+- **Levels**: 500 in 25 chapters of 20, built by `campaign.ts` from 100 hand-drawn subjects; 343,347 blocks; grids
+  7x7 to 40x40; 2 to 12 colours; 6 to 36 baskets (mean 24.4), the largest basket eats 107 blocks; 442 levels with 5 cushions, 53 levels with 4 cushions, 5 levels with 3 cushions;
+  lanes: 1 with 2, 46 with 3, 453 with 4. Bands: 22 breezy, 91 easy, 181 medium, 183 tricky, 23 hard; every level in its target's band. Regenerating all of them takes about 8 minutes on 4 workers;
+  `levels.json` is 946 kB.
+- **The last five levels** (496 to 500: Cocoa bomb, Gift box cake, Rainbow gobstopper, Snow globe cake, Starlight grand cake) each have exactly one winning order, proven by
+  `countWins` in the tests (pictures 22x24, 24x28, 36x36, 40x40, 410 to 1454 blocks, 21 to 26 baskets). Score 97 to 100; the random bot
+  wins 0 of 300.
+- **Art**: about 2 600 lines of TypeScript and GLSL in `src/assets/art`. Triangles: block 250 (HIGH) / 90; kitten hero
+  2 372, bean 442 (LOW 216), Mama 3 248. 20 kitten clips, 8 Mama clips, 18 effect presets, 25 icons, 12 symbols, 10
+  digits.
+- **Audio**: 52 sound ids (48 eating variants, 12 voice ids with 40 variants, game and interface sounds) and 5 music
+  loops of 4 stems; 176 OGG files, 5.6 MB; baked in 33 s.
+- **Lab**: `lab.html`, tabs Beauty shot, Kittens, Food, Effects, Worlds, Sound, Interface, Levels; low / mid / high and
+  W1 to W5 switches; URL parameters for exact screenshots (`src/lab/main.ts`).
+- Production build (`npm run build`): three.js 181 kB + lab 362 kB + levels 733 kB (150 kB compressed) + game code.
+
+## How it was checked
+
+| What | How | Result |
+|---|---|---|
+| Rules, generator, solver, director, saves | `npm test` | 27 of 27 pass |
+| Every level: valid, winnable, golden hashes, first-tap safety in levels 1 to 20, uniqueness of the last five | `npm test`, `npm run levels -- --check` | pass |
+| Types | `npm run typecheck` | clean |
+| Art on HIGH, MID, LOW | lab screenshots in the app's browser pane (PC GPU, 375x812 viewport) | `docs/img/target_*.jpg`, `kittens_*.jpg`, `food_closeup.jpg`, `ui_kit.jpg`, `icon_scene.jpg` |
+| Shaders | no compile error and no WebGL warning in the console on all three tiers | clean after two fixes (below) |
+| The game's screens and moments | `npm run shots -- --set m1/m2/m3/layout` (headless muted Chrome, phone viewport) | no console error; pictures read and compared by the engineer |
+| 500 levels through the interface | `npm run shots -- --set playthrough` | 500 of 500 won, save round trip identical |
+| Sound | loudness and peak per file (in the manifest), spectrograms of voices and of the world 1 music | as designed; `docs/img/voices_spectrogram.png` |
+
+## Not checked: be honest about these
+
+1. **The owner's playtest (2026-11-27) is the phone check.** The owner played the web app on the phone and answered
+   "Played: all good": smooth, the sound is fine, no level to change. No frame times were logged by a tool on a
+   phone; the Android app (APK built, parked by the owner: "Only Web app for now") has never run. If the APK comes
+   back, milestone 4's numbers (90th percentile frame time on level 380, 30-minute soak, 20 background cycles,
+   airplane mode, cold start under 2.5 s) are to measure then: install `apk\crumbkins-debug.apk` following the
+   shared-phone rules in `CLAUDE.md` and read the debug panel (`?debug=1`).
+2. **The audio passed the owner's ears** in the playtest ("sounds fine"); the plush-toy fallback (`TOY` in
+   `tools/audio/voices.ts`) stays unused.
+3. Animation was judged by the engineer from frames; the owner saw it in motion in the playtest. **The kitten pass
+   (commit `b4ea4cf`: pace, queuing, waiting idles, trot-off, leaps, the playful title) has not been seen by the owner
+   yet**; it was judged from frames and measured by the tools above.
+4. The music was composed by rule (chords plus melodic shapes on the pentatonic scale). Its structure is sound; whether
+   it is pleasant is for ears to decide.
+5. Fragment shaders use `highp` everywhere and HIGH adds 12 to 16 fur-shell draws: the first things to look at if the
+   phone is slow (cut list: `docs/10_RISKS.md` section 3; switches: `look.fx`).
+6. **Nobody has seen a 40x40 picture on a phone.** Blocks are 1.6 mm there. It was looked at in the lab at phone size
+   on the PC only; if it is too small in the hand, lower `MAX_SIZE` in `campaign.ts` and regenerate.
+7. **400 of the 500 levels are remixes.** There are 100 hand-drawn subjects; the rest are the same subjects enlarged,
+   shaded, paired, mirrored and set on patterned backgrounds. A long-time player meets each subject five times. More
+   unique pictures need another drawing pass.
+8. Only a sample of the 500 pictures was looked at one by one (the contact sheet shows all of them small).
+9. The shadow map covers the whole table, so in very close push-ins on MID its texels show. Blob shadows hide most of
+   it; a tighter shadow frustum during close-ups would fix it.
+
+## Things found while building (the engineer should know)
+
+- **The shadow texture must be cleared every frame**, even with no casters, or every lit draw fails with "mismatch
+  between texture format and sampler type". `look.render` does this now.
+- **A varying that carries a whole number must be rounded in the fragment shader** (`floor(v + 0.5)`). Without it the
+  digit 8 randomly vanished from badges.
+- **Most food pictures cannot be made hard without an outline shell** (level pipeline, section 1). New pictures need one.
+- The tuner needs the "tray pressure" tie-break or it has no slope to climb.
+- **A full background does the work of an outline shell**: it buries the subject's colours, so the large composed
+  pictures tune to their targets without help.
+- Pictures of more than 800 blocks draw the 90-triangle block on every tier (`LIGHT_MESH_ABOVE` in `blocks.ts`); the
+  occupancy texture under the picture is 64 x 64.
+- Level ids are `L001` to `L500` (the save file uses them). The ids `w1-01` to `w5-20` now name only the hand-drawn
+  subjects in `pictures.ts`; the numbers stored with a subject there are those of the first 100-level build and are
+  not used by the campaign.
+- Lights are written in the art bible's units and multiplied by 0.44 in `applyRig` (`LIGHT_SCALE`).
+- Overlay badges and the low-tier effects encode to sRGB themselves, because they bypass the composite pass.
+- `preview_start` reads `D:\Stuff\DevFolder\Android_Games\.claude\launch.json` (the session's root), where a
+  `crumbkins-dev` entry was added next to Lightwell's. A copy is in this folder's `.claude\launch.json`.
+
+## Choices made for the owner (say if any is wrong)
+
+| Choice | Why |
+|---|---|
+| Name "Crumbkins" | working title; alternatives in the vision document |
+| Web stack (TypeScript, Vite, three.js, Capacitor) instead of the house C++ engine | the brief recommends it |
+| 500 levels in 25 chapters; the five worlds take turns | "scale similarly to Food Hunt": that game launched with 200+ levels and players report levels in the 800s; 500 is what 100 subjects carry in five forms. One constant changes it |
+| Pictures up to 40x40 cells and 12 colours | that game's pictures are about 30x30 and more with a dozen shaded colours; 12 is every flavour the palette has |
+| No "?" mystery stacks, no locks and keys | the first is luck (pillar 4: fair); the second is possible later |
+| The five one-order finales have 3 cushions and 3 lanes | uniqueness could not be reached with 4 lanes |
+| Outline shells on the pictures | required for difficulty; also looks like stickers |
+| Mama, the mother cat, in every world | one large character on a screen of tiny ones |
+| Peek (hold a basket to see what it would eat) is free and always on | fairness |
+| `npm install` of three, vite, typescript, @types/three, @types/node was run | the brief names this stack |
+| Capacitor 6 with the JDK 17 already installed (npm packages, Gradle libraries, Android Platform 34) | the owner's yes on 2026-11-27, instead of Capacitor 8 and a JDK 21 download |
+
+## Open questions for the owner
+
+1. Is the name good?
+2. Do you have a screenshot or video of the ant game you had in mind?
+3. Is the Moto One 5G Ace the "must be 60 fps" phone?
+4. GitHub repository, Netlify web build and in-app updater like the other games, or local only?
+5. 500 levels from 100 subjects: enough, or should Fable draw more subjects (each new one gives five levels)?
+6. Are 1.6 mm blocks on the largest pictures fine on your phone (any level from 301 on)?
+
+Answered on 2026-11-27: the owner's reviews ("Played: all good": smooth, sound fine, no level to change); local commits
+(yes); the Android app ("Only Web app for now": parked). Any level the owner later finds boring or unfair is one line in
+`OVERRIDES` (`src/assets/levels/campaign.ts`), then `npm run levels`.
+
+## For Fable (revision list: add to it, do not fix assets in the game)
+
+- **A yarn ball** for Yarn Rewind (juice 42): no such prop exists; the game shows a sparkle trail instead.
+- **Icons on light buttons** (theme.css): white icons on pink, sky, grape and coral are 1.8 to 2.4:1 against the
+  button. The game outlines them (`game.css`); cocoa icons, or deeper button colours, would fix it in the kit.
+- `TOY` voice fallback and the music: still unheard (see "Not checked").

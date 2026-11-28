@@ -1,0 +1,10 @@
+node_modules/
+dist/
+captures/
+android/app/build/
+android/.gradle/
+*.log
+.DS_Store
+apk/
+.claude/
+tools/private-words.txt

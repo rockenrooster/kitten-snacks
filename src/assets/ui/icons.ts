@@ -1,0 +1,46 @@
+/**
+ * Interface icons (art bible section 11), drawn by code: 24-unit grid, rounded strokes with soft
+ * fills, one colour (currentColor). `icon('play')` returns an SVG string for innerHTML.
+ */
+
+const S = 'fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"';
+const F = 'fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"';
+
+export const ICONS = {
+  play: `<path ${F} d="M8 5.5v13l11-6.5z"/>`,
+  pause: `<rect ${F} x="6" y="5" width="4" height="14" rx="1.6"/><rect ${F} x="14" y="5" width="4" height="14" rx="1.6"/>`,
+  retry: `<path ${S} d="M19 12a7 7 0 1 1-2.2-5.1"/><path ${F} d="M19.5 3.5v5h-5z"/>`,
+  home: `<path ${S} d="M4 11.5 12 4.5l8 7"/><path ${F} d="M6.5 11v8h4v-4.5h3V19h4v-8L12 6.4z"/>`,
+  next: `<path ${S} d="M5 12h12"/><path ${S} d="m12 6 6 6-6 6"/>`,
+  back: `<path ${S} d="M19 12H7"/><path ${S} d="m12 6-6 6 6 6"/>`,
+  close: `<path ${S} d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>`,
+  check: `<path ${S} d="m5 12.5 4.5 4.5L19 7.5"/>`,
+  settings: `<circle ${S} cx="12" cy="12" r="3.2"/><path ${S} d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"/>`,
+  music: `<path ${S} d="M9 17.5V6l10-2v11.5"/><ellipse ${F} cx="6.6" cy="17.6" rx="2.6" ry="2.1"/><ellipse ${F} cx="16.6" cy="15.6" rx="2.6" ry="2.1"/>`,
+  sound: `<path ${F} d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path ${S} d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a8 8 0 0 1 0 11"/>`,
+  haptics: `<rect ${S} x="8" y="4" width="8" height="16" rx="2.4"/><path ${S} d="M4.5 9v6M19.5 9v6"/>`,
+  speed: `<path ${F} d="M4 6v12l8-6z"/><path ${F} d="M12 6v12l8-6z"/>`,
+  /** Yarn Rewind */
+  yarn: `<circle ${S} cx="11" cy="11" r="7"/><path ${S} d="M5.5 8.5c3 1.5 8 1.5 11 0M5 13c3.5-2 8.5-2 12 0M8.5 4.7c1.8 3.3 1.8 9.3 0 12.6M16 16.5c1.5 2 3 2.6 4.5 2.6"/>`,
+  /** Spare Cushion */
+  cushion: `<path ${F} d="M4.2 8.2c2.5-1.3 13.100-1.300 15.600 0 1.200 2.400 1.200 5.200 0 7.600-2.500 1.300-13.100 1.300-15.600 0-1.200-2.400-1.200-5.200 0-7.600z" opacity="0.35"/><path ${S} d="M4.2 8.2c2.5-1.3 13.100-1.300 15.600 0 1.200 2.400 1.200 5.200 0 7.600-2.500 1.300-13.100 1.300-15.600 0-1.200-2.400-1.200-5.200 0-7.600z"/><circle ${F} cx="12" cy="12" r="1.3"/><path ${S} d="M17 3.800v3M15.500 5.300h3"/>`,
+  /** Treat Whistle */
+  whistle: `<circle ${S} cx="9" cy="14" r="5"/><path ${S} d="M9 9h11v3.5h-6.200"/><circle ${F} cx="9" cy="14" r="1.400"/><path ${S} d="M18 5.500l1.500-2M21 7l2-0.800"/>`,
+  star: `<path ${F} d="m12 3.6 2.500 5.300 5.800 0.700-4.300 4 1.100 5.800L12 16.600l-5.100 2.800 1.100-5.800-4.300-4 5.800-0.700z"/>`,
+  lock: `<rect ${F} x="5.500" y="10.500" width="13" height="9.500" rx="2.600"/><path ${S} d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>`,
+  /** colour-blind symbols */
+  eye: `<path ${S} d="M2.800 12c2.400-4.200 5.600-6.200 9.200-6.200s6.800 2 9.200 6.200c-2.400 4.200-5.600 6.200-9.200 6.200S5.200 16.200 2.800 12z"/><circle ${F} cx="12" cy="12" r="2.800"/>`,
+  /** Mama's hints */
+  paw: `<ellipse ${F} cx="12" cy="15.200" rx="4.600" ry="3.800"/><circle ${F} cx="5.800" cy="10.600" r="2"/><circle ${F} cx="9.600" cy="6.800" r="2.100"/><circle ${F} cx="14.400" cy="6.800" r="2.100"/><circle ${F} cx="18.200" cy="10.600" r="2"/>`,
+  album: `<rect ${S} x="4" y="5" width="16" height="14" rx="2.600"/><circle ${F} cx="9" cy="10" r="1.600"/><path ${S} d="m5 17 4.500-4 3.500 3 2.500-2 3.500 3"/>`,
+  hourglass: `<path ${S} d="M7 4h10M7 20h10M8 4c0 4 8 4.500 8 8s-8 4-8 8M16 4c0 4-8 4.500-8 8s8 4 8 8"/>`,
+  /** the Treat Jar */
+  jar: `<path ${S} d="M7.500 8.500h9c1.400 1.200 2 3 2 5.500 0 3.600-1.400 5.500-3 5.500h-7c-1.600 0-3-1.900-3-5.500 0-2.500 0.600-4.300 2-5.500z"/><rect ${F} x="7" y="4.500" width="10" height="3.400" rx="1.400"/><circle ${F} cx="10" cy="14" r="1.200"/><circle ${F} cx="13.800" cy="12" r="1.200"/><circle ${F} cx="13" cy="16.200" r="1.200"/>`,
+  heart: `<path ${F} d="M12 19.500C4.500 14.500 4 9.500 6.500 7.300c2-1.700 4.500-0.800 5.500 1.200 1-2 3.500-2.900 5.500-1.200 2.500 2.200 2 7.200-5.500 12.200z"/>`,
+} as const;
+
+export type IconName = keyof typeof ICONS;
+
+export function icon(name: IconName, size = 24): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name]}</svg>`;
+}
