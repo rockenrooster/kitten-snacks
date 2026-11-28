@@ -35,12 +35,13 @@ const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
 type Screen = 'title' | 'shelf' | 'level' | 'album' | 'room';
 type RoomTool = 'hand' | 'snack' | 'toy' | 'dress';
-type RoomToy = 'yarn' | 'wand' | 'bubbles' | 'basket';
+type RoomToy = 'yarn' | 'wand' | 'bubbles' | 'basket' | 'milk';
 const TOYS: { id: RoomToy; icon: IconName; label: string }[] = [
   { id: 'yarn', icon: 'yarn', label: 'Yarn ball' },
   { id: 'wand', icon: 'wand', label: 'Sparkle wand' },
   { id: 'bubbles', icon: 'bubbles', label: 'Bubbles' },
   { id: 'basket', icon: 'basket', label: 'Basket' },
+  { id: 'milk', icon: 'milk', label: 'Milk bowl' },
 ];
 /** dress-up kinds 1..4 (src/assets/art/dress.ts) */
 const DRESSES: { kind: number; icon: IconName; label: string }[] = [
@@ -665,6 +666,8 @@ class App {
       if (this.roomToy === 'yarn') room.rollBall(pt.x, pt.z);
       else if (this.roomToy === 'basket') {
         if (!room.toggleBasket(pt.x, pt.z)) this.audio.play('ui.locked');
+      } else if (this.roomToy === 'milk') {
+        if (!room.toggleBowl(pt.x, pt.z)) this.audio.play('ui.locked');
       } else if (this.roomToy === 'wand') {
         room.setWand(pt.x, pt.z);
         this.audio.play('sfx.reveal');
@@ -701,6 +704,9 @@ class App {
     if (!pt) return;
     if (Math.hypot(e.clientX - rp.x, e.clientY - rp.y) > TUNING.slop) rp.moved = true;
     if (rp.pending && rp.moved) this.roomStart();
+    // the tap's own action has not happened yet: a wobble of the finger is not a drag (it put a bow on, then the tap
+    // took it off again: owner, 2026-11-28 "I seem to have to double tap the kittens to get the bowtie to stay")
+    if (rp.pending) return;
     if (this.roomTool === 'toy' && this.roomToy === 'wand') room.setWand(pt.x, pt.z);
     else if (this.roomTool === 'toy' && this.roomToy === 'bubbles') {
       // a drag blows a trail of them (the room keeps at most 30 in the air)
@@ -825,6 +831,19 @@ class App {
           break;
         case 'sparkle':
           this.stage.fxAt('fx.sparkle', e.x, 0.4, e.z, 0xffffff, 0.9);
+          break;
+        case 'bowl':
+          if (e.on) {
+            // a bowl of milk: it lands with a clink, or fills again with a splash
+            this.stage.fxAt('fx.sparkle', e.x, 0.35, e.z, 0xffffff, e.refill ? 1.1 : 0.8);
+            if (!e.refill) this.stage.fxAt('fx.land', e.x, 0.05, e.z, 0xffffff, 1);
+            play(e.refill ? 'sfx.eat.cream' : 'sfx.treat', 0.1);
+            play('vox.chirp', 0.3, 0.2);
+            this.haptics.pulse(10);
+          } else {
+            this.stage.fxAt('fx.poof', e.x, 0.3, e.z);
+            play('ui.back', 0.1);
+          }
           break;
         case 'basket':
           if (e.on) {

@@ -18,7 +18,7 @@ export const TUMMY = 8;
 export type Act =
   | 'enter' | 'wander' | 'rest' | 'sleep' | 'notice' | 'seek' | 'eat' | 'queue' | 'full' | 'pet' | 'want' | 'hop'
   | 'zoom' | 'held' | 'drop' | 'bonk' | 'cuddle' | 'chase' | 'flee' | 'bat' | 'wand' | 'puzzled' | 'napgo' | 'nap'
-  | 'wake' | 'leave' | 'bubble' | 'tobasket' | 'hopin' | 'inbasket' | 'hopout';
+  | 'wake' | 'leave' | 'bubble' | 'tobasket' | 'hopin' | 'inbasket' | 'hopout' | 'tomilk' | 'drink' | 'naphop';
 
 /** A kitten of the room. */
 export interface Pet {
@@ -70,8 +70,13 @@ export interface Pet {
   /** dress-up: what it wears (0 nothing, 1 bow, 2 flower crown, 3 party hat, 4 crown) and the cloth's tint 0..5 */
   dress: number;
   tint: number;
-  /** its spot in the nap pile (-1: none yet) */
+  /** its spot in the nap pile (-1: none yet), the nearest it has come to it, and where its hop over the others lands */
   spot: number;
+  napBest: number;
+  hopX: number;
+  hopZ: number;
+  /** the milk bowl it drinks from or goes to (its id, -1; its place there is `seat`) */
+  bowl: number;
   /** the basket it is in or going to (its id, -1) and its seat there; where a hop began */
   basket: number;
   seat: number;
@@ -99,6 +104,23 @@ export const BASKET_R = 0.9;
 const BASKET_FLOOR = 0.3;
 const BASKET_SEATS = 5;
 const BASKET_COLOURS = [8, 5, 3, 6, 7, 10];
+
+/** A bowl of milk on the table: up to five kittens lap round it; milk 1 full .. 0 empty. Seats hold kitten ids. */
+export interface RoomBowl {
+  id: number;
+  x: number;
+  z: number;
+  /** a pastel colour index for the stage (0..3) */
+  color: number;
+  milk: number;
+  /** when it landed or was filled again (the stage splashes) */
+  at: number;
+  seats: number[];
+  cells: number[];
+}
+/** a bowl's radius on the table */
+export const BOWL_R = 0.42;
+const BOWL_SEATS = 5;
 
 export interface Snack {
   id: number;
@@ -150,6 +172,8 @@ export type RoomEvent =
   | { type: 'finished'; x: number; z: number; small: boolean }
   /** a basket landed (on) or was taken away */
   | { type: 'basket'; x: number; z: number; on: boolean }
+  /** a bowl of milk landed or was filled again (on), or was taken away */
+  | { type: 'bowl'; x: number; z: number; on: boolean; refill: boolean }
   | { type: 'fx'; fx: string; x: number; z: number }
   /** a bubble popped (by a kitten: `batted`) */
   | { type: 'bubble'; x: number; y: number; z: number; batted: boolean }
@@ -215,6 +239,8 @@ export class Room {
   private nextBubble = 1;
   baskets: RoomBasket[] = [];
   private nextBasket = 1;
+  bowls: RoomBowl[] = [];
+  private nextBowl = 1;
   /** reduced motion: no stampede (they come at a trot), no zoomies (a hop instead) */
   calm = false;
   wand: { x: number; z: number } | null = null;
@@ -602,7 +628,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, spot: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -671,7 +697,7 @@ export class Room {
     p.dress = p.dress === kind ? 0 : kind;
     p.tint = tint;
     this.events.push({ type: 'dress', x: p.x, z: p.z, kind: p.dress });
-    if (p.act === 'nap' || p.act === 'napgo' || p.act === 'sleep' || p.act === 'held' || p.act === 'drop' || p.act === 'eat' || this.inBasket(p)) return true;
+    if (p.act === 'nap' || p.act === 'napgo' || p.act === 'sleep' || p.act === 'held' || p.act === 'drop' || p.act === 'eat' || p.act === 'drink' || this.inBasket(p)) return true;
     this.release(p);
     this.setAct(p, 'hop', 'hop_joy', 0.9);
     p.eyes = 1;
@@ -687,7 +713,7 @@ export class Room {
     const ks = this.kittens.filter((p) => p.act !== 'leave');
     for (let i = 0; i < ks.length && i < list.length; i++) {
       const v = list[i] | 0;
-      ks[i].dress = Math.max(0, Math.min(4, v >> 3));
+      ks[i].dress = Math.max(0, Math.min(8, v >> 3));
       ks[i].tint = v & 7;
     }
   }
@@ -763,6 +789,82 @@ export class Room {
     this.events.push({ type: 'basket', x: b.x, z: b.z, on: false });
   }
 
+  /** A bowl of milk where tapped (at most three: the oldest goes); on an empty bowl a refill, on a full one it goes. */
+  toggleBowl(x: number, z: number): 'placed' | 'removed' | 'refilled' | false {
+    for (const b of this.bowls) {
+      if (Math.hypot(b.x - x, b.z - z) >= BOWL_R + 0.12) continue;
+      if (b.milk < 0.05) {
+        b.milk = 1;
+        b.at = this.time;
+        this.events.push({ type: 'bowl', x: b.x, z: b.z, on: true, refill: true });
+        return 'refilled';
+      }
+      this.removeBowl(b);
+      return 'removed';
+    }
+    x = Math.max(this.minX + BOWL_R, Math.min(this.maxX - BOWL_R, x));
+    z = Math.max(this.minZ + BOWL_R, Math.min(this.maxZ - BOWL_R, z));
+    const cells: number[] = [];
+    const R = BOWL_R - this.cell * 0.2;
+    for (let i = 0; i < this.grid.length; i++) {
+      const cx = this.cellX(i % this.w);
+      const cz = this.cellZ(Math.floor(i / this.w));
+      if (Math.abs(cx - x) > R || Math.abs(cz - z) > R || Math.hypot(cx - x, cz - z) > R) continue;
+      if (this.grid[i]) return false; // on food or a basket
+      cells.push(i);
+    }
+    if (this.bowls.length >= 3) this.removeBowl(this.bowls[0]);
+    for (const i of cells) this.grid[i] = '#';
+    const id = this.nextBowl++;
+    this.bowls.push({ id, x, z, color: id % 4, milk: 1, at: this.time, seats: new Array<number>(BOWL_SEATS).fill(-1), cells });
+    this.gridVersion++;
+    this.outsideStale = true;
+    for (const p of this.kittens) if (!p.gone && p.act !== 'held' && p.act !== 'leave' && p.act !== 'enter' && !this.inBasket(p) && this.solid(p.x, p.z)) this.unstick(p);
+    this.events.push({ type: 'bowl', x, z, on: true, refill: false });
+    return 'placed';
+  }
+
+  private removeBowl(b: RoomBowl): void {
+    for (const id of b.seats) {
+      const p = id >= 0 ? this.byId(id) : null;
+      if (!p) continue;
+      this.leaveSeat(p);
+      this.decide(p);
+    }
+    for (const i of b.cells) if (this.grid[i] === '#') this.grid[i] = '';
+    this.bowls.splice(this.bowls.indexOf(b), 1);
+    this.gridVersion++;
+    this.outsideStale = true;
+    this.events.push({ type: 'bowl', x: b.x, z: b.z, on: false, refill: false });
+  }
+
+  private bowlById(id: number): RoomBowl | null {
+    for (const b of this.bowls) if (b.id === id) return b;
+    return null;
+  }
+
+  /** Where a kitten stands to drink at place i of a bowl: round its rim, facing the milk. */
+  private bowlSeat(b: RoomBowl, i: number, out: number[]): void {
+    const a = (i / BOWL_SEATS) * TAU + Math.PI / 2;
+    const d = BOWL_R + 0.3 * this.kh;
+    out[0] = b.x + Math.cos(a) * d;
+    out[1] = b.z + Math.sin(a) * d;
+  }
+
+  /** The nearest bowl within r with milk in it and a free place. */
+  private nearBowl(p: Pet, r: number): RoomBowl | null {
+    let best: RoomBowl | null = null;
+    let bd = r;
+    for (const b of this.bowls) {
+      const d = Math.hypot(b.x - p.x, b.z - p.z);
+      if (d < bd && b.milk > 0.05 && b.seats.includes(-1)) {
+        bd = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
   private basketById(id: number): RoomBasket | null {
     for (const b of this.baskets) if (b.id === id) return b;
     return null;
@@ -781,6 +883,12 @@ export class Room {
   }
 
   private leaveSeat(p: Pet): void {
+    if (p.bowl >= 0) {
+      const w = this.bowlById(p.bowl);
+      if (w && p.seat >= 0 && w.seats[p.seat] === p.id) w.seats[p.seat] = -1;
+      p.bowl = -1;
+      p.seat = -1;
+    }
     if (p.basket < 0) return;
     const b = this.basketById(p.basket);
     if (b && p.seat >= 0 && b.seats[p.seat] === p.id) b.seats[p.seat] = -1;
@@ -1111,22 +1219,35 @@ export class Room {
     this.events.push({ type: 'sound', id: 'vox.yawn' });
   }
 
-  /** On the way to the nap pile: one that cannot get to its spot in 8 s takes the free one nearest to where it is; after 30 s it curls up where it stands. */
+  /**
+   * On the way to the nap pile: one that stops getting nearer its spot for 0.6 s hops over the others toward it (at
+   * most two kitten heights a hop; a little overlap where it lands is fine), again until it is there.
+   */
   private napWalk(p: Pet, t: number): void {
-    while (this.napFirst < this.napTaken.length && this.napTaken[this.napFirst]) this.napFirst++;
     if (p.spot === -1) this.napClaim(p, t);
-    else if (t - p.waitAt > 6) {
-      if (p.spot >= 0) {
-        // its spot is out of reach (deep in the heap, the crowd in the way): the nearest open place at the heap's edge
-        this.napTaken[p.spot] = 0;
-        this.napFirst = Math.min(this.napFirst, p.spot);
-        this.napNook(p, t);
-      } else {
-        p.tx = p.x;
-        p.tz = p.z;
-        this.arrive(p);
+    const d = Math.hypot(p.tx - p.x, p.tz - p.z);
+    if (d < p.napBest - 0.05 * this.kh) {
+      p.napBest = d;
+      p.waitAt = t;
+    } else if (t - p.waitAt > 0.6 && d > 0.2 * this.kh) {
+      const len = Math.min(d, 2 * this.kh);
+      p.fromX = p.x;
+      p.fromZ = p.z;
+      p.fromY = p.y;
+      p.hopX = p.x + ((p.tx - p.x) / d) * len;
+      p.hopZ = p.z + ((p.tz - p.z) / d) * len;
+      // a hop lands on the table, never in food or a basket (then it walks on from where it is)
+      if (this.solid(p.hopX, p.hopZ)) {
+        p.waitAt = t;
         return;
       }
+      const tx = p.tx;
+      const tz = p.tz;
+      this.setAct(p, 'naphop', 'hop_in', 0.3 + 0.12 * (len / this.kh));
+      p.tx = tx;
+      p.tz = tz;
+      if (this.random() < 0.3) this.events.push({ type: 'sound', id: 'sfx.pounce' });
+      return;
     }
     if (t - p.at > 30) {
       p.tx = p.x;
@@ -1140,40 +1261,6 @@ export class Room {
     return p.act === 'nap' || (p.act === 'napgo' && p.spot !== -1 && Math.hypot(p.tx - p.x, p.tz - p.z) < 0.9 * this.kh);
   }
 
-  /** The nearest open place to p, 0.6 kitten heights from every other kitten of the nap (spot -2: a nook of its own). */
-  private napNook(p: Pet, t: number): void {
-    const R = 0.6 * this.kh;
-    for (let ring = 0; ring <= 12; ring++) {
-      const rr = ring * 0.3 * this.kh;
-      for (let k = 0; k < (ring ? 12 : 1); k++) {
-        const a = (k / 12) * TAU;
-        const x = p.x + Math.cos(a) * rr;
-        const z = p.z + Math.sin(a) * rr;
-        if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ || this.solid(x, z)) continue;
-        let ok = true;
-        for (const o of this.kittens) {
-          if (o === p || (o.act !== 'nap' && o.act !== 'napgo')) continue;
-          const ox = o.act === 'napgo' && o.spot !== -1 ? o.tx : o.x;
-          const oz = o.act === 'napgo' && o.spot !== -1 ? o.tz : o.z;
-          if ((ox - x) ** 2 + (oz - z) ** 2 < R * R) {
-            ok = false;
-            break;
-          }
-        }
-        if (!ok) continue;
-        p.spot = -2;
-        p.tx = x;
-        p.tz = z;
-        p.waitAt = t;
-        p.lookX = Math.atan2(this.napX - x, this.napZ - z);
-        return;
-      }
-    }
-    p.tx = p.x;
-    p.tz = p.z;
-    p.spot = -2;
-    p.waitAt = t;
-  }
 
   private napClaim(p: Pet, t: number): void {
     let j = -1;
@@ -1192,6 +1279,7 @@ export class Room {
     p.tx = this.napSx[j];
     p.tz = this.napSz[j];
     p.waitAt = t;
+    p.napBest = Math.hypot(p.tx - p.x, p.tz - p.z);
     const th = Math.atan2(this.napSz[j] - this.napZ, this.napSx[j] - this.napX);
     p.lookX = Math.atan2(-Math.cos(th), -Math.sin(th)) + ((j % 2 ? 1 : -1) * Math.PI) / 2;
   }
@@ -1209,6 +1297,11 @@ export class Room {
     }
     this.stepBall(dt);
     this.stepBubbles(dt);
+    for (const p of this.kittens) {
+      if (p.act !== 'drink') continue;
+      const b = this.bowlById(p.bowl);
+      if (b) b.milk = Math.max(0, b.milk - dt * 0.012);
+    }
     this.countDiners();
     for (const p of this.kittens) if (!p.gone) this.think(p);
     for (const p of this.kittens) if (!p.gone) this.move(p, dt);
@@ -1304,6 +1397,8 @@ export class Room {
       case 'eat':
         this.bite(p);
         return;
+      case 'naphop':
+        return;
       case 'napgo':
       case 'nap':
         if (!this.napping) this.decide(p);
@@ -1365,8 +1460,29 @@ export class Room {
         return;
       }
       case 'tobasket':
+      case 'tomilk':
         if (t >= p.until) this.decide(p);
         return;
+      case 'drink': {
+        const b = this.bowlById(p.bowl);
+        if (!b || b.milk <= 0.01) {
+          // the bowl is empty (or gone): it looks up, licking its lips
+          this.leaveSeat(p);
+          this.setAct(p, 'rest', 'look_up', 0.8);
+          return;
+        }
+        // lap, lap, lap
+        if (t - p.clipAt > 0.45) p.clipAt = t;
+        if (this.random() < 0.006) this.events.push({ type: 'sound', id: 'sfx.eat.cream' });
+        if (t >= p.until) {
+          p.tummy = Math.min(TUMMY, p.tummy + 2);
+          this.leaveSeat(p);
+          this.setAct(p, 'rest', this.random() < 0.5 ? 'full_sit' : 'look_up', 1 + this.random());
+          p.eyes = 1;
+          if (this.random() < 0.4) this.heart(p, false);
+        }
+        return;
+      }
       case 'hopin':
       case 'hopout':
         return;
@@ -1487,6 +1603,24 @@ export class Room {
         p.tx = Math.max(this.minX, Math.min(this.maxX, b.x + Math.cos(a) * (BASKET_R + 0.25 * this.kh)));
         p.tz = Math.max(this.minZ, Math.min(this.maxZ, b.z + Math.sin(a) * (BASKET_R + 0.25 * this.kh)));
         this.setAct(p, 'tobasket', full ? 'waddle' : 'scamper', 8);
+        p.speed = full ? WALK : TROT;
+        return;
+      }
+    }
+    // a bowl of milk near by with a free place: a drink (more often with an empty belly)
+    if (this.bowls.length && this.random() < (p.tummy < 3 ? 0.35 : 0.15)) {
+      const b = this.nearBowl(p, 5);
+      if (b) {
+        const s = b.seats.indexOf(-1);
+        b.seats[s] = p.id;
+        p.bowl = b.id;
+        p.seat = s;
+        this.bowlSeat(b, s, this.pt);
+        p.tx = this.pt[0];
+        p.tz = this.pt[1];
+        p.lookX = b.x;
+        p.lookZ = b.z;
+        this.setAct(p, 'tomilk', full ? 'waddle' : 'scamper', 8);
         p.speed = full ? WALK : TROT;
         return;
       }
@@ -1783,7 +1917,7 @@ export class Room {
   private move(p: Pet, dt: number): void {
     const t = this.time;
     const moving =
-      p.act === 'enter' || p.act === 'wander' || p.act === 'seek' || p.act === 'zoom' || p.act === 'flee' || p.act === 'napgo' || p.act === 'tobasket' ||
+      p.act === 'enter' || p.act === 'wander' || p.act === 'seek' || p.act === 'zoom' || p.act === 'flee' || p.act === 'napgo' || p.act === 'tobasket' || p.act === 'tomilk' ||
       ((p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'chase' || p.act === 'leave' || p.act === 'bubble') && p.clip === 'scamper') ||
       (p.act === 'wand' && p.clip !== 'wiggle') || (p.act === 'bonk' && p.step === 0);
     if (p.act === 'held') {
@@ -1792,6 +1926,25 @@ export class Room {
     }
     if (p.act === 'drop') {
       p.y = Math.max(0, p.y - dt * 6);
+      return;
+    }
+    if (p.act === 'naphop') {
+      const u = Math.min(1, (this.time - p.at) / (p.until - p.at));
+      p.x = p.fromX + (p.hopX - p.fromX) * u;
+      p.z = p.fromZ + (p.hopZ - p.fromZ) * u;
+      p.y = Math.sin(Math.PI * u) * 0.6 * this.kh;
+      p.yaw += turn(p.yaw, Math.atan2(p.hopX - p.fromX, p.hopZ - p.fromZ)) * Math.min(1, dt * 12);
+      if (u >= 1) {
+        p.y = 0;
+        if (Math.hypot(p.tx - p.x, p.tz - p.z) < 0.1 * this.kh) {
+          p.act = 'napgo';
+          this.arrive(p);
+        } else {
+          this.setAct(p, 'napgo', 'waddle', 30);
+          p.napBest = Math.hypot(p.tx - p.x, p.tz - p.z);
+          p.waitAt = this.time;
+        }
+      }
       return;
     }
     if (p.act === 'hopin' || p.act === 'hopout') {
@@ -1833,7 +1986,7 @@ export class Room {
     }
     if (!moving) {
       // sitting, eating, sleeping: turn toward what it looks at
-      if (p.act === 'eat' || p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'full' || p.act === 'pet') {
+      if (p.act === 'eat' || p.act === 'drink' || p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'full' || p.act === 'pet') {
         const a = Math.atan2(p.lookX - p.x, p.lookZ - p.z);
         if (p.act !== 'pet' && p.act !== 'full') p.yaw += turn(p.yaw, a) * Math.min(1, dt * 8);
       }
@@ -1848,7 +2001,7 @@ export class Room {
     const reach =
       p.act === 'chase' ? 0.32 * this.kh + 0.17
         : p.act === 'wand' ? 0.25 * this.kh
-          : p.act === 'seek' ? 0.12 * this.kh
+          : p.act === 'seek' || p.act === 'tomilk' ? 0.12 * this.kh
             : p.act === 'queue' ? 0.45 * this.kh
               : p.act === 'want' || p.act === 'wander' || p.act === 'tobasket' ? 0.25 * this.kh
                 : 0.04 * this.kh;
@@ -2030,6 +2183,19 @@ export class Room {
       case 'leave':
         p.gone = true;
         return;
+      case 'tomilk': {
+        const w = this.bowlById(p.bowl);
+        if (!w || w.milk <= 0.05 || p.seat < 0 || w.seats[p.seat] !== p.id || Math.hypot(p.tx - p.x, p.tz - p.z) > 0.3 * this.kh) {
+          this.decide(p);
+          return;
+        }
+        p.x = p.tx;
+        p.z = p.tz;
+        this.setAct(p, 'drink', 'nibble', 3 + this.random() * 3);
+        p.eyes = 2;
+        this.events.push({ type: 'sound', id: 'sfx.eat.cream' });
+        return;
+      }
       case 'tobasket': {
         const b = this.basketById(p.basket);
         if (b && p.seat >= 0 && b.seats[p.seat] === p.id) this.hopIn(p, b, p.seat);
@@ -2117,11 +2283,11 @@ export class Room {
     }
     const S = 0.8 * this.kh;
     const weight = (p: Pet) =>
-      p.act === 'eat' || p.act === 'nap' || p.act === 'held' || p.act === 'drop' || p.act === 'bonk' || p.act === 'pet' ? 0
+      p.act === 'eat' || p.act === 'drink' || p.act === 'nap' || p.act === 'held' || p.act === 'drop' || p.act === 'bonk' || p.act === 'pet' ? 0
         : p.act === 'seek' ? 0.15
           : p.act === 'sleep' || p.act === 'cuddle' ? 0.3
             : 1;
-    const onTable = (p: Pet) => p.act !== 'held' && p.act !== 'leave' && !this.inBasket(p) && (p.act !== 'enter' || (p.x >= this.minX && p.x <= this.maxX));
+    const onTable = (p: Pet) => p.act !== 'held' && p.act !== 'leave' && p.act !== 'naphop' && !this.inBasket(p) && (p.act !== 'enter' || (p.x >= this.minX && p.x <= this.maxX));
     for (let i = 0; i < ks.length; i++) {
       const p = ks[i];
       if (p.gone || !onTable(p)) continue;

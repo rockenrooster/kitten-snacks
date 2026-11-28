@@ -23,7 +23,10 @@ import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
 import type { LevelData } from './levels.ts';
-import { type Room, TUMMY } from './playroom.ts';
+import { BOWL_R, type Room, TUMMY } from './playroom.ts';
+
+/** the milk bowls' glazes: pink, mint, sky, butter */
+const BOWL_TINTS = [0xffb3cf, 0x9fe6cf, 0xa9d6ff, 0xffe39a];
 import type { Toys } from '../assets/art/toys.ts';
 import { TUNING } from './tuning.ts';
 
@@ -2011,6 +2014,7 @@ export class Stage {
     this.cushions.count = 0;
     this.toys.count = 0;
     this.toys.bubbles = 0;
+    this.toys.bowls = 0;
 
     if (lv && ctrl && dir && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam')) {
       const lanes = lv.lanes.length;
@@ -2970,6 +2974,13 @@ export class Stage {
     let nb = 0;
     for (const q of room.bubbles) this.toys.setBubble(nb++, q.x, q.y, q.z, q.r, q.id);
     this.toys.bubbles = nb;
+    // milk bowls: a bounce when one lands or is filled again
+    let nw = 0;
+    for (const w of room.bowls) {
+      const u = room.time - w.at;
+      this.toys.setBowl(nw++, w.x, w.z, BOWL_R, BOWL_TINTS[w.color], w.milk, 1 + (u < 1.2 ? 0.18 * Math.exp(-6 * u) * Math.cos(15 * u) : 0));
+    }
+    this.toys.bowls = nw;
     if (room.wand && this.time - this.wandFxAt > 0.05) {
       this.wandFxAt = this.time;
       this.fxAt('fx.sparkle', room.wand.x, 0.3, room.wand.z, 0xfff1a6, 0.55);

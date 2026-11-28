@@ -106,7 +106,7 @@ test('nap: everyone curls up in one pile, off the snacks; a second press wakes t
 });
 
 // Owner, 2026-11-28: "the kittens were clipping through each other ... the getting to the nap pile is the problem".
-test('nap: on the way to the pile kittens never pass through each other, and all of them lie down', () => {
+test('nap: on the way to the pile kittens never pass through each other (a blocked one hops over), and each lies in its own spot', () => {
   for (const n of [12, 40]) {
     const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 3 });
     r.setCount(n, true);
@@ -127,6 +127,8 @@ test('nap: on the way to the pile kittens never pass through each other, and all
     }
     assert.ok(through <= 5, `${n} kittens: ${through} frames of two walkers in each other`);
     assert.equal(r.kittens.filter((p) => p.act === 'nap').length, n, `${n} kittens: not all in the pile after 20 s`);
+    // each in its own spot (a blocked one hops over the others to get there)
+    assert.equal(r.kittens.filter((p) => p.spot < 0 || Math.hypot(p.x - p.tx, p.z - p.tz) > 0.15 * r.kh).length, 0, `${n} kittens: some not at their own spot`);
   }
 });
 
@@ -257,6 +259,29 @@ test('baskets: kittens hop in and snooze, nobody walks through one, a tap takes 
   run(r, 1, false);
   assert.equal(r.kittens.filter((p) => p.act === 'inbasket' || p.act === 'hopin').length, 0);
   assert.equal(r.grid.filter((g) => g === '#').length, 0);
+});
+
+test('milk bowl: kittens trot over and lap at it, the milk goes down, an empty bowl fills again, a full one goes', () => {
+  const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 12 });
+  r.setCount(12, true);
+  run(r, 2, false);
+  assert.equal(r.toggleBowl(0, -2), 'placed');
+  const b = r.bowls[0];
+  let most = 0;
+  for (let s = 0; s < 40; s++) {
+    const a = run(r, 1);
+    assert.equal(a.inside, 0, 'a kitten walked into the bowl');
+    most = Math.max(most, r.kittens.filter((p) => p.act === 'drink').length);
+    for (const p of r.kittens) if (p.act === 'drink') assert.ok(Math.hypot(p.x - b.x, p.z - b.z) < 0.9, 'a drinker away from the bowl');
+  }
+  assert.ok(most >= 2, `only ${most} drank at once`);
+  assert.ok(b.milk < 1, 'no milk went');
+  b.milk = 0;
+  assert.equal(r.toggleBowl(b.x, b.z), 'refilled');
+  assert.equal(b.milk, 1);
+  assert.equal(r.toggleBowl(b.x, b.z), 'removed');
+  run(r, 1, false);
+  assert.equal(r.kittens.filter((p) => p.act === 'drink' || p.act === 'tomilk').length, 0);
 });
 
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {

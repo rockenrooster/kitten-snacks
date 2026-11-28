@@ -80,11 +80,49 @@ void main(){
   fragColor = vec4(finish(col, vWorld).rgb, clamp(0.06 + ring * 0.78 + glint * 0.9, 0.0, 0.95));
 }`;
 
+const BOWL_VS = /* glsl */ `${GLSL_HEAD_VS}
+in vec3 position; in vec3 normal;
+in vec4 iPos;   // world x, y, z; radius
+in vec4 iCol;   // colour; squash (the bounce when it lands)
+out vec3 vWorld; out vec3 vNormal; out vec3 vLocal; out vec3 vCol;
+void main(){
+  vec3 p = position * vec3(1.0 / sqrt(iCol.w), iCol.w, 1.0 / sqrt(iCol.w));
+  vWorld = iPos.xyz + p * iPos.w;
+  vNormal = normal;
+  vLocal = position;
+  vCol = iCol.rgb;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}`;
+
+const BOWL_FS = /* glsl */ `${GLSL_HEAD_FS}
+${GLSL_LIGHT}
+in vec3 vWorld; in vec3 vNormal; in vec3 vLocal; in vec3 vCol;
+uniform float uMilk;
+void main(){
+  Surf su; su.n = normalize(vNormal); su.wrap = 0.4; su.trans = 0.0; su.rim = 0.3; su.ao = 1.0;
+  if (uMilk > 0.5) {
+    // milk: creamy, glossy, a slow ripple
+    float rip = sin(length(vLocal.xz) * 18.0 - uTime * 3.0) * 0.04;
+    su.n = normalize(vec3(rip * vLocal.x, 1.0, rip * vLocal.z));
+    su.albedo = vec3(1.0, 0.985, 0.95); su.shin = 60.0; su.spec = 0.6; su.refl = 0.25; su.trans = 0.3; su.transCol = vec3(1.0);
+  } else {
+    // glazed pottery: its colour, a white rim and a white band round its middle
+    float white = max(step(0.36, vLocal.y), step(0.2, vLocal.y) * step(vLocal.y, 0.25) * step(0.9, length(vLocal.xz)));
+    su.albedo = mix(vCol, vec3(1.0, 0.97, 0.93), white);
+    su.shin = 50.0; su.spec = 0.5; su.refl = 0.2; su.transCol = su.albedo;
+  }
+  fragColor = finish(shade(su, vWorld), vWorld);
+}`;
+
 export interface Toys {
   readonly object3d: THREE.Object3D;
   count: number;
   /** Soap bubbles drawn this frame. */
   bubbles: number;
+  /** Milk bowls drawn this frame. */
+  bowls: number;
+  /** A bowl: its middle on the table, radius, colour, how full (0..1) and its squash (1 at rest). */
+  setBowl(i: number, x: number, z: number, r: number, color: number, milk: number, squash: number): void;
   /** A bubble: its middle, radius, and a number that sets its wobble and colours. */
   setBubble(i: number, x: number, y: number, z: number, r: number, seed: number): void;
   /** A yarn ball: its middle, radius, and its roll (an axis and an angle). */
@@ -141,12 +179,55 @@ export function createToys(look: Look, capacity = 4): Toys {
   const bMesh = new THREE.Mesh(bGeo, bMat);
   bMesh.frustumCulled = false;
   bMesh.renderOrder = 2;
+  // milk bowls: a glazed bowl (turned on a lathe) and the milk's surface, at its level
+  const BOWLS = 4;
+  const prof = [[0, 0], [0.72, 0], [0.92, 0.08], [1.0, 0.24], [1.02, 0.38], [0.97, 0.42], [0.9, 0.39], [0.84, 0.22], [0.7, 0.12], [0, 0.12]]
+    .map(([x, y]) => new THREE.Vector2(x, y));
+  const wBase = new THREE.LatheGeometry(prof, look.tier === 'low' ? 16 : 28);
+  wBase.deleteAttribute('uv');
+  const mBase = new THREE.CircleGeometry(1, look.tier === 'low' ? 16 : 28).rotateX(-Math.PI / 2);
+  mBase.deleteAttribute('uv');
+  const ring = (base: THREE.BufferGeometry, milk: boolean) => {
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = base.index;
+    for (const k of ['position', 'normal']) g.setAttribute(k, base.getAttribute(k));
+    const p = new THREE.InstancedBufferAttribute(new Float32Array(BOWLS * 4), 4);
+    const c = new THREE.InstancedBufferAttribute(new Float32Array(BOWLS * 4), 4);
+    p.setUsage(THREE.DynamicDrawUsage);
+    c.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iPos', p);
+    g.setAttribute('iCol', c);
+    g.instanceCount = 0;
+    const mat = new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3, vertexShader: BOWL_VS, fragmentShader: BOWL_FS,
+      uniforms: { ...look.uniforms, uMilk: { value: milk ? 1 : 0 } }, defines: { ...look.defines },
+    });
+    const m = new THREE.Mesh(g, mat);
+    m.frustumCulled = false;
+    return { g, p, c, mat, m };
+  };
+  const bowl = ring(wBase, false);
+  const milk = ring(mBase, true);
+  const bowlDepth = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: BOWL_VS, fragmentShader: GLSL_DEPTH_FS, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 });
+  look.addCaster(bowl.m, bowlDepth);
+  const tint = new THREE.Color();
   const group = new THREE.Group();
-  group.add(mesh, bMesh);
+  group.add(mesh, bMesh, bowl.m, milk.m);
   const toys: Toys = {
     object3d: group,
     count: 0,
     bubbles: 0,
+    bowls: 0,
+    setBowl(i, x, z, r, color, level, squash) {
+      if (i >= BOWLS) return;
+      tint.set(color);
+      bowl.p.setXYZW(i, x, 0, z, r);
+      bowl.c.setXYZW(i, tint.r, tint.g, tint.b, squash);
+      // the milk's surface: from the bowl's floor to just under its rim, as wide as the bowl is there
+      const y = (0.13 + 0.23 * level) * r * squash;
+      milk.p.setXYZW(i, x, y, z, level > 0.01 ? (0.72 + 0.16 * level) * r : 0);
+      milk.c.setXYZW(i, 1, 1, 1, 1);
+    },
     setBubble(i, x, y, z, r, seed) {
       if (i >= BUBBLES) return;
       iBub.setXYZW(i, x, y, z, r);
@@ -163,12 +244,17 @@ export function createToys(look: Look, capacity = 4): Toys {
       geo.instanceCount = Math.min(toys.count, capacity);
       iPos.needsUpdate = iRot.needsUpdate = true;
       bGeo.instanceCount = Math.min(toys.bubbles, BUBBLES);
+      bowl.g.instanceCount = milk.g.instanceCount = Math.min(toys.bowls, BOWLS);
+      if (toys.bowls) bowl.p.needsUpdate = bowl.c.needsUpdate = milk.p.needsUpdate = milk.c.needsUpdate = true;
       if (bGeo.instanceCount) iBub.needsUpdate = iSeed.needsUpdate = true;
     },
     dispose() {
       look.removeCaster(mesh);
       geo.dispose(); base.dispose(); material.dispose(); depth.dispose();
       bGeo.dispose(); bBase.dispose(); bMat.dispose();
+      look.removeCaster(bowl.m);
+      for (const o of [bowl, milk]) { o.g.dispose(); o.mat.dispose(); }
+      wBase.dispose(); mBase.dispose(); bowlDepth.dispose();
     },
   };
   return toys;
