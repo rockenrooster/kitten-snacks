@@ -105,6 +105,31 @@ test('nap: everyone curls up in one pile, off the snacks; a second press wakes t
   assert.equal(r.kittens.filter((p) => p.act === 'nap' || p.act === 'napgo').length, 0);
 });
 
+// Owner, 2026-11-28: "the kittens were clipping through each other ... the getting to the nap pile is the problem".
+test('nap: on the way to the pile kittens never pass through each other, and all of them lie down', () => {
+  for (const n of [12, 40]) {
+    const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 3 });
+    r.setCount(n, true);
+    run(r, 2, false);
+    r.nap(true);
+    let through = 0;
+    for (let i = 0; i < 60 * 20; i++) {
+      r.update(1 / 60);
+      r.events.length = 0;
+      const ks = r.kittens;
+      for (let a = 0; a < ks.length; a++) {
+        for (let b = a + 1; b < ks.length; b++) {
+          const p = ks[a];
+          const q = ks[b];
+          if (p.act === 'napgo' && q.act === 'napgo' && Math.hypot(p.x - q.x, p.z - q.z) < 0.35 * r.kh) through++;
+        }
+      }
+    }
+    assert.ok(through <= 5, `${n} kittens: ${through} frames of two walkers in each other`);
+    assert.equal(r.kittens.filter((p) => p.act === 'nap').length, n, `${n} kittens: not all in the pile after 20 s`);
+  }
+});
+
 test('the count follows the buttons; new kittens run in, the ones taken away trot off', () => {
   const r = room(12);
   r.setCount(40);

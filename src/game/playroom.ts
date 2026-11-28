@@ -70,6 +70,8 @@ export interface Pet {
   /** dress-up: what it wears (0 nothing, 1 bow, 2 flower crown, 3 party hat, 4 crown) and the cloth's tint 0..5 */
   dress: number;
   tint: number;
+  /** its spot in the nap pile (-1: none yet) */
+  spot: number;
   /** the basket it is in or going to (its id, -1) and its seat there; where a hop began */
   basket: number;
   seat: number;
@@ -221,6 +223,11 @@ export class Room {
   napX = 0;
   napZ = 0;
   napAt = -10;
+  /** the nap pile's spots (inner ones first), which are taken, and the first free one */
+  private napSx = new Float64Array(0);
+  private napSz = new Float64Array(0);
+  private napTaken = new Uint8Array(0);
+  private napFirst = 0;
   events: RoomEvent[] = [];
   private nextId = 1;
   private nextSnack = 1;
@@ -595,7 +602,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, waitAt: 0, dress: 0, tint: 0, spot: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -1079,20 +1086,114 @@ export class Room {
     this.napX = cx;
     this.napZ = cz;
     this.napAt = this.time;
-    list.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
-    list.forEach((p, j) => {
-      const th = j * 2.39996;
+    // the heap's spots, inner ones first; a kitten claims one when it reaches the heap's edge (napWalk)
+    const n = list.length;
+    this.napSx = new Float64Array(n);
+    this.napSz = new Float64Array(n);
+    this.napTaken = new Uint8Array(n);
+    this.napFirst = 0;
+    for (let j = 0; j < n; j++) {
       const rho = 0.372 * this.kh * Math.sqrt(j + 0.35);
+      this.napSx[j] = cx + Math.cos(j * 2.39996) * rho;
+      this.napSz[j] = cz + Math.sin(j * 2.39996) * rho;
+    }
+    // the nearest first, each takes the free spot nearest to it (the heap covers much of the table: short walks, on
+    // their own side)
+    for (const p of list) {
       this.release(p);
       this.setAct(p, 'napgo', 'waddle', 30);
       p.speed = TROT;
-      p.tx = cx + Math.cos(th) * rho;
-      p.tz = cz + Math.sin(th) * rho;
-      p.lookX = Math.atan2(-Math.cos(th), -Math.sin(th)) + ((j % 2 ? 1 : -1) * Math.PI) / 2;
-      p.step = j;
+      p.spot = -1;
+      p.step = 0;
       p.eyes = 2;
-    });
+      this.napClaim(p, this.time);
+    }
     this.events.push({ type: 'sound', id: 'vox.yawn' });
+  }
+
+  /** On the way to the nap pile: one that cannot get to its spot in 8 s takes the free one nearest to where it is; after 30 s it curls up where it stands. */
+  private napWalk(p: Pet, t: number): void {
+    while (this.napFirst < this.napTaken.length && this.napTaken[this.napFirst]) this.napFirst++;
+    if (p.spot === -1) this.napClaim(p, t);
+    else if (t - p.waitAt > 6) {
+      if (p.spot >= 0) {
+        // its spot is out of reach (deep in the heap, the crowd in the way): the nearest open place at the heap's edge
+        this.napTaken[p.spot] = 0;
+        this.napFirst = Math.min(this.napFirst, p.spot);
+        this.napNook(p, t);
+      } else {
+        p.tx = p.x;
+        p.tz = p.z;
+        this.arrive(p);
+        return;
+      }
+    }
+    if (t - p.at > 30) {
+      p.tx = p.x;
+      p.tz = p.z;
+      this.arrive(p);
+    }
+  }
+
+  /** Asleep in the nap pile, or at its own spot settling in. */
+  private settling(p: Pet): boolean {
+    return p.act === 'nap' || (p.act === 'napgo' && p.spot !== -1 && Math.hypot(p.tx - p.x, p.tz - p.z) < 0.9 * this.kh);
+  }
+
+  /** The nearest open place to p, 0.6 kitten heights from every other kitten of the nap (spot -2: a nook of its own). */
+  private napNook(p: Pet, t: number): void {
+    const R = 0.6 * this.kh;
+    for (let ring = 0; ring <= 12; ring++) {
+      const rr = ring * 0.3 * this.kh;
+      for (let k = 0; k < (ring ? 12 : 1); k++) {
+        const a = (k / 12) * TAU;
+        const x = p.x + Math.cos(a) * rr;
+        const z = p.z + Math.sin(a) * rr;
+        if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ || this.solid(x, z)) continue;
+        let ok = true;
+        for (const o of this.kittens) {
+          if (o === p || (o.act !== 'nap' && o.act !== 'napgo')) continue;
+          const ox = o.act === 'napgo' && o.spot !== -1 ? o.tx : o.x;
+          const oz = o.act === 'napgo' && o.spot !== -1 ? o.tz : o.z;
+          if ((ox - x) ** 2 + (oz - z) ** 2 < R * R) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) continue;
+        p.spot = -2;
+        p.tx = x;
+        p.tz = z;
+        p.waitAt = t;
+        p.lookX = Math.atan2(this.napX - x, this.napZ - z);
+        return;
+      }
+    }
+    p.tx = p.x;
+    p.tz = p.z;
+    p.spot = -2;
+    p.waitAt = t;
+  }
+
+  private napClaim(p: Pet, t: number): void {
+    let j = -1;
+    let bd = Infinity;
+    for (let k = 0; k < this.napTaken.length; k++) {
+      if (this.napTaken[k]) continue;
+      const d = (this.napSx[k] - p.x) ** 2 + (this.napSz[k] - p.z) ** 2;
+      if (d < bd) {
+        bd = d;
+        j = k;
+      }
+    }
+    if (j < 0) return;
+    this.napTaken[j] = 1;
+    p.spot = j;
+    p.tx = this.napSx[j];
+    p.tz = this.napSz[j];
+    p.waitAt = t;
+    const th = Math.atan2(this.napSz[j] - this.napZ, this.napSx[j] - this.napX);
+    p.lookX = Math.atan2(-Math.cos(th), -Math.sin(th)) + ((j % 2 ? 1 : -1) * Math.PI) / 2;
   }
 
   // ---- the step ----------------------------------------------------------------------------------------
@@ -1206,6 +1307,7 @@ export class Room {
       case 'napgo':
       case 'nap':
         if (!this.napping) this.decide(p);
+        else if (p.act === 'napgo') this.napWalk(p, t);
         else if (p.act === 'nap' && t >= p.until) {
           if (p.clip === 'snuggle') {
             p.clip = 'curl_sleep';
@@ -1852,6 +1954,11 @@ export class Room {
         p.eyes = 1;
         return;
       case 'napgo':
+        // at the middle without a spot yet (rare): it claims one first
+        if (p.spot === -1 && this.napping && this.time - p.at < 30) {
+          this.napClaim(p, this.time);
+          if (p.spot >= 0) return;
+        }
         this.setAct(p, 'nap', 'snuggle', 1.0);
         if (!this.solid(p.tx, p.tz)) {
           p.x = p.tx;
@@ -2029,16 +2136,20 @@ export class Room {
             const q = ks[j];
             if (q.gone || !onTable(q)) continue;
             if ((p.act === 'cuddle' && p.partner === q.id) || (p.act === 'bonk' && p.partner === q.id)) continue;
-            if ((p.act === 'nap' || p.act === 'napgo') && (q.act === 'nap' || q.act === 'napgo')) continue;
+            // the heap itself may squish (soft, cuddly): kittens lying down or settling into their spots let each other
+            // in; on the way there they keep apart and step round the sleepers
+            if (this.settling(p) && this.settling(q)) continue;
             const dx = q.x - p.x;
             const dz = q.z - p.z;
             const d2 = dx * dx + dz * dz;
-            if (d2 >= S * S) continue;
+            // nap time: closer, as they press into the heap (soft and squishy, never head-on through each other)
+            const Sp = (p.act === 'napgo' || p.act === 'nap') && (q.act === 'napgo' || q.act === 'nap') ? 0.55 * this.kh : S;
+            if (d2 >= Sp * Sp) continue;
             const d = Math.sqrt(d2) || 1e-4;
             const wp = weight(p);
             const wq = weight(q);
             if (wp + wq <= 0) continue;
-            const o = Math.min(S - d, 0.06 * this.kh * 4);
+            const o = Math.min(Sp - d, 0.06 * this.kh * 4);
             const ux = d2 > 1e-8 ? dx / d : Math.cos(i * 2.4);
             const uz = d2 > 1e-8 ? dz / d : Math.sin(i * 2.4);
             const sp = (o * wp) / (wp + wq);
