@@ -23,6 +23,8 @@ import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
 import type { LevelData } from './levels.ts';
+import { type Room, TUMMY } from './playroom.ts';
+import type { Toys } from '../assets/art/toys.ts';
 import { TUNING } from './tuning.ts';
 
 const LANE_ROWS = 4;
@@ -138,7 +140,7 @@ const TITLE_Z = 1.2;
 const v = new THREE.Vector3();
 const w2 = new THREE.Vector3();
 
-export type StageMode = 'play' | 'win' | 'jam' | 'title' | 'album' | 'empty';
+export type StageMode = 'play' | 'win' | 'jam' | 'title' | 'album' | 'empty' | 'playroom';
 
 
 export class Stage {
@@ -155,6 +157,11 @@ export class Stage {
   private mama!: Critters;
   private baskets!: Baskets;
   private cushions!: Cushions;
+  private toys!: Toys;
+  /** the Playroom (docs/12_PLAYROOM.md) while it is shown, the version of its snacks laid out, the wand's last sparkle */
+  playroom: Room | null = null;
+  private roomVersion = -1;
+  private wandFxAt = 0;
   private badges!: Badges;
   vfx!: Vfx;
 
@@ -338,7 +345,8 @@ export class Stage {
     this.cushions = ASSETS['sys.cushions'](this.look);
     this.badges = ASSETS['sys.badges']();
     this.vfx = ASSETS['sys.vfx'](this.look);
-    this.scene.add(this.ground.object3d, this.blocks.object3d, this.beans.object3d, this.mama.object3d, this.baskets.object3d, this.cushions.object3d, this.vfx.object3d);
+    this.toys = ASSETS['sys.toys'](this.look);
+    this.scene.add(this.ground.object3d, this.blocks.object3d, this.beans.object3d, this.mama.object3d, this.baskets.object3d, this.cushions.object3d, this.toys.object3d, this.vfx.object3d);
     this.look.overlay.add(this.badges.object3d);
     this.setWorldId = 0;
     this.applyWorld(this.world);
@@ -357,6 +365,7 @@ export class Stage {
     this.cushions.dispose();
     this.badges.dispose();
     this.vfx.dispose();
+    this.toys.dispose();
     this.set?.dispose();
     this.set = null;
     this.look.dispose();
@@ -448,6 +457,7 @@ export class Stage {
       this.sad = -1;
       this.mamaSays('loaf');
     }
+    if (m === 'playroom') this.mamaSays('loaf');
     if (m === 'jam') {
       this.mamaSays('comfort');
       this.sad = -1;
@@ -1961,6 +1971,9 @@ export class Stage {
     let nk = 0;
     let nc = 0;
     this.badges.begin();
+    // (a level sets these again; elsewhere none are drawn)
+    this.cushions.count = 0;
+    this.toys.count = 0;
 
     if (lv && ctrl && dir && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam')) {
       const lanes = lv.lanes.length;
@@ -2126,6 +2139,8 @@ export class Stage {
 
       // ---- the win: zoomies, then a cuddle pile ----
       if (this.mode === 'win') nk = this.celebrate(nk);
+    } else if (this.mode === 'playroom' && this.playroom) {
+      nk = this.roomScene(nk);
     } else if (this.mode === 'title' || this.mode === 'album') {
       if (this.mode === 'title') this.baskets.set(nb++, 0, 0, TITLE_Z, 10, 1 + 0.02 * Math.sin(this.time * 1.3), 2.6);
       nk = this.titleScene(nk);
@@ -2133,6 +2148,7 @@ export class Stage {
     this.baskets.count = nb;
     this.baskets.commit();
     this.cushions.commit();
+    this.toys.commit();
     this.beans.count = nk;
     this.beans.commit();
 
@@ -2159,6 +2175,13 @@ export class Stage {
       this.camera.fov = 26 / Math.min(1, this.aspect * 1.6);
       this.camera.aspect = this.aspect;
       this.camera.updateProjectionMatrix();
+    } else if (this.mode === 'playroom') {
+      // the board in the middle of the screen, as wide as in a level
+      frameCamera(this.camera, this.aspect);
+      const p = THREE.MathUtils.degToRad(LAYOUT.pitchDeg);
+      v.set(0, 0, LAYOUT.pictureZ + 0.9);
+      this.camera.position.set(v.x, v.y + LAYOUT.distance * Math.sin(p), v.z + LAYOUT.distance * Math.cos(p));
+      this.camera.lookAt(v);
     } else if (this.time - this.introAt < 1.8 && !this.reducedMotion) {
       // a new chapter: the camera glides down from Mama to the board (juice 51)
       const u = (this.time - this.introAt) / 1.8;
@@ -2777,6 +2800,102 @@ export class Stage {
   }
 
   /** Album / title helper: which sleeping kitten is under the finger. */
+  // ---- the Playroom (docs/12_PLAYROOM.md) ----------------------------------------------------------
+
+  /** Shows the room: its table in the world's look, its snacks, its kittens. */
+  showRoom(room: Room, world: number): void {
+    this.playroom = room;
+    this.ctrl = null;
+    this.dir = null;
+    this.level = { n: 0, id: 'room', name: 'Playroom', world, w: room.w, h: room.h, rows: room.rows(), materials: room.materials, lanes: [], solution: [] } as unknown as LevelData;
+    this.applyWorld(world);
+    this.roomPicture();
+    this.ground.setPicture(this.blocks.w, this.blocks.h, this.blocks.cell, this.blocks.occupancy);
+    this.ground.setTray(0);
+    this.ground.setLanes(0);
+    this.kh = room.kh;
+    this.setMode('playroom');
+  }
+
+  /** Leaves the room (the title takes the stage). */
+  hideRoom(): void {
+    this.playroom = null;
+  }
+
+  /** The room's snacks laid out again; the cells `fresh` (a snack that just landed) drop in. */
+  roomPicture(fresh?: number[]): void {
+    const room = this.playroom;
+    if (!room || !this.level) return;
+    const rows = room.rows();
+    this.level.rows = rows;
+    this.level.materials = room.materials as LevelData['materials'];
+    this.blocks.setPicture(rows, room.materials as LevelData['materials'], { time: this.time, cvd: this.cvd });
+    this.blocks.setSymbols(this.symbols);
+    this.roomVersion = room.gridVersion;
+    if (fresh && !this.reducedMotion) fresh.forEach((i, k) => this.blocks.restore(i % room.w, Math.floor(i / room.w), this.time + Math.min(0.25, k * 0.003)));
+  }
+
+  /** A snack crumbles away (the oldest of seven): its blocks pop, crumbs fly. */
+  roomCrumble(cells: number[]): void {
+    const room = this.playroom;
+    if (!room || !this.level) return;
+    cells.forEach((i, k) => {
+      const x = i % room.w;
+      const y = Math.floor(i / room.w);
+      this.blocks.pop(x, y, this.time + k * 0.004);
+      if (k % 6 === 0) this.fxAtCell('fx.crumbs', x, y, 0xe8c9a0, 0.8);
+    });
+  }
+
+  /** A point on the table under the finger (at kitten height), or null. */
+  tablePoint(cssX: number, cssY: number, cssW: number, cssH: number): { x: number; z: number } | null {
+    const p = this.ray(cssX, cssY, cssW, cssH, 0.22);
+    return p ? { x: p.x, z: p.z } : null;
+  }
+
+  /** The room's kittens, the yarn ball and the wand's sparkles. */
+  private roomScene(nk: number): number {
+    const room = this.playroom!;
+    if (room.gridVersion !== this.roomVersion) this.roomPicture();
+    const kh = room.kh;
+    const scamper = this.beans.clips.scamper?.duration ?? 0.32;
+    const waddle = this.beans.clips.waddle?.duration ?? 0.6;
+    const cs = this.cs;
+    for (const p of room.kittens) {
+      if (nk >= this.beans.capacity) break;
+      cs.x = p.x;
+      cs.y = p.y;
+      cs.z = p.z;
+      cs.yaw = p.yaw;
+      cs.scale = kh;
+      cs.color = p.color;
+      cs.full = Math.min(1, p.tummy / TUMMY);
+      cs.eyes = p.eyes >= 0 ? p.eyes : undefined;
+      cs.blend = 0;
+      cs.clipB = undefined;
+      cs.clip = p.clip;
+      const info = this.beans.clips[p.clip];
+      // the scamper and the waddle by the distance covered (the feet never slide); loops out of step with each other
+      if (p.clip === 'scamper') cs.time = (p.dist / (TUNING.stride * kh)) * scamper + (p.id % 7) * 0.05;
+      else if (p.clip === 'waddle') cs.time = (p.dist / (TUNING.stride * 0.6 * kh)) * waddle;
+      else cs.time = room.time - p.clipAt + (info?.loop ? (p.id % 13) * 0.29 : 0);
+      this.beans.set(nk++, cs);
+    }
+    const b = room.ball;
+    if (b) {
+      const r = 0.17;
+      const sp = Math.hypot(b.vx, b.vz);
+      // it rolls about the axis across its way
+      this.toys.setYarn(0, b.x, r, b.z, r, sp > 1e-3 ? b.vz / sp : 1, sp > 1e-3 ? -b.vx / sp : 0, b.spin);
+      this.toys.count = 1;
+    }
+    if (room.wand && this.time - this.wandFxAt > 0.05) {
+      this.wandFxAt = this.time;
+      this.fxAt('fx.sparkle', room.wand.x, 0.3, room.wand.z, 0xfff1a6, 0.55);
+    }
+    return nk;
+  }
+
   pickTitleKitten(cssX: number, cssY: number, cssW: number, cssH: number): number {
     const p = this.ray(cssX, cssY, cssW, cssH, 0.3);
     if (!p) return -1;

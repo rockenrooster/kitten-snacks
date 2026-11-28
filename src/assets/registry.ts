@@ -19,6 +19,7 @@ import { RIGS, type Tier } from './art/lighting.ts';
 import { type Look, createLook } from './art/look.ts';
 import { createBadges, createBaskets, createCushions } from './art/props.ts';
 import { createSet } from './art/sets.ts';
+import { createToys } from './art/toys.ts';
 import { type FxId, createVfx } from './art/vfx.ts';
 import levels from './levels/levels.json';
 import { PICTURES } from './levels/pictures.ts';
@@ -34,6 +35,8 @@ export const ASSETS = {
   'sys.mama': (look: Look) => createCritters(look, 'mama', 1),
   'sys.baskets': (look: Look, capacity = 64) => createBaskets(look, capacity),
   'sys.cushions': (look: Look) => createCushions(look),
+  /** the Playroom's yarn ball (docs/12_PLAYROOM.md) */
+  'sys.toys': (look: Look) => createToys(look),
   'sys.badges': () => createBadges(),
   'sys.ground': (look: Look) => createGround(look),
   'sys.vfx': (look: Look) => createVfx(look),

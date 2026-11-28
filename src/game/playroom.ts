@@ -1,0 +1,1438 @@
+/**
+ * The Playroom (docs/12_PLAYROOM.md; owner, 2026-11-28: "play with as many kittens as we want and feed them snacks and
+ * other cute and adorable things ... over the top cutesy"). A sandbox of kittens on the table, as a pure simulation: no
+ * three.js, no clock, no Math.random (a seeded generator), stepped once a frame by main.ts.
+ *
+ * The stage draws `kittens` (position, heading, clip and when it began, the distance walked for the scamper and waddle
+ * cycles), the snacks from `rows()` through the game's block field, and the yarn ball. main.ts passes the touches in and
+ * turns `events` into sounds, effects and buzzes.
+ *
+ * Coordinates are the table's: x across, z toward the player, the room's 40 x 40 cell grid centred on (0, cz).
+ */
+
+export const ROOM_W = 40;
+export const ROOM_H = 40;
+/** blocks a kitten eats to be full (its belly is round at 8) */
+export const TUMMY = 8;
+
+export type Act =
+  | 'enter' | 'wander' | 'rest' | 'sleep' | 'notice' | 'seek' | 'eat' | 'queue' | 'full' | 'pet' | 'want' | 'hop'
+  | 'zoom' | 'held' | 'drop' | 'bonk' | 'cuddle' | 'chase' | 'flee' | 'bat' | 'wand' | 'puzzled' | 'napgo' | 'nap'
+  | 'wake' | 'leave';
+
+/** A kitten of the room. */
+export interface Pet {
+  id: number;
+  color: number;
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+  act: Act;
+  /** when the act began, and when it ends (or the next decision) */
+  at: number;
+  until: number;
+  /** where it is going */
+  tx: number;
+  tz: number;
+  /** its pace while moving, kitten heights a second */
+  speed: number;
+  /** the distance it has walked (the stage plays the scamper and waddle by it, so feet never slide) */
+  dist: number;
+  /** the clip and when it began (its time is now - clipAt; for the scamper and waddle the stage uses `dist`) */
+  clip: string;
+  clipAt: number;
+  /** eye override (EYES ids: 1 happy, 2 sleepy, 4 wide), or -1 to follow the clip */
+  eyes: number;
+  /** blocks eaten lately */
+  tummy: number;
+  /** the cell of the block it is eating or going for, -1 */
+  block: number;
+  /** the other kitten of a bonk, a cuddle or a chase, -1 */
+  partner: number;
+  /** where it looks while sitting (a point), and the sub-step of a bite */
+  lookX: number;
+  lookZ: number;
+  step: number;
+  /** last time a heart came off it (petting is rate-limited) */
+  heartAt: number;
+  gone: boolean;
+}
+
+export interface Snack {
+  id: number;
+  /** its picture's middle, and a radius round all its blocks */
+  x: number;
+  z: number;
+  r: number;
+  blocks: number;
+  born: number;
+}
+
+export interface Ball {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  /** turned so far (the stage rolls the yarn by it) */
+  spin: number;
+}
+
+/** What happened this step, for sounds and effects (main.ts). */
+export type RoomEvent =
+  | { type: 'pop'; cx: number; cy: number; letter: string }
+  | { type: 'land'; x: number; z: number; cells: number[] }
+  | { type: 'crumble'; cells: number[] }
+  | { type: 'heart'; x: number; z: number; big: boolean }
+  | { type: 'zzz'; x: number; z: number }
+  | { type: 'sound'; id: string; delay?: number }
+  | { type: 'bonk'; x: number; z: number }
+  | { type: 'bat'; x: number; z: number }
+  | { type: 'sparkle'; x: number; z: number }
+  | { type: 'buzz'; ms: number };
+
+/** A seeded generator (mulberry32). */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const TAU = Math.PI * 2;
+/** shortest signed turn from heading a to b */
+const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+/** Run, trot and walk paces, kitten heights a second (the run pace is the game's: 6.5). */
+const RUN = 6.5;
+const TROT = 2.6;
+const WALK = 1.6;
+const ZOOM = 9;
+
+export interface RoomOptions {
+  /** the middle of the room on the table (z) */
+  cz: number;
+  /** cell size and kitten height, world units */
+  cell: number;
+  kh: number;
+  /** the most kittens (300; 120 on LOW) */
+  cap: number;
+  seed?: number;
+  /** colours the new kittens take in turn (1..12) */
+  colours?: number[];
+}
+
+export class Room {
+  readonly w = ROOM_W;
+  readonly h = ROOM_H;
+  readonly cell: number;
+  readonly kh: number;
+  readonly cz: number;
+  readonly cap: number;
+  /** the room's own clock, seconds */
+  time = 0;
+  kittens: Pet[] = [];
+  /** the snack blocks: a letter per cell ('' empty), the snack each belongs to, the kitten that claimed it (0 none) */
+  readonly grid: string[];
+  readonly owner: Int32Array;
+  readonly claim: Int32Array;
+  readonly snacks = new Map<number, Snack>();
+  /** materials by letter, for the block field (the last snack's win) */
+  readonly materials: Record<string, string> = {};
+  /** grows whenever blocks are added or cleared at once: the stage then lays the picture out again */
+  gridVersion = 0;
+  ball: Ball | null = null;
+  wand: { x: number; z: number } | null = null;
+  napping = false;
+  events: RoomEvent[] = [];
+  private nextId = 1;
+  private nextSnack = 1;
+  private random: () => number;
+  private colours: number[];
+  private colourAt = 0;
+  private bonkAt = -10;
+  /** a block of every kitten's tummy is digested every 20 s */
+  private digest = 0;
+  private bucket = new Map<number, number[]>();
+  private readonly minX: number;
+  private readonly maxX: number;
+  private readonly minZ: number;
+  private readonly maxZ: number;
+
+  constructor(o: RoomOptions) {
+    this.cell = o.cell;
+    this.kh = o.kh;
+    this.cz = o.cz;
+    this.cap = o.cap;
+    this.random = rng(o.seed ?? 7);
+    this.colours = o.colours ?? [1, 8, 3, 5, 9, 2, 6, 10, 4, 7, 11, 12];
+    this.grid = new Array<string>(this.w * this.h).fill('');
+    this.owner = new Int32Array(this.w * this.h);
+    this.claim = new Int32Array(this.w * this.h);
+    const m = 0.35 * o.kh;
+    this.minX = -(this.w / 2) * o.cell + m;
+    this.maxX = (this.w / 2) * o.cell - m;
+    this.minZ = o.cz - (this.h / 2) * o.cell + m;
+    this.maxZ = o.cz + (this.h / 2) * o.cell - m;
+  }
+
+  // ---- the grid --------------------------------------------------------------------------------------
+
+  /** World position of cell (cx, cy). */
+  cellX(cx: number): number {
+    return (cx - (this.w - 1) / 2) * this.cell;
+  }
+  cellZ(cy: number): number {
+    return this.cz + (cy - (this.h - 1) / 2) * this.cell;
+  }
+  /** The cell under (x, z), or -1 off the grid. */
+  cellAt(x: number, z: number): number {
+    const cx = Math.round(x / this.cell + (this.w - 1) / 2);
+    const cy = Math.round((z - this.cz) / this.cell + (this.h - 1) / 2);
+    return cx < 0 || cy < 0 || cx >= this.w || cy >= this.h ? -1 : cy * this.w + cx;
+  }
+  private solid(x: number, z: number): boolean {
+    const c = this.cellAt(x, z);
+    return c >= 0 && this.grid[c] !== '';
+  }
+
+  /** The room's snacks as a picture for the block field. */
+  rows(): string[] {
+    const out: string[] = [];
+    for (let y = 0; y < this.h; y++) {
+      let r = '';
+      for (let x = 0; x < this.w; x++) r += this.grid[y * this.w + x] || '.';
+      out.push(r);
+    }
+    return out;
+  }
+
+  /**
+   * A snack (a picture's rows, '.' empty) lands with its middle at (x, z). At most six on the table: the oldest crumbles
+   * away. Returns false when nothing of it fits (it fell on other snacks or off the table).
+   */
+  dropSnack(rows: string[], materials: Record<string, string>, x: number, z: number): boolean {
+    const ph = rows.length;
+    const pw = rows[0].length;
+    const c = this.cellAt(Math.max(this.minX, Math.min(this.maxX, x)), Math.max(this.minZ, Math.min(this.maxZ, z)));
+    if (c < 0) return false;
+    const x0 = (c % this.w) - (pw >> 1);
+    const y0 = Math.floor(c / this.w) - (ph >> 1);
+    const id = this.nextSnack++;
+    const cells: number[] = [];
+    let sx = 0;
+    let sz = 0;
+    for (let y = 0; y < ph; y++) {
+      for (let xx = 0; xx < pw; xx++) {
+        const ch = rows[y][xx];
+        if (ch === '.') continue;
+        const gx = x0 + xx;
+        const gy = y0 + y;
+        if (gx < 0 || gy < 0 || gx >= this.w || gy >= this.h) continue;
+        const i = gy * this.w + gx;
+        if (this.grid[i]) continue;
+        this.grid[i] = ch;
+        this.owner[i] = id;
+        this.claim[i] = 0;
+        cells.push(i);
+        sx += this.cellX(gx);
+        sz += this.cellZ(gy);
+      }
+    }
+    if (!cells.length) return false;
+    Object.assign(this.materials, materials);
+    const mx = sx / cells.length;
+    const mz = sz / cells.length;
+    let r = 0;
+    for (const i of cells) r = Math.max(r, Math.hypot(this.cellX(i % this.w) - mx, this.cellZ(Math.floor(i / this.w)) - mz));
+    this.snacks.set(id, { id, x: mx, z: mz, r: r + this.cell * 0.75, blocks: cells.length, born: this.time });
+    this.gridVersion++;
+    this.outsideStale = true;
+    this.events.push({ type: 'land', x: mx, z: mz, cells });
+    // kittens it landed on hop off; the oldest snack crumbles if there are too many
+    for (const p of this.kittens) if (!p.gone && this.solid(p.x, p.z)) this.unstick(p);
+    if (this.snacks.size > 6) {
+      let oldest: Snack | null = null;
+      for (const s of this.snacks.values()) if (!oldest || s.born < oldest.born) oldest = s;
+      if (oldest) this.removeSnack(oldest.id);
+    }
+    // everyone hungry notices, the nearest first; the room stampedes
+    for (const p of this.kittens) {
+      if (p.gone || p.act === 'held' || p.act === 'drop' || p.act === 'leave' || p.act === 'enter' || this.napping) continue;
+      if (p.tummy >= TUMMY - 2) continue;
+      const d = Math.hypot(p.x - mx, p.z - mz);
+      const delay = 0.08 + d * 0.05 + this.random() * 0.25 + (p.act === 'sleep' ? 0.8 + this.random() : 0);
+      if (p.act === 'sleep' && this.random() < 0.5) continue;
+      this.setAct(p, 'notice', p.act === 'sleep' ? 'stretch' : 'look_up', delay + 0.3);
+      p.eyes = 4;
+      p.lookX = mx;
+      p.lookZ = mz;
+      p.until = this.time + delay + 0.3;
+    }
+    return true;
+  }
+
+  /** A snack crumbles away (too many on the table). */
+  private removeSnack(id: number): void {
+    const cells: number[] = [];
+    for (let i = 0; i < this.grid.length; i++) {
+      if (this.owner[i] !== id || !this.grid[i]) continue;
+      this.grid[i] = '';
+      this.owner[i] = 0;
+      this.claim[i] = 0;
+      cells.push(i);
+    }
+    this.snacks.delete(id);
+    if (cells.length) this.events.push({ type: 'crumble', cells });
+    this.gridVersion++;
+    this.outsideStale = true;
+    for (const p of this.kittens) if (p.block >= 0 && !this.grid[p.block]) this.decide(p);
+  }
+
+  /** Everything off the table (the room closes or the player clears it). */
+  clearSnacks(): void {
+    for (const id of [...this.snacks.keys()]) this.removeSnack(id);
+  }
+
+  /** cells of open table connected to the room's edge (not a hole inside a snack); remade when blocks change */
+  private outside = new Uint8Array(ROOM_W * ROOM_H);
+  private outsideStale = true;
+  private queueFill = new Int32Array(ROOM_W * ROOM_H);
+
+  private flood(): void {
+    this.outsideStale = false;
+    const out = this.outside;
+    out.fill(0);
+    const q = this.queueFill;
+    let head = 0;
+    let tail = 0;
+    const push = (i: number) => {
+      if (out[i] || this.grid[i]) return;
+      out[i] = 1;
+      q[tail++] = i;
+    };
+    for (let x = 0; x < this.w; x++) {
+      push(x);
+      push((this.h - 1) * this.w + x);
+    }
+    for (let y = 0; y < this.h; y++) {
+      push(y * this.w);
+      push(y * this.w + this.w - 1);
+    }
+    while (head < tail) {
+      const i = q[head++];
+      const x = i % this.w;
+      const y = (i - x) / this.w;
+      if (x > 0) push(i - 1);
+      if (x < this.w - 1) push(i + 1);
+      if (y > 0) push(i - this.w);
+      if (y < this.h - 1) push(i + this.w);
+    }
+  }
+
+  /** A block a kitten can reach: an empty side on the open table. Returns that side's direction 0..3, or -1. */
+  private openSide(i: number): number {
+    if (this.outsideStale) this.flood();
+    const x = i % this.w;
+    const y = Math.floor(i / this.w);
+    const free = (gx: number, gy: number) => gx >= 0 && gy >= 0 && gx < this.w && gy < this.h && this.outside[gy * this.w + gx] === 1;
+    if (free(x, y + 1)) return 2; // toward the player first: faces are seen
+    if (free(x - 1, y)) return 3;
+    if (free(x + 1, y)) return 1;
+    if (free(x, y - 1)) return 0;
+    return -1;
+  }
+
+  /** Where a kitten stands to eat block i from its open side. */
+  private standPoint(i: number, side: number, out: number[]): void {
+    const x = this.cellX(i % this.w);
+    const z = this.cellZ(Math.floor(i / this.w));
+    const d = this.cell * 0.5 + 0.3 * this.kh;
+    out[0] = x + (side === 1 ? d : side === 3 ? -d : 0);
+    out[1] = z + (side === 2 ? d : side === 0 ? -d : 0);
+  }
+
+  /** The nearest free block a kitten at (x, z) can eat, of any snack; -1 none. Claims it. */
+  private claimBlock(p: Pet): boolean {
+    let best = -1;
+    let bestD = Infinity;
+    let bestSide = -1;
+    const sp = this.pt;
+    // look at the snacks nearest first: their blocks only
+    for (const s of this.snacks.values()) {
+      const ds = Math.hypot(p.x - s.x, p.z - s.z) - s.r;
+      if (ds > bestD) continue;
+      const cx0 = Math.max(0, Math.floor((s.x - s.r) / this.cell + (this.w - 1) / 2));
+      const cx1 = Math.min(this.w - 1, Math.ceil((s.x + s.r) / this.cell + (this.w - 1) / 2));
+      const cy0 = Math.max(0, Math.floor((s.z - s.r - this.cz) / this.cell + (this.h - 1) / 2));
+      const cy1 = Math.min(this.h - 1, Math.ceil((s.z + s.r - this.cz) / this.cell + (this.h - 1) / 2));
+      for (let cy = cy0; cy <= cy1; cy++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const i = cy * this.w + cx;
+          if (!this.grid[i] || this.owner[i] !== s.id || (this.claim[i] && this.claim[i] !== p.id)) continue;
+          const side = this.openSide(i);
+          if (side < 0) continue;
+          this.standPoint(i, side, sp);
+          if (this.crowded(sp[0], sp[1], p.id)) continue;
+          const d = Math.hypot(sp[0] - p.x, sp[1] - p.z);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+            bestSide = side;
+          }
+        }
+      }
+    }
+    if (best < 0) return false;
+    if (p.block >= 0 && this.claim[p.block] === p.id) this.claim[p.block] = 0;
+    this.claim[best] = p.id;
+    p.block = best;
+    this.standPoint(best, bestSide, sp);
+    p.tx = sp[0];
+    p.tz = sp[1];
+    p.lookX = this.cellX(best % this.w);
+    p.lookZ = this.cellZ(Math.floor(best / this.w));
+    return true;
+  }
+
+  /** Another kitten eats from (x, z) already (two would stand in one another). */
+  private crowded(x: number, z: number, self: number): boolean {
+    // eaters and kittens on their way to eat, by where they stand to eat (not where they are now)
+    const r = 0.82 * this.kh;
+    for (const o of this.kittens) {
+      if (o.id === self || (o.act !== 'eat' && o.act !== 'seek') || o.block < 0) continue;
+      const dx = o.tx - x;
+      const dz = o.tz - z;
+      if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+  }
+
+  private pt = [0, 0];
+
+  // ---- the crowd -------------------------------------------------------------------------------------
+
+  /** How many kittens there are (not counting ones leaving). */
+  get count(): number {
+    let n = 0;
+    for (const p of this.kittens) if (!p.gone && p.act !== 'leave') n++;
+    return n;
+  }
+
+  /**
+   * Brings the room to n kittens: new ones tumble in from the sides (`here`: they are in the room already, spread
+   * out, as when it opens), the newest ones wave and trot off.
+   */
+  setCount(n: number, here = false): void {
+    n = Math.max(1, Math.min(this.cap, Math.round(n)));
+    let have = this.count;
+    while (have < n) {
+      const p = this.spawn();
+      if (here) this.placeInside(p);
+      have++;
+    }
+    for (let i = this.kittens.length - 1; i >= 0 && have > n; i--) {
+      const p = this.kittens[i];
+      if (p.gone || p.act === 'leave') continue;
+      this.leave(p);
+      have--;
+    }
+  }
+
+  private spawn(): Pet {
+    const side = this.random() < 0.5 ? -1 : 1;
+    const z = this.minZ + this.random() * (this.maxZ - this.minZ);
+    const x = side * (this.maxX + 0.9);
+    const p: Pet = {
+      id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
+      act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
+      eyes: -1, tummy: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, gone: false,
+    };
+    this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
+    this.kittens.push(p);
+    if (this.kittens.length % 4 === 1) this.events.push({ type: 'sound', id: this.random() < 0.5 ? 'vox.chirp' : 'vox.mew.short' });
+    return p;
+  }
+
+  /** Somewhere free on the table, a kitten's width from the others (as far as it goes), sitting or wandering. */
+  private placeInside(p: Pet): void {
+    const S = 0.85 * this.kh;
+    let bx = 0;
+    let bz = this.cz;
+    let bd = -1;
+    for (let k = 0; k < 24; k++) {
+      const x = this.minX + 0.3 + this.random() * (this.maxX - this.minX - 0.6);
+      const z = this.minZ + 0.3 + this.random() * (this.maxZ - this.minZ - 0.6);
+      if (this.solid(x, z)) continue;
+      let near = Infinity;
+      for (const o of this.kittens) if (o !== p && !o.gone) near = Math.min(near, Math.hypot(o.x - x, o.z - z));
+      if (near > bd) {
+        bd = near;
+        bx = x;
+        bz = z;
+      }
+      if (near >= S * 1.6) break;
+    }
+    p.x = bx;
+    p.z = bz;
+    p.yaw = this.random() * TAU;
+    p.until = this.time + this.random() * 2;
+    this.setAct(p, 'rest', this.random() < 0.3 ? 'curl_sleep' : 'idle', this.random() * 2.5);
+  }
+
+  private leave(p: Pet): void {
+    this.release(p);
+    this.setAct(p, 'leave', 'hop_joy', 20);
+    p.tx = p.x < 0 ? this.minX - 1.5 : this.maxX + 1.5;
+    p.tz = p.z;
+    p.speed = 4;
+  }
+
+  // ---- touch -----------------------------------------------------------------------------------------
+
+  /** The kitten nearest (x, z) within reach r, or null. */
+  pick(x: number, z: number, r = 0.5): Pet | null {
+    let best: Pet | null = null;
+    let bd = r;
+    for (const p of this.kittens) {
+      if (p.gone || p.act === 'leave') continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** A pet: it purrs; the kittens near by come for theirs. */
+  pet(p: Pet): void {
+    if (p.act === 'held' || p.act === 'drop') return;
+    const was = p.act;
+    this.release(p);
+    if (this.napping && was === 'nap') {
+      // a sleepy purr where it lies
+      this.heart(p, false);
+      p.until = this.time + 3;
+      return;
+    }
+    this.setAct(p, 'pet', 'pet', 1.6);
+    p.eyes = 1;
+    this.heart(p, true);
+    this.events.push({ type: 'sound', id: 'vox.purr' }, { type: 'buzz', ms: 12 });
+    let n = 0;
+    for (const q of this.near(p.x, p.z, 2.6)) {
+      const o = this.kittens[q];
+      if (o === p || n >= 6 || !this.idle(o)) continue;
+      n++;
+      const a = Math.atan2(o.z - p.z, o.x - p.x);
+      this.freePoint(p.x + Math.cos(a) * 0.75 * this.kh, p.z + Math.sin(a) * 0.75 * this.kh, o);
+      this.setAct(o, 'want', 'scamper', 4 + this.random() * 2);
+      o.speed = TROT;
+      o.lookX = p.x;
+      o.lookZ = p.z;
+    }
+  }
+
+  /** The finger strokes over (x, z): kittens under it purr, hearts trail. */
+  stroke(x: number, z: number): void {
+    for (const q of this.near(x, z, 0.45)) {
+      const p = this.kittens[q];
+      if (p.act === 'held' || p.act === 'drop' || p.act === 'leave' || p.act === 'enter') continue;
+      if (p.act !== 'pet' && p.act !== 'nap') {
+        this.release(p);
+        this.setAct(p, 'pet', 'pet', 1.0);
+        p.eyes = 1;
+      } else p.until = Math.max(p.until, this.time + 0.8);
+      if (this.time - p.heartAt > 0.35) {
+        this.heart(p, false);
+        this.events.push({ type: 'buzz', ms: 6 });
+        if (this.random() < 0.25) this.events.push({ type: 'sound', id: 'vox.purr' });
+      }
+    }
+  }
+
+  /** Tap on the floor with the hand: "here, kitty kitty". The kittens near by trot over and sit looking up. */
+  call(x: number, z: number): void {
+    let n = 0;
+    const list = this.near(x, z, 4).map((q) => this.kittens[q]).filter((o) => this.idle(o) || o.act === 'sleep');
+    list.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    for (const o of list) {
+      if (n >= 16) break;
+      if (o.act === 'sleep' && this.random() < 0.6) continue;
+      n++;
+      const a = this.random() * TAU;
+      const r = (0.6 + Math.sqrt(n) * 0.32) * this.kh;
+      this.freePoint(x + Math.cos(a) * r, z + Math.sin(a) * r, o);
+      this.setAct(o, 'want', 'scamper', 4 + this.random() * 3);
+      o.speed = TROT + 1;
+      o.lookX = x;
+      o.lookZ = z;
+    }
+    if (n) this.events.push({ type: 'sound', id: 'vox.chirp' });
+  }
+
+  /** A double tap: a happy hop; a third: zoomies round the table. */
+  hop(p: Pet, zoomies: boolean): void {
+    if (p.act === 'held' || p.act === 'drop') return;
+    this.release(p);
+    if (zoomies) {
+      this.setAct(p, 'zoom', 'zoomies', 2.6);
+      p.speed = ZOOM;
+      this.zoomTarget(p);
+      this.events.push({ type: 'sound', id: 'vox.trill' });
+    } else {
+      this.setAct(p, 'hop', 'hop_joy', 1.0);
+      p.eyes = 1;
+      this.events.push({ type: 'sound', id: 'vox.chirp' }, { type: 'buzz', ms: 10 });
+    }
+  }
+
+  /** Picked up (a long press): it dangles from the finger. */
+  lift(p: Pet): void {
+    this.release(p);
+    this.setAct(p, 'held', 'look_down', 1e9);
+    p.eyes = 4;
+    this.events.push({ type: 'sound', id: 'vox.squeak' }, { type: 'buzz', ms: 18 });
+  }
+
+  /** The finger carries the held kitten to (x, z). */
+  carry(p: Pet, x: number, z: number): void {
+    if (p.act !== 'held') return;
+    const nx = Math.max(this.minX, Math.min(this.maxX, x));
+    const nz = Math.max(this.minZ, Math.min(this.maxZ, z));
+    const dx = nx - p.x;
+    if (Math.abs(dx) > 1e-4) p.yaw += turn(p.yaw, dx > 0 ? Math.PI / 2 : -Math.PI / 2) * 0.1;
+    p.x = nx;
+    p.z = nz;
+  }
+
+  /** Let go: it drops, tumbles and shakes itself off. */
+  letGo(p: Pet): void {
+    if (p.act !== 'held') return;
+    this.setAct(p, 'drop', 'look_down', 0.25);
+    if (this.solid(p.x, p.z)) this.unstick(p);
+  }
+
+  /** The yarn ball rolls toward (x, z) (it appears there first, if there is none). */
+  rollBall(x: number, z: number): void {
+    const b = this.ball;
+    if (!b) {
+      this.ball = { x: Math.max(this.minX, Math.min(this.maxX, x)), z: Math.max(this.minZ, Math.min(this.maxZ, z)), vx: 0, vz: 0, spin: 0 };
+      this.events.push({ type: 'sparkle', x, z }, { type: 'sound', id: 'sfx.treat' });
+      return;
+    }
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) return;
+    const v = Math.min(7, 1.6 + d * 1.5);
+    b.vx = (dx / d) * v;
+    b.vz = (dz / d) * v;
+    this.events.push({ type: 'sound', id: 'sfx.peek' });
+  }
+
+  /** The sparkle wand: a dot at (x, z) while the finger is down; null when it lifts. */
+  setWand(x: number, z: number): void {
+    this.wand = { x: Math.max(this.minX, Math.min(this.maxX, x)), z: Math.max(this.minZ, Math.min(this.maxZ, z)) };
+  }
+  endWand(): void {
+    if (!this.wand) return;
+    this.wand = null;
+    for (const p of this.kittens) {
+      if (p.act !== 'wand') continue;
+      this.setAct(p, 'puzzled', 'look_up', 0.9 + this.random() * 0.6);
+      p.eyes = 4;
+    }
+  }
+
+  /** Nap time: everyone curls up in one pile in the middle; again, and they wake. */
+  nap(on: boolean): void {
+    if (on === this.napping) return;
+    this.napping = on;
+    if (!on) {
+      for (const p of this.kittens) {
+        if (p.gone || (p.act !== 'nap' && p.act !== 'napgo')) continue;
+        this.setAct(p, 'wake', 'stretch', 0.6 + this.random() * 1.2);
+        p.eyes = 2;
+      }
+      return;
+    }
+    this.release(null);
+    // spots of one round heap, the inner ones for the nearest kittens (they lie down first)
+    const list = this.kittens.filter((p) => !p.gone && p.act !== 'leave' && p.act !== 'held');
+    // the middle of the table, or the open place furthest from every snack
+    const R = 0.372 * this.kh * Math.sqrt(list.length + 0.35) + 0.5 * this.kh;
+    let cx = 0;
+    let cz = this.cz;
+    let best = -Infinity;
+    for (let k = 0; k < 49; k++) {
+      const x = k === 0 ? 0 : this.minX + R + ((k % 7) / 6) * Math.max(0, this.maxX - this.minX - 2 * R);
+      const z = k === 0 ? this.cz : this.minZ + R + (Math.floor(k / 7) / 6) * Math.max(0, this.maxZ - this.minZ - 2 * R);
+      let clear = Infinity;
+      for (const sn of this.snacks.values()) clear = Math.min(clear, Math.hypot(x - sn.x, z - sn.z) - sn.r - R);
+      const score = Math.min(clear, 0) * 100 - Math.hypot(x, z - this.cz) * (clear >= 0 ? 1 : 0);
+      if (score > best) {
+        best = score;
+        cx = x;
+        cz = z;
+      }
+    }
+    list.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+    list.forEach((p, j) => {
+      const th = j * 2.39996;
+      const rho = 0.372 * this.kh * Math.sqrt(j + 0.35);
+      this.release(p);
+      this.setAct(p, 'napgo', 'waddle', 30);
+      p.speed = TROT;
+      p.tx = cx + Math.cos(th) * rho;
+      p.tz = cz + Math.sin(th) * rho;
+      p.lookX = Math.atan2(-Math.cos(th), -Math.sin(th)) + ((j % 2 ? 1 : -1) * Math.PI) / 2;
+      p.step = j;
+      p.eyes = 2;
+    });
+    this.events.push({ type: 'sound', id: 'vox.yawn' });
+  }
+
+  // ---- the step ----------------------------------------------------------------------------------------
+
+  /** One step of dt seconds. */
+  update(dt: number): void {
+    dt = Math.min(dt, 0.1);
+    this.time += dt;
+    this.digest += dt;
+    if (this.digest >= 20) {
+      this.digest = 0;
+      for (const p of this.kittens) if (p.tummy > 0 && p.act !== 'eat') p.tummy--;
+    }
+    this.stepBall(dt);
+    for (const p of this.kittens) if (!p.gone) this.think(p);
+    for (const p of this.kittens) if (!p.gone) this.move(p, dt);
+    // the gone ones leave the list (rarely; no allocation in a normal frame), then the buckets are made for the
+    // separation and for the touches until the next step
+    let gone = false;
+    for (const p of this.kittens) if (p.gone) gone = true;
+    if (gone) this.kittens = this.kittens.filter((p) => !p.gone);
+    this.separate();
+  }
+
+  private stepBall(dt: number): void {
+    const b = this.ball;
+    if (!b) return;
+    const f = Math.exp(-1.4 * dt);
+    b.vx *= f;
+    b.vz *= f;
+    let nx = b.x + b.vx * dt;
+    let nz = b.z + b.vz * dt;
+    if (nx < this.minX || nx > this.maxX) {
+      b.vx = -b.vx * 0.7;
+      nx = Math.max(this.minX, Math.min(this.maxX, nx));
+    }
+    if (nz < this.minZ || nz > this.maxZ) {
+      b.vz = -b.vz * 0.7;
+      nz = Math.max(this.minZ, Math.min(this.maxZ, nz));
+    }
+    // it bounces off snacks
+    if (this.solid(nx, b.z)) {
+      b.vx = -b.vx * 0.6;
+      nx = b.x;
+    }
+    if (this.solid(nx, nz)) {
+      b.vz = -b.vz * 0.6;
+      nz = b.z;
+    }
+    b.spin += Math.hypot(nx - b.x, nz - b.z) / 0.17;
+    b.x = nx;
+    b.z = nz;
+  }
+
+  /** Decisions: an act ran out, or something better came up. */
+  private think(p: Pet): void {
+    const t = this.time;
+    switch (p.act) {
+      case 'held':
+        return;
+      case 'drop':
+        if (t >= p.until) {
+          p.y = 0;
+          this.setAct(p, 'rest', 'tumble', 0.6 + 0.8);
+          this.events.push({ type: 'sound', id: 'sfx.tumble' });
+          if (this.random() < 0.6) this.events.push({ type: 'sound', id: 'vox.mew.short', delay: 0.15 });
+        }
+        return;
+      case 'notice':
+        if (t >= p.until) {
+          p.eyes = -1;
+          if (!this.claimBlock(p)) this.queue(p);
+          else this.setAct(p, 'seek', 'scamper', 6);
+          p.speed = RUN;
+        }
+        return;
+      case 'seek':
+        if (p.block < 0 || !this.grid[p.block] || t >= p.until) {
+          // its block went, or it cannot get there: give the spot up and look again (or wait)
+          if (p.block >= 0 && this.claim[p.block] === p.id) this.claim[p.block] = 0;
+          p.block = -1;
+          if (t >= p.until || !this.claimBlock(p)) this.queue(p);
+          else p.until = t + 6;
+        }
+        return;
+      case 'queue':
+        if (t >= p.until) {
+          if (this.snacks.size && p.tummy < TUMMY && this.claimBlock(p)) {
+            this.setAct(p, 'seek', 'scamper', 8);
+            p.speed = RUN;
+          } else if (this.snacks.size && p.tummy < TUMMY) {
+            // still no room: it bounces on its toes where it is (now and then a little shuffle closer)
+            this.setAct(p, 'queue', this.random() < 0.15 ? 'look_up' : 'wiggle', 0.5 + this.random() * 0.9);
+          } else this.decide(p);
+        }
+        return;
+      case 'eat':
+        this.bite(p);
+        return;
+      case 'napgo':
+      case 'nap':
+        if (!this.napping) this.decide(p);
+        else if (p.act === 'nap' && t >= p.until) {
+          if (p.clip === 'snuggle') {
+            p.clip = 'curl_sleep';
+            p.clipAt = t;
+          }
+          p.until = t + 2.5 + this.random() * 3;
+          if (this.random() < 0.3) this.events.push({ type: 'zzz', x: p.x, z: p.z });
+        }
+        return;
+      case 'wand':
+        if (!this.wand) {
+          this.setAct(p, 'puzzled', 'look_up', 1);
+          return;
+        }
+        if (t >= p.until) {
+          // crouch, wiggle, pounce at the dot
+          if (p.clip === 'wiggle') {
+            this.setAct(p, 'wand', 'pounce', 0.26);
+            p.act = 'wand';
+            p.speed = RUN * 1.4;
+            p.tx = this.wand.x;
+            p.tz = this.wand.z;
+            this.events.push({ type: 'sound', id: 'sfx.pounce' });
+          } else {
+            this.setAct(p, 'wand', 'scamper', 30);
+            p.speed = RUN;
+          }
+        }
+        return;
+      case 'chase':
+        if (!this.ball || t >= p.until) this.decide(p);
+        return;
+      case 'leave':
+        // a wave (a hop), then off at a trot
+        if (p.clip === 'hop_joy' && t - p.clipAt >= 0.5) {
+          p.clip = 'scamper';
+          p.clipAt = t;
+        }
+        return;
+      case 'pet':
+        if (p.clip === 'pet' && t - p.clipAt >= 0.65) {
+          p.clip = 'purr';
+          p.clipAt = t;
+        }
+        break;
+      case 'hop':
+        if (t - p.clipAt >= 0.5 && t < p.until - 0.1) p.clipAt = t;
+        break;
+      default:
+        break;
+    }
+    if (t < p.until) {
+      // idle kittens notice a ball or the wand near by
+      if (this.idle(p) && p.tummy < TUMMY) {
+        if (this.wand && Math.hypot(this.wand.x - p.x, this.wand.z - p.z) < 5) {
+          this.setAct(p, 'wand', 'scamper', 30);
+          p.speed = RUN;
+          p.eyes = 4;
+        } else if (this.ball && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) < 3.2 && this.random() < 0.02) {
+          this.setAct(p, 'chase', 'scamper', 6);
+          p.speed = RUN - 1;
+          p.eyes = 4;
+        }
+      }
+      return;
+    }
+    this.decide(p);
+  }
+
+  /** What a kitten does next, left to itself. */
+  private decide(p: Pet): void {
+    const t = this.time;
+    if (p.block >= 0 && this.claim[p.block] === p.id) this.claim[p.block] = 0;
+    p.block = -1;
+    p.partner = -1;
+    p.eyes = -1;
+    p.y = 0;
+    if (this.napping) {
+      this.setAct(p, 'rest', 'curl_sleep', 2);
+      return;
+    }
+    // a hungry kitten and a snack on the table: off it goes
+    if (this.snacks.size && p.tummy < TUMMY - 1) {
+      if (this.claimBlock(p)) {
+        this.setAct(p, 'seek', 'scamper', 8);
+        p.speed = RUN;
+        return;
+      }
+      this.queue(p);
+      return;
+    }
+    const full = p.tummy >= TUMMY - 1;
+    const r = this.random();
+    // sleep: often when full, now and then otherwise
+    if (r < (full ? 0.45 : 0.08)) {
+      this.setAct(p, 'sleep', 'curl_sleep', 6 + this.random() * 10);
+      p.eyes = 2;
+      this.events.push({ type: 'zzz', x: p.x, z: p.z });
+      return;
+    }
+    // with a friend: a cuddle, a game of chase, or (rarely) a head bonk
+    if (r < (full ? 0.55 : 0.3)) {
+      const q = this.friend(p, 1.6);
+      if (q) {
+        const k = this.random();
+        if (k < 0.45 || full) return this.cuddle(p, q);
+        if (k < 0.8) return this.chase(p, q);
+        if (t - this.bonkAt > 4) return this.bonk(p, q);
+      }
+    }
+    // the yarn ball, if it is near
+    if (this.ball && !full && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) < 3.2 && this.random() < 0.5) {
+      this.setAct(p, 'chase', 'scamper', 6);
+      p.speed = RUN - 1;
+      return;
+    }
+    // a little wander, or a sit and look about
+    if (r < 0.65) {
+      const a = this.random() * TAU;
+      const d = (1 + this.random() * 2.5) * (full ? 0.5 : 1);
+      this.freePoint(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, p);
+      this.setAct(p, 'wander', full ? 'waddle' : 'scamper', 12);
+      p.speed = full ? WALK : TROT + this.random();
+      return;
+    }
+    const sits: [string, number][] = full
+      ? [['full_sit', 2 + this.random() * 3], ['loaf', 3 + this.random() * 4], ['doze', 3 + this.random() * 4]]
+      : [['idle', 2 + this.random() * 3], ['look_up', 1.5 + this.random() * 2], ['peek_knead', 1.5 + this.random() * 2], ['stretch', 0.9], ['ear_flick', 0.6], ['loaf', 3 + this.random() * 3]];
+    const [clip, dur] = sits[Math.floor(this.random() * sits.length)];
+    this.setAct(p, 'rest', clip, dur);
+    if (clip === 'doze') p.eyes = 2;
+  }
+
+  private queue(p: Pet): void {
+    // no free side: wait by the nearest snack, bouncing on its toes
+    let best: Snack | null = null;
+    let bd = Infinity;
+    for (const s of this.snacks.values()) {
+      const d = Math.hypot(p.x - s.x, p.z - s.z) - s.r;
+      if (d < bd) {
+        bd = d;
+        best = s;
+      }
+    }
+    if (!best) return this.decide(p);
+    // the swarm round the snack: the more already wait, the further out, every one at its own angle
+    let waiting = 0;
+    for (const o of this.kittens) if (o.act === 'queue' && o !== p) waiting++;
+    const a = Math.atan2(p.z - best.z, p.x - best.x) + (this.random() - 0.5) * 0.9;
+    const r = best.r + (1.0 + 0.42 * Math.sqrt(waiting) + this.random() * 0.4) * this.kh;
+    this.freePoint(best.x + Math.cos(a) * r, best.z + Math.sin(a) * r, p);
+    this.setAct(p, 'queue', 'scamper', 6);
+    p.speed = RUN;
+    p.lookX = best.x;
+    p.lookZ = best.z;
+  }
+
+  /** The bite cycle: wiggle (the first), pounce, nibble, the block pops. */
+  private bite(p: Pet): void {
+    const t = this.time;
+    if (p.block < 0 || !this.grid[p.block]) {
+      this.decide(p);
+      return;
+    }
+    if (t < p.until) return;
+    if (p.step === 0) {
+      this.setAct(p, 'eat', 'pounce', 0.1);
+      p.step = 1;
+      this.events.push({ type: 'sound', id: 'sfx.pounce' });
+      return;
+    }
+    if (p.step === 1) {
+      this.setAct(p, 'eat', 'nibble', 0.18 + this.random() * 0.06);
+      p.step = 2;
+      return;
+    }
+    // the block is eaten
+    const i = p.block;
+    const letter = this.grid[i];
+    const sid = this.owner[i];
+    this.grid[i] = '';
+    this.owner[i] = 0;
+    this.claim[i] = 0;
+    this.outsideStale = true;
+    p.block = -1;
+    p.tummy++;
+    this.events.push({ type: 'pop', cx: i % this.w, cy: Math.floor(i / this.w), letter });
+    const s = this.snacks.get(sid);
+    if (s && --s.blocks <= 0) {
+      this.snacks.delete(sid);
+      this.events.push({ type: 'sound', id: 'sfx.full' });
+    }
+    if (p.tummy >= TUMMY) {
+      // full: it sits back, round-bellied, and a heart floats up
+      this.setAct(p, 'full', 'full_sit', 1.2 + this.random());
+      p.eyes = 1;
+      this.heart(p, false);
+      if (this.random() < 0.3) this.events.push({ type: 'sound', id: 'vox.purr', delay: 0.2 });
+      return;
+    }
+    // the next block: very often the one just uncovered, right there
+    if (this.claimBlock(p)) {
+      const d = Math.hypot(p.tx - p.x, p.tz - p.z);
+      if (d < 0.08 * this.kh) {
+        this.setAct(p, 'eat', 'nibble', 0.08);
+        p.step = 0;
+      } else this.setAct(p, 'seek', 'scamper', 8);
+      p.speed = RUN;
+    } else if (this.snacks.size) this.queue(p);
+    else this.decide(p);
+  }
+
+  private cuddle(p: Pet, q: Pet): void {
+    const a = Math.atan2(q.z - p.z, q.x - p.x);
+    this.freePoint(q.x - Math.cos(a) * 0.62 * this.kh, q.z - Math.sin(a) * 0.62 * this.kh, p);
+    this.setAct(p, 'cuddle', 'scamper', 5 + this.random() * 4);
+    p.speed = WALK;
+    p.partner = q.id;
+    this.setAct(q, 'cuddle', 'cuddle', p.until - this.time);
+    q.partner = p.id;
+    q.eyes = 1;
+    q.lookX = p.x;
+    q.lookZ = p.z;
+  }
+
+  private chase(p: Pet, q: Pet): void {
+    // tag! p runs at q, q runs off; then they swap a couple of times (zoomies pace, short)
+    this.setAct(p, 'zoom', 'zoomies', 1.6 + this.random());
+    p.speed = ZOOM - 2;
+    p.partner = q.id;
+    this.setAct(q, 'flee', 'zoomies', p.until - this.time);
+    q.speed = ZOOM - 2.5;
+    q.partner = p.id;
+    this.zoomTarget(q);
+    this.events.push({ type: 'sound', id: this.random() < 0.5 ? 'vox.trill' : 'vox.chirp' });
+  }
+
+  private bonk(p: Pet, q: Pet): void {
+    this.bonkAt = this.time;
+    const mx = (p.x + q.x) / 2;
+    const mz = (p.z + q.z) / 2;
+    const a = Math.atan2(q.z - p.z, q.x - p.x);
+    const h = 0.3 * this.kh;
+    this.setAct(p, 'bonk', 'scamper', 0.6);
+    p.speed = TROT + 1;
+    p.tx = mx - Math.cos(a) * h;
+    p.tz = mz - Math.sin(a) * h;
+    p.partner = q.id;
+    this.setAct(q, 'bonk', 'scamper', 0.6);
+    q.speed = TROT + 1;
+    q.tx = mx + Math.cos(a) * h;
+    q.tz = mz + Math.sin(a) * h;
+    q.partner = p.id;
+    p.step = q.step = 0;
+  }
+
+  /** A friend near by that is free to play. */
+  private friend(p: Pet, r: number): Pet | null {
+    for (const q of this.near(p.x, p.z, r)) {
+      const o = this.kittens[q];
+      if (o !== p && (o.act === 'rest' || o.act === 'wander') && o.partner < 0) return o;
+    }
+    return null;
+  }
+
+  private zoomTarget(p: Pet): void {
+    const a = this.random() * TAU;
+    const d = 2 + this.random() * 3;
+    this.freePoint(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, p);
+  }
+
+  /** Free to be called, to want pets, to notice a toy. */
+  private idle(p: Pet): boolean {
+    return p.act === 'rest' || p.act === 'wander' || p.act === 'puzzled' || p.act === 'full' || p.act === 'want';
+  }
+
+  /** Lets go of anything it held (a claimed block, a partner). */
+  private release(p: Pet | null): void {
+    if (!p) return;
+    if (p.block >= 0 && this.claim[p.block] === p.id) this.claim[p.block] = 0;
+    p.block = -1;
+    p.partner = -1;
+    p.step = 0;
+    p.y = p.act === 'held' ? p.y : 0;
+  }
+
+  private setAct(p: Pet, act: Act, clip: string, dur: number): void {
+    p.act = act;
+    p.at = this.time;
+    p.until = this.time + dur;
+    if (clip !== p.clip || (clip !== 'scamper' && clip !== 'waddle' && clip !== 'zoomies')) {
+      p.clip = clip;
+      p.clipAt = this.time;
+    }
+  }
+
+  private heart(p: Pet, big: boolean): void {
+    p.heartAt = this.time;
+    this.events.push({ type: 'heart', x: p.x, z: p.z, big });
+  }
+
+  /** (x, z) kept on the table and off the snacks, as the target of p. */
+  private freePoint(x: number, z: number, p: Pet): void {
+    x = Math.max(this.minX, Math.min(this.maxX, x));
+    z = Math.max(this.minZ, Math.min(this.maxZ, z));
+    // off any snack: step outward along the line from the snack's middle
+    for (let k = 0; k < 8 && this.solid(x, z); k++) {
+      let s: Snack | null = null;
+      let bd = Infinity;
+      for (const o of this.snacks.values()) {
+        const d = Math.hypot(x - o.x, z - o.z);
+        if (d < bd) {
+          bd = d;
+          s = o;
+        }
+      }
+      if (!s) break;
+      const a = bd > 1e-4 ? Math.atan2(z - s.z, x - s.x) : this.random() * TAU;
+      x = Math.max(this.minX, Math.min(this.maxX, s.x + Math.cos(a) * (s.r + 0.4 * this.kh)));
+      z = Math.max(this.minZ, Math.min(this.maxZ, s.z + Math.sin(a) * (s.r + 0.4 * this.kh)));
+    }
+    p.tx = x;
+    p.tz = z;
+  }
+
+  /** A kitten a snack landed on hops to the nearest free spot. */
+  private unstick(p: Pet): void {
+    for (let r = 1; r < 12; r++) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * TAU;
+        const x = p.x + Math.cos(a) * r * this.cell;
+        const z = p.z + Math.sin(a) * r * this.cell;
+        if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ || this.solid(x, z)) continue;
+        p.x = x;
+        p.z = z;
+        return;
+      }
+    }
+  }
+
+  /** Moves p toward its target, round snacks, at its pace; acts that end on arrival end here. */
+  private move(p: Pet, dt: number): void {
+    const t = this.time;
+    const moving =
+      p.act === 'enter' || p.act === 'wander' || p.act === 'seek' || p.act === 'zoom' || p.act === 'flee' || p.act === 'napgo' ||
+      ((p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'chase' || p.act === 'leave') && p.clip === 'scamper') ||
+      (p.act === 'wand' && p.clip !== 'wiggle') || (p.act === 'bonk' && p.step === 0);
+    if (p.act === 'held') {
+      p.y += (0.9 * this.kh + 0.35 - p.y) * Math.min(1, dt * 12);
+      return;
+    }
+    if (p.act === 'drop') {
+      p.y = Math.max(0, p.y - dt * 6);
+      return;
+    }
+    if (p.act === 'chase' && this.ball) {
+      p.tx = this.ball.x + this.ball.vx * 0.25;
+      p.tz = this.ball.z + this.ball.vz * 0.25;
+    }
+    if (p.act === 'wand' && this.wand && p.clip !== 'pounce') {
+      p.tx = this.wand.x;
+      p.tz = this.wand.z;
+    }
+    if ((p.act === 'zoom' || p.act === 'flee') && p.partner >= 0 && p.act === 'zoom') {
+      const q = this.byId(p.partner);
+      if (q) {
+        p.tx = q.x;
+        p.tz = q.z;
+      }
+    }
+    if (!moving) {
+      // sitting, eating, sleeping: turn toward what it looks at
+      if (p.act === 'eat' || p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'full' || p.act === 'pet') {
+        const a = Math.atan2(p.lookX - p.x, p.lookZ - p.z);
+        if (p.act !== 'pet' && p.act !== 'full') p.yaw += turn(p.yaw, a) * Math.min(1, dt * 8);
+      }
+      if (p.act === 'nap') p.yaw += turn(p.yaw, p.lookX) * Math.min(1, dt * 3);
+      return;
+    }
+    let dx = p.tx - p.x;
+    let dz = p.tz - p.z;
+    let d = Math.hypot(dx, dz);
+    // how near is there: a waiting or wanting kitten settles once it is close (it does not fight the crowd for the
+    // exact point); one going to eat must stand on its spot
+    const reach =
+      p.act === 'chase' ? 0.32 * this.kh + 0.17
+        : p.act === 'wand' ? 0.25 * this.kh
+          : p.act === 'seek' ? 0.12 * this.kh
+            : p.act === 'queue' ? 0.45 * this.kh
+              : p.act === 'want' || p.act === 'wander' ? 0.25 * this.kh
+                : 0.04 * this.kh;
+    if (d <= reach) return this.arrive(p);
+    // round a snack in the way: walk its rim the short way
+    for (const s of this.snacks.values()) {
+      const R = s.r + 0.25 * this.kh;
+      const ox = s.x - p.x;
+      const oz = s.z - p.z;
+      const along = (ox * dx + oz * dz) / d;
+      if (along <= 0 || along >= d + R) continue;
+      const cx = p.x + (dx / d) * along - s.x;
+      const cz = p.z + (dz / d) * along - s.z;
+      if (cx * cx + cz * cz >= R * R) continue;
+      const dc = Math.hypot(ox, oz);
+      if (Math.hypot(p.tx - s.x, p.tz - s.z) < R && dc < R + 0.6 * this.kh) continue; // there: eating at it
+      // the short way round: the side whose tangent point is nearer the target, as seen from the snack's middle
+      const beta = Math.atan2(-oz, -ox);
+      const goal = Math.atan2(p.tz - s.z, p.tx - s.x);
+      const side = turn(beta, goal) > 0 ? 1 : -1;
+      if (dc > R * 1.04) {
+        // from afar: straight for the tangent point
+        const alpha = Math.acos(Math.min(1, R / dc));
+        const tp = beta + side * alpha;
+        dx = s.x + Math.cos(tp) * R * 1.02 - p.x;
+        dz = s.z + Math.sin(tp) * R * 1.02 - p.z;
+      } else {
+        // on the rim: along it, a little toward the target
+        const rx = -Math.sin(beta) * side;
+        const rz = Math.cos(beta) * side;
+        dx = rx + (dx / d) * 0.35;
+        dz = rz + (dz / d) * 0.35;
+      }
+      d = Math.hypot(dx, dz) || 1;
+      break;
+    }
+    const speed = p.speed * this.kh;
+    const step = Math.min(speed * dt, Math.hypot(p.tx - p.x, p.tz - p.z));
+    const nx = p.x + (dx / d) * step;
+    const nz = p.z + (dz / d) * step;
+    const out = p.act === 'enter' || p.act === 'leave';
+    if (out || !this.solid(nx, nz)) {
+      p.x = nx;
+      p.z = nz;
+    } else if (!this.solid(nx, p.z)) p.x = nx;
+    else if (!this.solid(p.x, nz)) p.z = nz;
+    p.dist += step;
+    const a = Math.atan2(dx, dz);
+    p.yaw += turn(p.yaw, a) * Math.min(1, dt * 14);
+    if (p.act === 'leave' && (p.x < this.minX - 1.2 || p.x > this.maxX + 1.2)) p.gone = true;
+    if (t >= p.until && p.act !== 'seek' && p.act !== 'napgo' && p.act !== 'wand') this.arrive(p);
+  }
+
+  /** It got where it was going. */
+  private arrive(p: Pet): void {
+    switch (p.act) {
+      case 'seek':
+        if (p.block >= 0 && this.grid[p.block]) {
+          this.setAct(p, 'eat', 'wiggle', 0.18);
+          p.step = 0;
+          p.x = p.tx;
+          p.z = p.tz;
+        } else this.decide(p);
+        return;
+      case 'queue':
+        this.setAct(p, 'queue', 'wiggle', 0.3 + this.random() * 0.5);
+        return;
+      case 'want':
+        this.setAct(p, 'want', 'look_up', 3 + this.random() * 3);
+        p.eyes = 1;
+        return;
+      case 'napgo':
+        this.setAct(p, 'nap', 'snuggle', 1.0);
+        if (!this.solid(p.tx, p.tz)) {
+          p.x = p.tx;
+          p.z = p.tz;
+        }
+        p.until = this.time + 1.0;
+        // after the snuggle, asleep (the stage blends snuggle into curl_sleep by the clip's end)
+        p.clip = 'snuggle';
+        return;
+      case 'cuddle':
+        this.setAct(p, 'cuddle', 'cuddle', Math.max(2, p.until - this.time));
+        p.eyes = 1;
+        {
+          const q = this.byId(p.partner);
+          if (q) {
+            p.lookX = q.x;
+            p.lookZ = q.z;
+            if (this.random() < 0.5) this.heart(p, false);
+          }
+        }
+        return;
+      case 'bonk': {
+        const q = this.byId(p.partner);
+        p.step = 1;
+        if (q && q.step === 1) {
+          // both there: heads together
+          this.setAct(p, 'bonk', 'bonk', 1.5);
+          this.setAct(q, 'bonk', 'bonk', 1.5);
+          p.step = q.step = 2;
+          p.yaw = Math.atan2(q.x - p.x, q.z - p.z);
+          q.yaw = Math.atan2(p.x - q.x, p.z - q.z);
+          this.events.push({ type: 'bonk', x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 });
+        } else {
+          // the other is not there yet: it bounces on its toes, waiting
+          this.setAct(p, 'bonk', 'wiggle', 1.2);
+          p.step = 1;
+        }
+        return;
+      }
+      case 'zoom':
+      case 'flee':
+        if (this.time < p.until) this.zoomTarget(p);
+        else this.decide(p);
+        return;
+      case 'chase': {
+        const b = this.ball;
+        if (!b) return this.decide(p);
+        // bat it away
+        const a = Math.atan2(b.z - p.z, b.x - p.x) + (this.random() - 0.5) * 0.9;
+        const v = 2.2 + this.random() * 2.2;
+        b.vx = Math.cos(a) * v;
+        b.vz = Math.sin(a) * v;
+        this.setAct(p, 'bat', 'pounce', 0.26);
+        this.events.push({ type: 'bat', x: b.x, z: b.z });
+        return;
+      }
+      case 'wand':
+        if (p.clip === 'pounce') {
+          this.setAct(p, 'wand', 'wiggle', 0.3 + this.random() * 0.3);
+          if (this.random() < 0.25) this.events.push({ type: 'sound', id: 'vox.chirp' });
+        } else {
+          this.setAct(p, 'wand', 'wiggle', 0.35 + this.random() * 0.35);
+        }
+        return;
+      case 'enter':
+        if (this.random() < 0.3) this.events.push({ type: 'sound', id: 'vox.mew.short' });
+        this.decide(p);
+        return;
+      case 'leave':
+        p.gone = true;
+        return;
+      default:
+        this.decide(p);
+    }
+  }
+
+  private byId(id: number): Pet | null {
+    for (const p of this.kittens) if (p.id === id && !p.gone) return p;
+    return null;
+  }
+
+  /** The kittens near (x, z), by the buckets of the last separation (indices into `kittens`). */
+  private nearOut: number[] = [];
+  private near(x: number, z: number, r = 1): number[] {
+    const out = this.nearOut;
+    out.length = 0;
+    const b = this.bucketSize;
+    const r2 = r * r;
+    const k0 = Math.floor(x / b) - Math.ceil(r / b);
+    const k1 = Math.floor(x / b) + Math.ceil(r / b);
+    const l0 = Math.floor(z / b) - Math.ceil(r / b);
+    const l1 = Math.floor(z / b) + Math.ceil(r / b);
+    for (let k = k0; k <= k1; k++) {
+      for (let l = l0; l <= l1; l++) {
+        const list = this.bucket.get(k * 4096 + l);
+        if (!list) continue;
+        for (const i of list) {
+          const p = this.kittens[i];
+          if (!p || p.gone) continue;
+          const dx = p.x - x;
+          const dz = p.z - z;
+          if (dx * dx + dz * dz <= r2) out.push(i);
+        }
+      }
+    }
+    return out.slice();
+  }
+
+  private get bucketSize(): number {
+    return 0.9 * this.kh;
+  }
+
+  /** Kittens never stand in one another: the ones that can move give way (eaters, nappers and the held stay). */
+  private separate(): void {
+    const b = this.bucketSize;
+    this.bucket.clear();
+    const ks = this.kittens;
+    for (let i = 0; i < ks.length; i++) {
+      const p = ks[i];
+      if (p.gone) continue;
+      const key = Math.floor(p.x / b) * 4096 + Math.floor(p.z / b);
+      let list = this.bucket.get(key);
+      if (!list) this.bucket.set(key, (list = []));
+      list.push(i);
+    }
+    const S = 0.8 * this.kh;
+    const weight = (p: Pet) =>
+      p.act === 'eat' || p.act === 'nap' || p.act === 'held' || p.act === 'drop' || p.act === 'bonk' || p.act === 'pet' ? 0
+        : p.act === 'seek' ? 0.15
+          : p.act === 'sleep' || p.act === 'cuddle' ? 0.3
+            : 1;
+    const onTable = (p: Pet) => p.act !== 'held' && p.act !== 'leave' && (p.act !== 'enter' || (p.x >= this.minX && p.x <= this.maxX));
+    for (let i = 0; i < ks.length; i++) {
+      const p = ks[i];
+      if (p.gone || !onTable(p)) continue;
+      const kx = Math.floor(p.x / b);
+      const kz = Math.floor(p.z / b);
+      for (let k = kx - 1; k <= kx + 1; k++) {
+        for (let l = kz - 1; l <= kz + 1; l++) {
+          const list = this.bucket.get(k * 4096 + l);
+          if (!list) continue;
+          for (const j of list) {
+            if (j <= i) continue;
+            const q = ks[j];
+            if (q.gone || !onTable(q)) continue;
+            if ((p.act === 'cuddle' && p.partner === q.id) || (p.act === 'bonk' && p.partner === q.id)) continue;
+            if ((p.act === 'nap' || p.act === 'napgo') && (q.act === 'nap' || q.act === 'napgo')) continue;
+            const dx = q.x - p.x;
+            const dz = q.z - p.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= S * S) continue;
+            const d = Math.sqrt(d2) || 1e-4;
+            const wp = weight(p);
+            const wq = weight(q);
+            if (wp + wq <= 0) continue;
+            const o = Math.min(S - d, 0.06 * this.kh * 4);
+            const ux = d2 > 1e-8 ? dx / d : Math.cos(i * 2.4);
+            const uz = d2 > 1e-8 ? dz / d : Math.sin(i * 2.4);
+            const sp = (o * wp) / (wp + wq);
+            const sq = (o * wq) / (wp + wq);
+            const px = p.x - ux * sp;
+            const pz = p.z - uz * sp;
+            if (!this.solid(px, pz)) {
+              p.x = Math.max(this.minX, Math.min(this.maxX, px));
+              p.z = Math.max(this.minZ, Math.min(this.maxZ, pz));
+            }
+            const qx = q.x + ux * sq;
+            const qz = q.z + uz * sq;
+            if (!this.solid(qx, qz)) {
+              q.x = Math.max(this.minX, Math.min(this.maxX, qx));
+              q.z = Math.max(this.minZ, Math.min(this.maxZ, qz));
+            }
+          }
+        }
+      }
+    }
+  }
+}

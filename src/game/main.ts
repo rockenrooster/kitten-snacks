@@ -20,6 +20,9 @@ import { juice, juiceJam, juiceWin, resetJuice } from './juice.ts';
 import { type LevelData, PER_CHAPTER, worldOfChapter } from './levels.ts';
 import { BAK_KEY, SAVE_KEY, type Save, type Settings, boosterKnown, freshSave, introduce, kindness, levelNumber, loadSave, recordFail, recordWin, spend, totalStars, unlockedUpTo, writeSave } from './save.ts';
 import { Stage } from './stage.ts';
+import { type Pet, Room } from './playroom.ts';
+import { LAYOUT, cellSize, kittenHeight } from '../assets/art/layout.ts';
+import { LETTERS } from '../assets/palette.ts';
 import { Governor, PIXEL_CAP, gpuName, tierFor } from './tier.ts';
 import { type BoosterId, TUNING } from './tuning.ts';
 
@@ -30,7 +33,10 @@ const params = new URLSearchParams(location.search);
 const $ = (id: string) => document.getElementById(id)!;
 const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
-type Screen = 'title' | 'shelf' | 'level' | 'album';
+type Screen = 'title' | 'shelf' | 'level' | 'album' | 'room';
+type RoomTool = 'hand' | 'snack' | 'yarn' | 'wand';
+/** The Playroom's snacks: the game's own hand-drawn foods (docs/12_PLAYROOM.md); the last one is any of the hundred. */
+const SNACKS = ['Jam heart cookie', 'Pink donut', 'Cupcake', 'Chocolate chip cookie', 'Strawberry', 'Cherries', 'Cream puff', 'Kitten cookie', 'Birthday cake', '?'];
 /** The Android app's updater (android/app/src/main/java/dev/crumbkins/game/UpdaterPlugin.java). */
 interface UpdaterPlugin {
   check(): Promise<{ current: number; latest: number }>;
@@ -251,6 +257,320 @@ class App {
     if (el) el.innerHTML = this.updateButton();
   }
 
+  // ---- the Playroom (docs/12_PLAYROOM.md) ------------------------------------------------------------
+
+  /** the room (kept while the app runs: the kittens are where they were left), the tool in the hand, the snack picked */
+  room: Room | null = null;
+  roomTool: RoomTool = 'hand';
+  roomSnack = 0;
+  /** the finger on the table: where it went down, when, the kitten under it, whether it is held or stroked */
+  rp: { id: number; x: number; y: number; t0: number; kitten: Pet | null; held: boolean; moved: boolean } | null = null;
+  /** taps on one kitten in a row (a pet, a hop, zoomies) */
+  roomTaps = { kitten: -1, n: 0, at: -10 };
+  /** a sound's last time (the room can ask for a lot at once) */
+  roomSound = new Map<string, number>();
+  roomRepeat = 0;
+  roomSaveAt = 0;
+
+  showRoom(): void {
+    this.leaveLevel();
+    this.screen = 'room';
+    const cell = cellSize(40, 40);
+    const cap = this.stage.tier === 'low' ? 120 : 300;
+    if (!this.room || this.room.cap !== cap) {
+      const saved = (this.save.room as { count?: number } | undefined)?.count;
+      // kittens bigger than in a level's big pictures (0.5 kh there): this is where they are looked at
+      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0 });
+      this.room.setCount(Math.min(cap, saved ?? 12), true);
+    }
+    const upto = unlockedUpTo(this.save, LEVEL_COUNT);
+    const world = levelByNumber(Math.max(1, Math.min(LEVEL_COUNT, upto - 1))).world;
+    this.stage.showRoom(this.room, world);
+    html($('screen'), '');
+    this.roomHud();
+    this.audio.startMusic(world);
+    this.audio.setStems({ bed: 1, lead: 0.5, counter: 0, sparkle: 0.6 });
+  }
+
+  leaveRoom(): void {
+    this.room?.endWand();
+    this.rp = null;
+    clearInterval(this.roomRepeat);
+    this.stage.hideRoom();
+    html($('screen'), '');
+    this.saveRoom(true);
+  }
+
+  saveRoom(now = false): void {
+    if (!this.room) return;
+    this.save.room = { count: this.room.count };
+    if (now || this.time - this.roomSaveAt > 2) {
+      this.roomSaveAt = this.time;
+      this.persist();
+    }
+  }
+
+  /** The room's bar: back and the count on top; more and fewer, the tools and nap below; the snack tray when picking. */
+  roomHud(): void {
+    const room = this.room!;
+    const tool = (t: RoomTool, ic: IconName, col: string, label: string) =>
+      `<button class="ck-btn round ${col} hit${this.roomTool === t ? ' is-picked' : ''}" data-tool="${t}" aria-label="${label}">${icon(ic)}</button>`;
+    html($('top'), `<button class="ck-btn round cream small hit" data-a="home" aria-label="Back">${icon('back')}</button><span class="ck-pill room-count"><button class="ck-btn round cream small hit" data-a="less" aria-label="Fewer kittens">${icon('minus', 20)}</button><span>${icon('paw', 18)}<b id="rcount">${room.count}</b></span><button class="ck-btn round cream small hit" data-a="more" aria-label="More kittens">${icon('plus', 20)}</button></span>`);
+    html($('bar'), `${tool('hand', 'heart', 'pink', 'Pet')}${tool('snack', 'cookie', 'butter', 'Snacks')}${tool('yarn', 'yarn', 'grape', 'Yarn ball')}${tool('wand', 'wand', 'mint', 'Sparkle wand')}<span class="spacer"></span><button class="ck-btn round cream small hit${room.napping ? ' is-on' : ''}" data-a="nap" aria-label="Nap time">${icon('moon')}</button>`);
+    this.roomTray();
+    const click = (e: MouseEvent) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('button');
+      if (!t || !this.room) return;
+      this.audio.unlock();
+      this.audio.play('ui.tap');
+      this.haptics.pulse(8);
+      if (t.dataset.a === 'home') this.showTitle();
+      else if (t.dataset.a === 'nap') {
+        this.room.nap(!this.room.napping);
+        t.classList.toggle('is-on', this.room.napping);
+        this.audio.setStems(this.room.napping ? { bed: 0.6, lead: 0, counter: 0, sparkle: 0.3 } : { bed: 1, lead: 0.5, counter: 0, sparkle: 0.6 });
+      } else if (t.dataset.tool) {
+        this.roomTool = t.dataset.tool as RoomTool;
+        for (const b of $('bar').querySelectorAll<HTMLElement>('[data-tool]')) b.classList.toggle('is-picked', b.dataset.tool === this.roomTool);
+        this.roomTray();
+      }
+    };
+    $('top').onclick = (e) => {
+      // more and fewer are held down (pointer events below), not clicked
+      const t = (e.target as HTMLElement).closest<HTMLElement>('button');
+      if (t?.dataset.a === 'home') click(e);
+    };
+    $('bar').onclick = click;
+    // more and fewer: one a tap; held, five a second, then twenty
+    for (const b of $('top').querySelectorAll<HTMLElement>('[data-a="more"], [data-a="less"]')) {
+      const step = b.dataset.a === 'more' ? 1 : -1;
+      const stop = () => clearInterval(this.roomRepeat);
+      b.onpointerdown = (e) => {
+        e.preventDefault();
+        this.audio.unlock();
+        this.roomAdd(step);
+        let n = 0;
+        clearInterval(this.roomRepeat);
+        this.roomRepeat = window.setInterval(() => {
+          n++;
+          if (n >= 4) this.roomAdd(step * (n > 9 ? 4 : 1));
+        }, 100);
+      };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+    }
+    this.showHud();
+  }
+
+  roomAdd(step: number): void {
+    const room = this.room;
+    if (!room) return;
+    const before = room.count;
+    room.setCount(before + step);
+    if (room.count === before) {
+      this.audio.play('ui.locked');
+      return;
+    }
+    this.audio.play(step > 0 ? 'ui.tap' : 'ui.back');
+    this.haptics.pulse(6);
+    const c = document.getElementById('rcount');
+    if (c) c.textContent = String(room.count);
+    this.saveRoom();
+  }
+
+  /** The snack tray above the bar while snacks are in the hand: the foods as tiny pixel pictures. */
+  roomTray(): void {
+    if (this.roomTool !== 'snack') {
+      html($('screen'), '');
+      return;
+    }
+    const items = SNACKS.map((name, i) => {
+      const lv = name === '?' ? null : LEVELS.find((l) => l.name === name);
+      const pic = lv ? this.pixelSvg(lv.rows) : `<span class="room-any">?</span>`;
+      return `<button class="room-snack hit${i === this.roomSnack ? ' is-on' : ''}" data-snack="${i}" aria-label="${name === '?' ? 'Surprise' : name}">${pic}</button>`;
+    }).join('');
+    html($('screen'), `<div class="room-tray">${items}</div>`);
+    $('screen').onclick = (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-snack]');
+      if (!t) return;
+      this.audio.play('ui.tap');
+      this.haptics.pulse(6);
+      this.roomSnack = Number(t.dataset.snack);
+      for (const b of $('screen').querySelectorAll<HTMLElement>('[data-snack]')) b.classList.toggle('is-on', Number(b.dataset.snack) === this.roomSnack);
+    };
+  }
+
+  /** A picture's rows as a small SVG of its blocks. */
+  pixelSvg(rows: string[]): string {
+    const w = rows[0].length;
+    const h = rows.length;
+    let rects = '';
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = LETTERS.indexOf(rows[y][x]);
+        if (k <= 0) continue;
+        rects += `<rect x="${x}" y="${y}" width="1.04" height="1.04" fill="#${FLAVOURS[k].block.toString(16).padStart(6, '0')}"/>`;
+      }
+    }
+    return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${rects}</svg>`;
+  }
+
+  /** The snack picked (a surprise: any of the hundred hand-drawn foods). */
+  roomFood(): LevelData {
+    const name = SNACKS[this.roomSnack];
+    if (name === '?') return LEVELS[Math.floor(Math.random() * Math.min(100, LEVELS.length))];
+    return LEVELS.find((l) => l.name === name) ?? LEVELS[0];
+  }
+
+  roomDown(e: PointerEvent): void {
+    const room = this.room;
+    if (!room || this.rp) return;
+    const pt = this.stage.tablePoint(e.clientX, e.clientY, innerWidth, innerHeight);
+    if (!pt) return;
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic events have no pointer to capture */
+    }
+    this.rp = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: performance.now() / 1000, kitten: null, held: false, moved: false };
+    if (this.roomTool === 'snack') {
+      const food = this.roomFood();
+      if (!room.dropSnack(food.rows, food.materials, pt.x, pt.z)) this.audio.play('ui.locked');
+      return;
+    }
+    if (this.roomTool === 'yarn') {
+      room.rollBall(pt.x, pt.z);
+      return;
+    }
+    if (this.roomTool === 'wand') {
+      room.setWand(pt.x, pt.z);
+      this.audio.play('sfx.reveal');
+      return;
+    }
+    this.rp.kitten = room.pick(pt.x, pt.z, 0.5);
+  }
+
+  roomMove(e: PointerEvent): void {
+    const room = this.room;
+    const rp = this.rp;
+    if (!room || !rp || rp.id !== e.pointerId) return;
+    const pt = this.stage.tablePoint(e.clientX, e.clientY, innerWidth, innerHeight);
+    if (!pt) return;
+    if (Math.hypot(e.clientX - rp.x, e.clientY - rp.y) > TUNING.slop) rp.moved = true;
+    if (this.roomTool === 'wand') room.setWand(pt.x, pt.z);
+    else if (this.roomTool === 'hand') {
+      if (rp.held && rp.kitten) room.carry(rp.kitten, pt.x, pt.z);
+      else if (rp.moved) room.stroke(pt.x, pt.z);
+    }
+  }
+
+  roomUp(e: PointerEvent): void {
+    const room = this.room;
+    const rp = this.rp;
+    if (!room || !rp || rp.id !== e.pointerId) return;
+    this.rp = null;
+    if (this.roomTool === 'wand') {
+      room.endWand();
+      return;
+    }
+    if (this.roomTool !== 'hand') return;
+    if (rp.held && rp.kitten) {
+      room.letGo(rp.kitten);
+      return;
+    }
+    if (rp.moved || e.type !== 'pointerup') return;
+    const k = rp.kitten;
+    if (!k) {
+      const pt = this.stage.tablePoint(e.clientX, e.clientY, innerWidth, innerHeight);
+      if (pt) {
+        room.call(pt.x, pt.z);
+        this.stage.fxAt('fx.tap', pt.x, 0.05, pt.z, 0xffffff, 0.8);
+      }
+      return;
+    }
+    // a pet; quickly again on the same kitten: a happy hop; a third time: zoomies
+    const tp = this.roomTaps;
+    const now = performance.now() / 1000;
+    if (tp.kitten === k.id && now - tp.at < 0.45) tp.n++;
+    else tp.n = 1;
+    tp.kitten = k.id;
+    tp.at = now;
+    if (tp.n === 1) room.pet(k);
+    else room.hop(k, tp.n >= 3);
+  }
+
+  /** A finger held still on a kitten picks it up. */
+  roomHold(): void {
+    const rp = this.rp;
+    if (!rp || rp.held || rp.moved || !rp.kitten || this.roomTool !== 'hand' || !this.room) return;
+    if (performance.now() / 1000 - rp.t0 < TUNING.peekHold) return;
+    rp.held = true;
+    this.room.lift(rp.kitten);
+  }
+
+  /** What happened in the room: sounds (not too many at once), effects, buzzes. */
+  roomEvents(): void {
+    const room = this.room!;
+    const kh = room.kh;
+    const play = (id: string, gap: number, delay = 0) => {
+      const last = this.roomSound.get(id) ?? -10;
+      if (this.time - last < gap) return;
+      this.roomSound.set(id, this.time);
+      this.audio.play(id, { delay });
+    };
+    for (const e of room.events) {
+      switch (e.type) {
+        case 'pop': {
+          const color = LETTERS.indexOf(e.letter);
+          const mat = room.materials[e.letter] ?? 'frosting';
+          this.stage.pop(e.cx, e.cy, color, mat, false);
+          play(`sfx.eat.${mat}`, 0.06);
+          if (Math.random() < 0.2) play('sfx.nom', 0.25);
+          break;
+        }
+        case 'land':
+          this.stage.roomPicture(e.cells);
+          this.stage.fxAt('fx.land', e.x, 0.05, e.z, 0xffffff, 1.4);
+          this.stage.fxAt('fx.sparkle', e.x, 0.8, e.z, 0xffffff, 1.2);
+          play('sfx.basket.land', 0.1);
+          play('sfx.treat', 0.2, 0.08);
+          this.haptics.pulse(14);
+          break;
+        case 'crumble':
+          this.stage.roomCrumble(e.cells);
+          play('sfx.pop', 0.1);
+          break;
+        case 'heart':
+          this.stage.fxAt('fx.heart', e.x, kh * 1.25, e.z, 0xff7fb0, e.big ? 0.95 : 0.6);
+          break;
+        case 'zzz':
+          this.stage.fxAt('fx.zzz', e.x, kh * 0.9, e.z, 0xffffff, 0.7);
+          break;
+        case 'bonk':
+          this.stage.fxAt('fx.bonk', e.x, kh * 0.7, e.z, 0xffffff, 0.9);
+          this.stage.fxAt('fx.heart', e.x, kh * 1.4, e.z, 0xff9ec8, 0.7);
+          play('sfx.bonk', 0.4);
+          play('vox.squeak', 0.4, 0.08);
+          this.haptics.pulse([18, 40, 10]);
+          break;
+        case 'bat':
+          this.stage.fxAt('fx.sparkle', e.x, 0.25, e.z, 0xffd6f0, 0.5);
+          play('sfx.pounce', 0.08);
+          if (Math.random() < 0.3) play('vox.chirp', 0.3);
+          break;
+        case 'sparkle':
+          this.stage.fxAt('fx.sparkle', e.x, 0.4, e.z, 0xffffff, 0.9);
+          break;
+        case 'buzz':
+          this.haptics.pulse(e.ms);
+          break;
+        case 'sound':
+          play(e.id, e.id === 'vox.purr' ? 0.9 : e.id.startsWith('vox.') ? 0.25 : 0.07, e.delay ?? 0);
+          break;
+      }
+    }
+    room.events.length = 0;
+  }
+
   /** The phone's back button: close a card; in a level the pause card, then leave; shelf to title; title exits. */
   back(exit: () => void): void {
     const cardOpen = !!$('cards').innerHTML;
@@ -260,7 +580,7 @@ class App {
       else this.pauseCard();
     } else if (cardOpen) this.closeCard();
     else if (this.screen === 'album') this.showAlbum();
-    else if (this.screen === 'shelf') this.showTitle();
+    else if (this.screen === 'shelf' || this.screen === 'room') this.showTitle();
     else exit();
   }
 
@@ -310,7 +630,8 @@ class App {
     this.applySettings();
     this.resize();
     if (this.level && this.ctrl && this.dir && this.screen === 'level') this.stage.load(this.level, this.ctrl, this.dir, false);
-    else if (this.screen === 'title') this.stage.showPicture(levelByNumber(Math.max(1, unlockedUpTo(this.save, LEVEL_COUNT) - 1)), 'title');
+    else if (this.screen === 'title') this.showTitle();
+    else if (this.screen === 'room') this.showRoom();
   }
 
   // ---- the loop --------------------------------------------------------------------------------------
@@ -337,6 +658,11 @@ class App {
       this.updateTutorial();
       this.updateAuto();
       if (this.dir.freeCushions() !== this.ctrl.slots - this.cushUsed) this.updateHud();
+    }
+    if (this.screen === 'room' && this.room && !this.paused) {
+      this.roomHold();
+      this.room.update(dt);
+      this.roomEvents();
     }
     this.audio.tick();
     this.stage.frame(this.time, this.paused ? 0 : dt);
@@ -579,6 +905,10 @@ class App {
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
+      if (this.screen === 'room') {
+        this.roomDown(e);
+        return;
+      }
       if (this.screen === 'title') {
         // poke a kitten: it reacts; tap the floor: a treat, and a kitten trots over for it; the basket: a kitten wakes
         const i = this.stage.pickTitleKitten(e.clientX, e.clientY, innerWidth, innerHeight);
@@ -641,11 +971,19 @@ class App {
       this.haptics.pulse(8);
     });
     c.addEventListener('pointermove', (e) => {
+      if (this.screen === 'room') {
+        this.roomMove(e);
+        return;
+      }
       const p = this.pointer;
       if (!p || p.id !== e.pointerId) return;
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TUNING.slop) p.moved = true;
     });
     const up = (e: PointerEvent) => {
+      if (this.screen === 'room') {
+        this.roomUp(e);
+        return;
+      }
       const p = this.pointer;
       if (!p || p.id !== e.pointerId) return;
       this.pointer = null;
@@ -1038,6 +1376,7 @@ class App {
   // ---- screens ---------------------------------------------------------------------------------------
 
   leaveLevel(): void {
+    if (this.screen === 'room') this.leaveRoom();
     this.screen = 'title';
     this.ctrl = null;
     this.dir = null;
@@ -1056,7 +1395,7 @@ class App {
     const lastDone = Math.max(1, Math.min(LEVEL_COUNT, upto - 1));
     this.stage.showPicture(null, 'title');
     this.stage.applyWorld(levelByNumber(lastDone).world);
-    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button><div id="upd">${this.updateButton()}</div>${this.homeScreenHint()}</div>`);
+    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><div class="title-go"><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button><button class="ck-btn mint hit room-go" data-a="room" aria-label="Playroom">${icon('paw', 22)}<span>Playroom</span></button><div id="upd">${this.updateButton()}</div>${this.homeScreenHint()}</div></div>`);
     this.checkForUpdate();
     $('screen').onclick = (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
@@ -1069,6 +1408,10 @@ class App {
         this.save.flags.homeHint = true;
         this.persist();
         t.remove();
+        return;
+      }
+      if (t.dataset.a === 'room') {
+        this.showRoom();
         return;
       }
       if (t.dataset.a === 'update') {
