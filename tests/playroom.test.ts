@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { BALL_MOUSE, BALL_YARN, Room, TUMMY } from '../src/game/playroom.ts';
+import { BALL_MOUSE, BALL_YARN, BOWL_R, Room, TUMMY } from '../src/game/playroom.ts';
 
 const L = JSON.parse(fs.readFileSync(new URL('../src/assets/levels/levels.json', import.meta.url), 'utf8'));
 const levels: { name: string; rows: string[]; materials: Record<string, string> }[] = Array.isArray(L) ? L : L.levels;
@@ -334,6 +334,41 @@ test('milk bowl: kittens trot over and lap at it, the milk goes down, an empty b
   assert.equal(r.toggleBowl(b.x, b.z), 'removed');
   run(r, 1, false);
   assert.equal(r.kittens.filter((p) => p.act === 'drink' || p.act === 'tomilk').length, 0);
+});
+
+// Owner, 2026-11-28: "make sure collisions in overlaps are still good". A crowd round the toys at the game's size: the
+// chasers come at the ball from their own sides (and only a handful at once), runners steer round the kittens ahead,
+// walkers go round a milk bowl outside the ones drinking, and nobody else loiters in the drinkers' ring.
+test('collisions: 60 kittens round the yarn, the mouse, a basket and a milk bowl never run through each other', () => {
+  const kh = 0.75;
+  const r = new Room({ cz: -2, cell: 0.275, kh, cap: 300, seed: 3 });
+  r.setCount(60, true);
+  run(r, 2, false);
+  r.rollBall(1, -1);
+  r.toggleBasket(2.5, 1.2);
+  r.toggleBowl(-2.5, 1);
+  const air = new Set(['hopoff', 'naphop', 'hopin', 'hopout', 'inbasket', 'held', 'drop', 'leave', 'enter']);
+  let headOn = 0;
+  let ring = 0;
+  let frames = 0;
+  for (let i = 0; i < 60 * 30; i++) {
+    if (i === 60 * 10) r.rollBall(-1, 0, BALL_MOUSE);
+    r.update(1 / 60);
+    r.events.length = 0;
+    frames++;
+    const ks = r.kittens.filter((p) => !p.gone && !air.has(p.act));
+    for (let a = 0; a < ks.length; a++) {
+      const p = ks[a];
+      if (p.act !== 'drink' && p.act !== 'tomilk' && r.bowls.some((w) => Math.hypot(p.x - w.x, p.z - w.z) < BOWL_R + 0.34 * kh)) ring++;
+      for (let b = a + 1; b < ks.length; b++) {
+        const q = ks[b];
+        if (p.partner === q.id || q.partner === p.id) continue;
+        if (Math.hypot(p.x - q.x, p.z - q.z) < 0.3 * kh) headOn++;
+      }
+    }
+  }
+  assert.ok(headOn / frames < 0.05, `${(headOn / frames).toFixed(3)} pairs head-on a frame`);
+  assert.ok(ring / frames < 0.05, `${ring} kitten-frames loitering where the others drink`);
 });
 
 test('baskets and bowls come back from the save where they were, in their colours, without a landing', () => {

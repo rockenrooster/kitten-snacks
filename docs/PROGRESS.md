@@ -502,6 +502,16 @@ needs a few more content and polish passes".
   eases in on the room and keeps its place over a graphics change. `node tools/anim_probe.ts` counts what would pop
   (from 3753 popping clip changes and about 4000 snapped turns in 6 minutes of 16 kittens to none; a few crowd
   shoves at a run are left). Checked on the emulator with a screen recording.
+- **Collision pass** (owner: "make sure collisions in overlaps are still good"). `node tools/overlap_probe.ts` runs the
+  same session and counts pairs of kittens squished together and head-on (one through the other) a frame, per stretch
+  of the session (ROOM=<file> measures another version). Against the version before the animation pass, head-on
+  pairs a frame fell everywhere: with 60 kittens round the toys 0.20 to 0.003, basket and bowl 0.77 to 0.005,
+  bubbles 0.38 to 0.002; with 120 kittens 2.1 to 0.05 and 4.0 to 0.09; with 16 kittens none outside snack time. What
+  did it: only a handful chase the ball at once (3 + one per 12 kittens, 7 at most), each from its own side of it;
+  runners (zoomies, chases, strolls, on the way to a bowl or a basket) steer round a kitten just ahead; walkers go round
+  a milk bowl outside the drinkers and only step in to a place on their own side; only drinkers stand in the ring
+  round a bowl; kittens settling into the nap pile squish but stay a third of a kitten apart. A test holds 60 kittens
+  round the toys to under 0.05 head-on pairs a frame (the old code fails it).
 
 ## What was built, in numbers
 
