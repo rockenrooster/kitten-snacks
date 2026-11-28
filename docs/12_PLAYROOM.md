@@ -94,6 +94,8 @@ gentle pulse on a pet, on a pickup, on a snack landing.
   snack grid (which cells hold blocks), the toys. Deterministic for tests (seeded random).
 - The stage: a `playroom` mode drawing the agents with the kit's clips, the snacks with the block field (the room's
   picture is rebuilt when a snack is dropped; eaten blocks pop as in the game), the yarn ball as a small new prop.
+- The kittens come from one pool of 300 (`POOL`): kitten k always has the same colour, outfit and name; the count
+  brings in the lowest ones not in the room and sends the highest off (`Pet.slot`).
 - `main.ts`: the screen, the toolbar, touch; the save keeps the kitten count, what they wear, their names, and the
   baskets and bowls (`Room.things`/`thingsFrom`). A graphics tier change keeps the same room.
 - Checks: `tests/playroom.test.ts` (no kitten inside another or a block for long, snacks get eaten, the count follows

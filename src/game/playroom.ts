@@ -12,6 +12,8 @@
 import { KITTEN_CLIPS } from '../assets/art/kittenClips.ts';
 
 export const ROOM_W = 40;
+/** the Playroom's kittens all come from one pool this big, each always the same kitten (colour, dress, name) */
+export const POOL = 300;
 export const ROOM_H = 40;
 /** blocks a kitten eats to be full (its belly is round at 8) */
 export const TUMMY = 8;
@@ -84,6 +86,8 @@ export interface Pet {
   /** when what it wears last changed and what it wore before (the stage grows the new one in, shrinks the old away) */
   dressAt: number;
   dressWas: number;
+  /** which kitten of the pool it is (its colour, what it wears and its name stay with it: Room.pool) */
+  slot: number;
   /** dress-up: what it wears (0 nothing, 1..DRESS_COUNT: dress.ts DRESS) and the cloth's tint 0..5 */
   dress: number;
   /** its name ('' none) */
@@ -309,7 +313,10 @@ export class Room {
   private nextSnack = 1;
   private random: () => number;
   private colours: number[];
-  private colourAt = 0;
+  /** the pool: each kitten's colour, what it wears (kind * 8 + tint) and name, and whether it is in the room now */
+  private poolDress = new Uint8Array(POOL);
+  private poolName: string[] = new Array<string>(POOL).fill('');
+  private inRoom = new Uint8Array(POOL);
   private bonkAt = -10;
   /** a block of every kitten's tummy is digested every 20 s */
   private digest = 0;
@@ -669,17 +676,34 @@ export class Room {
   setCount(n: number, here = false): void {
     n = Math.max(1, Math.min(this.cap, Math.round(n)));
     let have = this.count;
+    // the same kittens come back: one still trotting off turns round first (the lowest of the pool first)
+    if (have < n) {
+      const back = this.kittens.filter((p) => !p.gone && p.act === 'leave').sort((a, b) => a.slot - b.slot);
+      for (const p of back) {
+        if (have >= n) break;
+        // it turns round and runs back in, as a new one would
+        this.setAct(p, 'enter', 'scamper', 6);
+        p.speed = 4;
+        this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
+        have++;
+      }
+    }
     while (have < n) {
       const p = this.spawn();
+      if (!p) break;
       if (here) this.placeInside(p);
       have++;
     }
-    for (const any of [false, true]) {
-      for (let i = this.kittens.length - 1; i >= 0 && have > n; i--) {
-        const p = this.kittens[i];
-        if (p.gone || p.act === 'leave' || (!any && this.aloft(p))) continue;
-        this.leave(p);
-        have--;
+    // the highest of the pool go (one in a basket or in mid-hop only if there is no one else)
+    if (have > n) {
+      const by = this.kittens.filter((p) => !p.gone && p.act !== 'leave').sort((a, b) => b.slot - a.slot);
+      for (const any of [false, true]) {
+        for (const p of by) {
+          if (have <= n) break;
+          if (p.act === 'leave' || (!any && this.aloft(p))) continue;
+          this.leave(p);
+          have--;
+        }
       }
     }
   }
@@ -689,14 +713,19 @@ export class Room {
     return this.inBasket(p) || p.act === 'naphop' || p.act === 'hopoff';
   }
 
-  private spawn(): Pet {
+  private spawn(): Pet | null {
+    let slot = 0;
+    while (slot < POOL && this.inRoom[slot]) slot++;
+    if (slot >= POOL) return null;
+    this.inRoom[slot] = 1;
+    const v = this.poolDress[slot];
     const side = this.random() < 0.5 ? -1 : 1;
     const z = this.minZ + this.random() * (this.maxZ - this.minZ);
     const x = side * (this.maxX + 0.9);
     const p: Pet = {
-      id: this.nextId++, color: this.colours[this.colourAt++ % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
+      id: this.nextId++, slot, color: this.colours[slot % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: 0, tint: 0, name: '', spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -768,6 +797,7 @@ export class Room {
     p.dressAt = this.time;
     p.dress = p.dress === kind ? 0 : kind;
     if (p.dress) p.tint = tint; // one taken off shrinks away in its own colour
+    this.poolDress[p.slot] = p.dress * 8 + p.tint;
     this.events.push({ type: 'dress', x: p.x, z: p.z, kind: p.dress });
     if (p.act === 'nap' || p.act === 'napgo' || p.act === 'sleep' || p.act === 'held' || p.act === 'drop' || p.act === 'eat' || p.act === 'drink' || this.aloft(p)) return true;
     this.release(p);
@@ -780,6 +810,7 @@ export class Room {
   /** A name for p ('' takes it away): it looks up, happy, and a heart floats up. */
   rename(p: Pet, name: string): void {
     p.name = name.slice(0, 12);
+    this.poolName[p.slot] = p.name;
     if (!name || p.act === 'nap' || p.act === 'napgo' || p.act === 'sleep' || p.act === 'held' || p.act === 'drop' || p.act === 'eat' || p.act === 'drink' || this.inBasket(p)) return;
     this.release(p);
     this.setAct(p, 'hop', 'hop_joy', 0.9);
@@ -788,25 +819,34 @@ export class Room {
     this.events.push({ type: 'sound', id: 'vox.trill' });
   }
 
-  /** Every kitten's name, in order, for the save; and back. */
+  /**
+   * The pool's names (kitten k of the pool at k, in the room or not; up to the last one named), for the save; and back
+   * (the kittens in the room take theirs at once). An older save listed the kittens in the room in order: the same.
+   */
   naming(): string[] {
-    return this.kittens.filter((p) => p.act !== 'leave').map((p) => p.name);
+    let last = POOL - 1;
+    while (last >= 0 && !this.poolName[last]) last--;
+    return this.poolName.slice(0, last + 1);
   }
   namesFrom(list: readonly string[]): void {
-    const ks = this.kittens.filter((p) => p.act !== 'leave');
-    for (let i = 0; i < ks.length && i < list.length; i++) ks[i].name = typeof list[i] === 'string' ? list[i].slice(0, 12) : '';
+    for (let k = 0; k < POOL && k < list.length; k++) this.poolName[k] = typeof list[k] === 'string' ? list[k].slice(0, 12) : '';
+    for (const p of this.kittens) p.name = this.poolName[p.slot];
   }
 
-  /** What every kitten wears, in order (kind * 8 + tint), for the save; and back. */
+  /** What each kitten of the pool wears (kind * 8 + tint; up to the last one dressed), for the save; and back. */
   wardrobe(): number[] {
-    return this.kittens.filter((p) => p.act !== 'leave').map((p) => p.dress * 8 + p.tint);
+    let last = POOL - 1;
+    while (last >= 0 && !this.poolDress[last]) last--;
+    return Array.from(this.poolDress.subarray(0, last + 1));
   }
   dressFrom(list: readonly number[]): void {
-    const ks = this.kittens.filter((p) => p.act !== 'leave');
-    for (let i = 0; i < ks.length && i < list.length; i++) {
-      const v = list[i] | 0;
-      ks[i].dress = Math.max(0, Math.min(DRESS_COUNT, v >> 3));
-      ks[i].tint = v & 7;
+    for (let k = 0; k < POOL && k < list.length; k++) {
+      const v = list[k] | 0;
+      this.poolDress[k] = Math.max(0, Math.min(DRESS_COUNT, v >> 3)) * 8 + (v & 7);
+    }
+    for (const p of this.kittens) {
+      p.dress = this.poolDress[p.slot] >> 3;
+      p.tint = this.poolDress[p.slot] & 7;
     }
   }
 
@@ -1449,7 +1489,11 @@ export class Room {
     // the gone ones leave the list (rarely; no allocation in a normal frame), then the buckets are made for the
     // separation and for the touches until the next step
     let gone = false;
-    for (const p of this.kittens) if (p.gone) gone = true;
+    for (const p of this.kittens) {
+      if (!p.gone) continue;
+      gone = true;
+      this.inRoom[p.slot] = 0;
+    }
     if (gone) this.kittens = this.kittens.filter((p) => !p.gone);
     this.separate();
   }

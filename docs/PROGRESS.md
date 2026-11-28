@@ -525,6 +525,13 @@ needs a few more content and polish passes".
 - **The build number on the map** (owner: "We also need to show a build number somewhere in the map"): small under the
   map's buttons, "build N" for GitHub's builds (both workflows set KS_BUILD_NUMBER, the release tag's number; Pages now
   checks out the whole history for it), "dev build" for one made on the PC.
+- **One pool of 300 kittens** (owner: "make sure that the name tags stay even after adding and removing kittens they
+  should pull from the same pool of 300 kittens. They should not be randomly generated after the first initial load";
+  "all the named kittens stay saved ... on the device"). Kitten k of the pool always has the same colour, outfit and
+  name: more kittens bring in the lowest ones not in the room (one still trotting off turns back first), fewer send
+  the highest off; names and outfits belong to the kitten of the pool, in the room or not, and are saved that way (an
+  older save listed the room's kittens in order: the same). Colours come from the kitten's place in the pool, never
+  rolled. A test; on the emulator a kitten named, dressed, sent off, the app closed and opened, brought back: the same.
 
 ## What was built, in numbers
 

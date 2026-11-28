@@ -275,6 +275,43 @@ test('dress-up and names: on, off again, a drag only puts on, a sleeper stays as
   assert.deepEqual(r2.kittens.map((p) => p.name), r.kittens.map((p) => p.name));
 });
 
+// Owner, 2026-11-28: "make sure that the name tags stay even after adding and removing kittens they should pull from
+// the same pool of 300 kittens. They should not be randomly generated after the first initial load".
+test('the pool: kittens taken away and brought back are the same kittens (colour, outfit, name), and the save keeps them', () => {
+  const r = room(8, 2);
+  run(r, 2, false);
+  const k = r.kittens.find((p) => p.slot === 6)!;
+  r.rename(k, 'Mochi');
+  r.dress(k, 3, 2);
+  const look = (p: { slot: number; color: number; dress: number; tint: number; name: string }) => [p.slot, p.color, p.dress, p.tint, p.name];
+  const before = look(k);
+  // fewer: the highest of the pool trot off and are gone; the named one too, its name and outfit kept
+  r.setCount(4);
+  assert.deepEqual(r.kittens.filter((p) => p.act === 'leave').map((p) => p.slot).sort(), [4, 5, 6, 7]);
+  run(r, 10, false);
+  assert.ok(!r.kittens.some((p) => p.slot === 6), 'still in the room');
+  const names = r.naming();
+  const dress = r.wardrobe();
+  assert.equal(names[6], 'Mochi');
+  assert.equal(dress[6], 3 * 8 + 2);
+  // more: the same kitten comes back
+  r.setCount(8);
+  assert.deepEqual(look(r.kittens.find((p) => p.slot === 6)!), before);
+  // never rolled again: another room (another day) has the same kitten in the same colour, its name and outfit from the save
+  const r2 = room(8, 99);
+  r2.namesFrom(names);
+  r2.dressFrom(dress);
+  assert.deepEqual(look(r2.kittens.find((p) => p.slot === 6)!), before);
+  // one trotting off turns back when the count goes up again; every kitten of the pool is in the room once at most
+  r.setCount(5);
+  const leaving = r.kittens.filter((p) => p.act === 'leave').map((p) => p.slot);
+  r.setCount(8);
+  assert.ok(leaving.length === 3 && leaving.every((s) => r.kittens.some((p) => p.slot === s && p.act !== 'leave')), 'they did not turn back');
+  run(r, 6, false);
+  assert.equal(r.count, 8);
+  assert.equal(new Set(r.kittens.map((p) => p.slot)).size, r.kittens.length);
+});
+
 test('treats: a handful scattered round a tap, single nibbles, gone in seconds', () => {
   const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 8 });
   r.setCount(12, true);
