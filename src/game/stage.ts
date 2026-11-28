@@ -26,7 +26,7 @@ import type { LevelData } from './levels.ts';
 import { BOWL_R, type Room, TUMMY } from './playroom.ts';
 
 /** the milk bowls' glazes: pink, mint, sky, butter */
-const BOWL_TINTS = [0xffb3cf, 0x9fe6cf, 0xa9d6ff, 0xffe39a];
+const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c];
 import type { Toys } from '../assets/art/toys.ts';
 import { TUNING } from './tuning.ts';
 

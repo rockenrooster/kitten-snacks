@@ -229,7 +229,8 @@ export class Room {
   readonly cell: number;
   readonly kh: number;
   readonly cz: number;
-  readonly cap: number;
+  /** most kittens (fewer on low-end graphics; the tier can change while the room is open) */
+  cap: number;
   /** the room's own clock, seconds */
   time = 0;
   kittens: Pet[] = [];
@@ -744,6 +745,31 @@ export class Room {
       ks[i].dress = Math.max(0, Math.min(8, v >> 3));
       ks[i].tint = v & 7;
     }
+  }
+
+  /** The baskets and bowls, for the save (x, z and id each, so each keeps its colour); and back, quietly, bowls full. */
+  things(): { baskets: number[]; bowls: number[] } {
+    const r = (v: number) => Math.round(v * 100) / 100;
+    return { baskets: this.baskets.flatMap((b) => [r(b.x), r(b.z), b.id]), bowls: this.bowls.flatMap((w) => [r(w.x), r(w.z), w.id]) };
+  }
+  thingsFrom(saved: unknown): void {
+    if (!saved || typeof saved !== 'object') return;
+    const s = saved as { baskets?: unknown; bowls?: unknown };
+    const ok = (a: unknown): number[] => (Array.isArray(a) && a.every((v) => Number.isFinite(v)) ? a.slice(0, 9) : []);
+    const b = ok(s.baskets);
+    const w = ok(s.bowls);
+    const quiet = this.events.length;
+    for (let i = 0; i + 2 < b.length; i += 3) {
+      this.nextBasket = Math.max(1, b[i + 2] | 0);
+      if (this.toggleBasket(b[i], b[i + 1]) === 'placed') this.baskets[this.baskets.length - 1].at = -10;
+    }
+    for (let i = 0; i + 2 < w.length; i += 3) {
+      this.nextBowl = Math.max(1, w[i + 2] | 0);
+      if (this.toggleBowl(w[i], w[i + 1]) === 'placed') this.bowls[this.bowls.length - 1].at = -10;
+    }
+    this.nextBasket = Math.max(1, ...this.baskets.map((x) => x.id + 1));
+    this.nextBowl = Math.max(1, ...this.bowls.map((x) => x.id + 1));
+    this.events.length = quiet; // they were there already: no landing
   }
 
   /** A handful of treats scattered round (x, z): single nibbles in caramel and pink, kittens dash for them. */

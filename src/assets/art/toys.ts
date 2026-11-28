@@ -104,11 +104,13 @@ void main(){
     // milk: creamy, glossy, a slow ripple
     float rip = sin(length(vLocal.xz) * 18.0 - uTime * 3.0) * 0.04;
     su.n = normalize(vec3(rip * vLocal.x, 1.0, rip * vLocal.z));
-    su.albedo = vec3(1.0, 0.985, 0.95); su.shin = 60.0; su.spec = 0.6; su.refl = 0.25; su.trans = 0.3; su.transCol = vec3(1.0);
+    // a cooler white than the tablecloth, a little darker where it meets the bowl
+    su.albedo = mix(vec3(0.99, 0.99, 1.0), vec3(0.84, 0.85, 0.9), smoothstep(0.7, 1.0, length(vLocal.xz)) * 0.7);
+    su.shin = 60.0; su.spec = 0.6; su.refl = 0.25; su.trans = 0.3; su.transCol = vec3(1.0);
   } else {
-    // glazed pottery: its colour, a white rim and a white band round its middle
-    float white = max(step(0.36, vLocal.y), step(0.2, vLocal.y) * step(vLocal.y, 0.25) * step(0.9, length(vLocal.xz)));
-    su.albedo = mix(vCol, vec3(1.0, 0.97, 0.93), white);
+    // glazed pottery in its colour (seen from above: the rim and the inside), a white band round its middle
+    float white = step(0.2, vLocal.y) * step(vLocal.y, 0.25) * step(0.9, length(vLocal.xz));
+    su.albedo = mix(vCol, vec3(1.0, 0.97, 0.93), white) * (0.92 + 0.12 * step(0.36, vLocal.y));
     su.shin = 50.0; su.spec = 0.5; su.refl = 0.2; su.transCol = su.albedo;
   }
   fragColor = finish(shade(su, vWorld), vWorld);

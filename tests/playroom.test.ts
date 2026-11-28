@@ -291,6 +291,26 @@ test('milk bowl: kittens trot over and lap at it, the milk goes down, an empty b
   assert.equal(r.kittens.filter((p) => p.act === 'drink' || p.act === 'tomilk').length, 0);
 });
 
+test('baskets and bowls come back from the save where they were, in their colours, without a landing', () => {
+  const r = room(6);
+  r.toggleBasket(-3, 2);
+  r.toggleBasket(3, 2);
+  r.toggleBowl(0, -3);
+  assert.equal(r.toggleBasket(-3, 2), 'removed');
+  r.toggleBasket(-3, -2);
+  const saved = JSON.parse(JSON.stringify(r.things()));
+  const r2 = room(6);
+  r2.thingsFrom(saved);
+  const look = (x: Room) => [x.baskets.map((b) => [b.x, b.z, b.color]), x.bowls.map((w) => [w.x, w.z, w.color])];
+  assert.deepEqual(look(r2), look(r));
+  assert.equal(r2.events.filter((e) => e.type === 'basket' || e.type === 'bowl').length, 0);
+  assert.ok(r2.baskets.every((b) => b.at < 0));
+  assert.equal(r2.toggleBasket(0, 3), 'placed', 'a new one after them');
+  assert.notEqual(r2.baskets[2].id, r2.baskets[1].id);
+  r2.thingsFrom({ baskets: [1, 'x', 3], bowls: 'nope' });
+  r2.thingsFrom(null);
+});
+
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {
   const r = room(300);
   r.dropSnack(food('Birthday cake').rows, food('Birthday cake').materials, 0, -2);

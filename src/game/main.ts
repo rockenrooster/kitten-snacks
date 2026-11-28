@@ -330,10 +330,18 @@ class App {
     this.screen = 'room';
     const cell = cellSize(40, 40);
     const cap = this.stage.tier === 'low' ? 120 : 300;
-    if (!this.room || this.room.cap !== cap) {
+    if (this.room && this.room.cap !== cap) {
+      // the graphics tier changed with the room open: same room, toys and all; fewer kittens on low
+      this.room.cap = cap;
+      if (this.room.count > cap) this.room.setCount(cap);
+    }
+    if (!this.room) {
       const saved = (this.save.room as { count?: number } | undefined)?.count;
       // kittens bigger than in a level's big pictures (0.5 kh there): this is where they are looked at
       this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0 });
+      // the baskets and bowls where they were left (before the kittens, who then come in round them)
+      const things = (this.save.room as { things?: unknown } | undefined)?.things;
+      if (things) this.room.thingsFrom(things);
       this.room.setCount(Math.min(cap, saved ?? 12), true);
       const wardrobe = (this.save.room as { dress?: number[] } | undefined)?.dress;
       if (Array.isArray(wardrobe)) this.room.dressFrom(wardrobe);
@@ -367,7 +375,7 @@ class App {
 
   saveRoom(now = false): void {
     if (!this.room) return;
-    this.save.room = { count: this.room.count, dress: this.room.wardrobe(), names: this.room.naming() };
+    this.save.room = { count: this.room.count, dress: this.room.wardrobe(), names: this.room.naming(), things: this.room.things() };
     if (now || this.time - this.roomSaveAt > 2) {
       this.roomSaveAt = this.time;
       this.persist();
@@ -655,6 +663,11 @@ class App {
 
   /** when each kitten was last named or petted (its name shows for a moment) */
   roomNameAt = new Map<number, number>();
+  /** this frame's name labels (x, bottom, half width each), their widths by name, a line's height, each one's lift */
+  roomNameBox: number[] = [];
+  roomNameW = new Map<string, number>();
+  roomNameH = 20;
+  roomNameLift = new Map<number, number>();
 
   /** Names over the kittens: all of them up close (zoom 1.6 and more), else a moment after a pet or a naming. */
   roomNames(): void {
@@ -663,9 +676,11 @@ class App {
     if (!box) {
       box = document.createElement('div');
       box.id = 'rnames';
-      $('ui').appendChild(box);
+      $('ui').prepend(box); // under the room's buttons
     }
     const close = this.stage.roomZoom >= 1.6;
+    const boxes = this.roomNameBox;
+    boxes.length = 0;
     let n = 0;
     for (const p of room.kittens) {
       if (!p.name || p.act === 'leave') continue;
@@ -680,8 +695,26 @@ class App {
         box.appendChild(el);
       }
       if (el.textContent !== p.name) el.textContent = p.name;
-      el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`;
       el.style.display = '';
+      let w = this.roomNameW.get(p.name);
+      if (w === undefined) {
+        w = el.offsetWidth;
+        this.roomNameH = el.offsetHeight + 2;
+        this.roomNameW.set(p.name, w);
+      }
+      // a name on top of another (kittens in a pile) goes up a line, a few lines at most
+      let y = s.y;
+      for (let tries = 0; tries < 4; tries++) {
+        let hit = false;
+        for (let i = 0; i < boxes.length && !hit; i += 3) hit = Math.abs(boxes[i] - s.x) < boxes[i + 2] + w / 2 && Math.abs(boxes[i + 1] - y) < this.roomNameH;
+        if (!hit) break;
+        y -= this.roomNameH;
+      }
+      boxes.push(s.x, y, w / 2);
+      const was = this.roomNameLift.get(p.id);
+      const lift = was === undefined ? y - s.y : was + (y - s.y - was) * 0.25;
+      this.roomNameLift.set(p.id, lift);
+      el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y + lift)}px) translate(-50%, -100%)`;
       n++;
     }
     for (let i = n; i < box.children.length; i++) (box.children[i] as HTMLElement).style.display = 'none';
@@ -986,6 +1019,7 @@ class App {
             this.stage.fxAt('fx.poof', e.x, 0.3, e.z);
             play('ui.back', 0.1);
           }
+          this.saveRoom();
           break;
         case 'basket':
           if (e.on) {
@@ -997,6 +1031,7 @@ class App {
             this.stage.fxAt('fx.poof', e.x, 0.5, e.z);
             play('ui.back', 0.1);
           }
+          this.saveRoom();
           break;
         case 'dress':
           // ta-da: a twinkle on its head, a shimmer, now and then a trill
@@ -1082,6 +1117,7 @@ class App {
   }
 
   resize(): void {
+    this.roomNameW.clear(); // the names' sizes follow the screen's
     const w = window.innerWidth;
     const h = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, PIXEL_CAP[this.stage.tier]) * this.governor.scale;
@@ -1109,7 +1145,12 @@ class App {
     this.resize();
     if (this.level && this.ctrl && this.dir && this.screen === 'level') this.stage.load(this.level, this.ctrl, this.dir, false);
     else if (this.screen === 'title') this.showTitle();
-    else if (this.screen === 'room') this.showRoom();
+    else if (this.screen === 'room') {
+      // the same room (toys, snacks and all), the camera where it was looking
+      const { roomZoom, roomFx, roomFz } = this.stage;
+      this.showRoom();
+      this.stage.roomView(roomZoom, roomFx, roomFz);
+    }
   }
 
   // ---- the loop --------------------------------------------------------------------------------------

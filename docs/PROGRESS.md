@@ -479,6 +479,15 @@ needs a few more content and polish passes".
   update itself: builds 15 to 18. Checked on the PC's emulator with its GPU (`-gpu host`).
 - Checked on the PC's emulator: the trays, treats eaten with a confetti party, every accessory on kittens awake and
   asleep (from close up), a real two-finger pinch sent through the WebView's debugger (zoom and pan; nothing dropped).
+- **Milk bowl runners** (build 19; owner: "They kind of get stuck on the milk bowl and keep running"): kittens walk
+  round bowls and baskets the way they walk round food, a drinker takes the free place on its own side, and a kitten
+  held up for a while settles instead of running on the spot.
+- **Fifth pass** (owner: "Do another polish pass"): a graphics tier change (the frame governor drops a tier when a
+  phone runs hot) rebuilt the room and threw away every toy, snack and bubble on the table; now the room stays (fewer
+  kittens on low) and the camera keeps its place. The bowls are in stronger colours with a coloured rim (white on the
+  cream cloth, they were hard to see) and the milk is a cooler white. Names in a pile stack instead of overlapping and
+  sit under the room's buttons. Baskets and bowls are saved with the room and come back after a restart, in their
+  colours (a test). Checked on the emulator with a contact sheet of six moments and a restart.
 
 ## What was built, in numbers
 
