@@ -30,6 +30,8 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | Publish to GitHub Pages (commit on master first) | `node tools/publish.mjs "what changed"` |
 | Scripted screenshots and checks (dev server running): `--set m1`, `m2`, `m3`, `layout --size 360x640@3`, `playthrough`, `stress`, `crowd` (frames where two kittens overlap), `kittens` | `npm run shots -- --set m1` |
 | Android debug APK into `apk\kitten-snacks-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
+| The GitHub release APK (every publish builds one; a release only once the key's secrets are set) and the in-app updater: `docs/RELEASE_PIPELINE.md`. Newest build: `https://github.com/rockenrooster/kitten-snacks/releases/latest/download/kitten-snacks.apk` | `gh release download -R rockenrooster/kitten-snacks -p kitten-snacks.apk` |
+| The release key (once; the owner runs it: keytool asks for the password) | `pwsh -File tools\release-key.ps1` |
 | Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
 | How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
 | The stage played headless: bonks per level (at least 3), kittens that vanish or jump, eaten blocks back after a graphics change; extras `speed=2`, `cushion=8`, `whistle=10`, `rebuild=12` (director seconds) and `win=1` (the win followed for 7.5 s) | `node --import ./tools/headless.mjs tools/bonk_probe.ts [nth level] [tap gap] [first level] [extras]` |

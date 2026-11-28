@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// The GitHub release's build number (the workflow's KS_BUILD_NUMBER: the public repository's commit count; the updater
+// compares it with the latest release's, docs/RELEASE_PIPELINE.md); 0 for a build made on the PC, which never asks.
+def ksBuildNumber = (providers.environmentVariable('KS_BUILD_NUMBER').orNull ?: '0') as int
+// The release key, when the workflow's secrets (or a local run) name one; else the debug key.
+def ksKeystore = providers.environmentVariable('KS_KEYSTORE').orNull
+
 android {
     namespace "dev.crumbkins.game"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,7 +13,9 @@ android {
         applicationId "dev.crumbkins.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        // GitHub builds number themselves: Android and the in-app updater know "newer" by it. Builds made on the PC stay
+        // at 1 and never ask GitHub.
+        versionCode(ksBuildNumber > 0 ? ksBuildNumber : 1)
         versionName "0.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -16,15 +24,35 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (ksKeystore) {
+            release {
+                storeFile file(ksKeystore)
+                storePassword providers.environmentVariable('KS_KEYSTORE_PASSWORD').orNull
+                keyAlias providers.environmentVariable('KS_KEY_ALIAS').orNull
+                keyPassword providers.environmentVariable('KS_KEY_PASSWORD').orNull
+            }
+        }
+    }
     buildTypes {
         debug {
             // dev.crumbkins.game.dev: a debug build installs next to a release build
             applicationIdSuffix ".dev"
             versionNameSuffix "-dev"
         }
+        // signed with the release key KS_KEYSTORE names (the GitHub workflow's secrets), else the debug key
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig ksKeystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    sourceSets {
+        // a GitHub release (built with a build number) adds the in-app updater's permission and receiver
+        if (ksBuildNumber > 0) {
+            release {
+                manifest.srcFile 'src/github/AndroidManifest.xml'
+            }
         }
     }
 }

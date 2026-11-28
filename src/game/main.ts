@@ -31,6 +31,12 @@ const $ = (id: string) => document.getElementById(id)!;
 const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
 type Screen = 'title' | 'shelf' | 'level' | 'album';
+/** The Android app's updater (android/app/src/main/java/dev/crumbkins/game/UpdaterPlugin.java). */
+interface UpdaterPlugin {
+  check(): Promise<{ current: number; latest: number }>;
+  install(): Promise<void>;
+  addListener(event: 'progress', f: (e: { fraction: number }) => void): unknown;
+}
 
 class App {
   store = (() => {
@@ -204,6 +210,45 @@ class App {
     const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
     if (!iphone || standalone || this.save.flags.homeHint) return '';
     return `<button class="ck-pill a2hs hit" data-a="hint">Tap <b>Share</b>, then <b>Add to Home Screen</b> ${icon('close', 16)}</button>`;
+  }
+
+  /** the in-app updater: the newer build GitHub has (0: none known), the download (0..1, -1: none), asked yet */
+  private upd = { latest: 0, progress: -1, asked: false };
+
+  /** The Android app's updater, or null (the browser; a build without it). */
+  updater(): UpdaterPlugin | null {
+    return (window as unknown as { Capacitor?: { Plugins?: { Updater?: UpdaterPlugin } } }).Capacitor?.Plugins?.Updater ?? null;
+  }
+
+  /**
+   * Once a launch, on the title, the Android app asks GitHub whether a newer build is out (only a GitHub build asks;
+   * docs/RELEASE_PIPELINE.md). The title then shows a gold button; a tap downloads it and Android asks to install it.
+   */
+  checkForUpdate(): void {
+    const u = this.updater();
+    if (!u || this.upd.asked) return;
+    this.upd.asked = true;
+    u.addListener('progress', (e) => {
+      this.upd.progress = e.fraction;
+      this.showUpdate();
+    });
+    u.check()
+      .then((r) => {
+        if (r.latest > r.current) this.upd.latest = r.latest;
+        this.showUpdate();
+      })
+      .catch(() => {});
+  }
+
+  updateButton(): string {
+    if (!this.upd.latest) return '';
+    const p = this.upd.progress;
+    return `<button class="ck-pill update hit" data-a="update">${p >= 0 ? `Downloading ${Math.round(p * 100)}%` : `New version! Tap to update`}</button>`;
+  }
+
+  showUpdate(): void {
+    const el = document.getElementById('upd');
+    if (el) el.innerHTML = this.updateButton();
   }
 
   /** The phone's back button: close a card; in a level the pause card, then leave; shelf to title; title exits. */
@@ -1011,7 +1056,8 @@ class App {
     const lastDone = Math.max(1, Math.min(LEVEL_COUNT, upto - 1));
     this.stage.showPicture(null, 'title');
     this.stage.applyWorld(levelByNumber(lastDone).world);
-    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button>${this.homeScreenHint()}</div>`);
+    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button><div id="upd">${this.updateButton()}</div>${this.homeScreenHint()}</div>`);
+    this.checkForUpdate();
     $('screen').onclick = (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
       if (!t) return;
@@ -1023,6 +1069,15 @@ class App {
         this.save.flags.homeHint = true;
         this.persist();
         t.remove();
+        return;
+      }
+      if (t.dataset.a === 'update') {
+        // the download's progress comes back as events (checkForUpdate); a second tap while it runs does nothing
+        if (this.upd.progress < 0) {
+          this.upd.progress = 0;
+          this.showUpdate();
+          void this.updater()?.install();
+        }
         return;
       }
       this.showShelf();

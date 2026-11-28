@@ -399,6 +399,20 @@ subagents or fable now") there is no Fable agent: design work is done in the ses
   reduced motion and with the 40 cap (MID tier). `tests/kittens.test.ts` and `tests/pile.test.ts` hold the checks.
   Not seen on a screen (no local web server): on the 12Rs as the APK.
 
+## The in-app updater (2026-11-28)
+
+Owner: "Does the APK have an updater like all of my other games?" ... "Yes". As in LIGHTWELL and RAVEFORM
+(`docs/RELEASE_PIPELINE.md`): every publish (`tools/publish.mjs`) also runs `.github/workflows/release.yml`, which builds
+the release APK on GitHub (the web app, Capacitor, Gradle; version code = the public repository's commit count) and,
+once the release key's four secrets are set (`pwsh -File tools\release-key.ps1`, the owner's to run), publishes it as
+release `build-<N>` with its SHA-256. The app's title asks GitHub once a launch (a Capacitor plugin,
+`UpdaterPlugin.java`, around RAVEFORM's `ApkUpdater`) and shows a gold "New version! Tap to update" button; a tap
+downloads, checks and hands it to Android's installer. Builds made on the PC (`dev.crumbkins.game.dev`, version code 1)
+never ask; the GitHub build is `dev.crumbkins.game` and installs beside them, with its own progress.
+Checked: a release build with build number 5 made on the PC has version code 5, the install permission and the
+receiver; on the emulator both builds start, the plugin registers, the title asks once and (no release yet) shows no
+button. Not checked: a real update (it needs two signed releases).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

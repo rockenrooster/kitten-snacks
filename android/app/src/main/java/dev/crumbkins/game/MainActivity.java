@@ -11,9 +11,12 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // the in-app updater for the web app (UpdaterPlugin), registered before the bridge starts
+        registerPlugin(UpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
+        ApkUpdater.cleanup(this);  // the last update attempt's download goes
     }
 
     @Override

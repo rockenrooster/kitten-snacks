@@ -32,7 +32,12 @@ first touch; on an iPhone, Share, then Add to Home Screen).
 `http://192.168...:8094/` address it prints on the phone (phone on the PC's hotspot). Tap Play: the game goes full
 screen. In Chrome's menu, "Add to Home screen" gives it an icon that opens full screen.
 
-**On the phone as an app (parked for now):** double-click `build-apk.cmd` (about a minute); it makes `apk\kitten-snacks-debug.apk`.
+**On an Android phone, from GitHub:** download
+https://github.com/rockenrooster/kitten-snacks/releases/latest/download/kitten-snacks.apk on the phone and open it (once
+the first signed release is out: `docs/RELEASE_PIPELINE.md`). It updates itself: when a newer build is out, the title
+shows a gold button.
+
+**On the phone as a test build:** double-click `build-apk.cmd` (about a minute); it makes `apk\kitten-snacks-debug.apk`.
 Copy that file to the phone and open it to install (allow "install unknown apps" for your file manager once), or ask
 Claude to install it over the cable. The app is called Kitten Snacks; it works without internet. `low`, `mid`, `high` change the graphics quality and
 `W1` to `W5` the world.

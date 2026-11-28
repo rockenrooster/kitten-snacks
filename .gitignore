@@ -8,3 +8,4 @@ android/.gradle/
 apk/
 .claude/
 tools/private-words.txt
+keys/
