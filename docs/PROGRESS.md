@@ -492,6 +492,16 @@ needs a few more content and polish passes".
   turning gold key: wound by a tap, it zigzags off and runs down; kittens chase it and it squeaks when batted; a test),
   four more things to wear (chef's hat, bell collar, bobble hat, strawberry cap: twelve in all, saved like the rest),
   the dress-up tray in two rows of smaller tiles. Checked on the emulator up close.
+- **Animation pass** (owner: "make sure all the animations and transitions are blended well and polished"). Every
+  change of clip now cross-fades (the room never blended: each change popped), a loop asked for again keeps its
+  phase, kittens turn at a capped rate and slow into a sharp turn, a greeting or a head bonk turns them round instead
+  of snapping. A snack (a basket, a bowl, a dropped kitten) landing on a kitten makes it hop off instead of vanishing
+  to the nearest free spot, onto open table (not into a donut's hole); dropping a snack no longer pulls kittens out of
+  their baskets, and nothing drops a kitten from a basket or a hop to the table in one frame. Things to wear pop on
+  with an overshoot and shrink away, the yarn, the mouse and bubbles grow in, names fade, the tray rises, the camera
+  eases in on the room and keeps its place over a graphics change. `node tools/anim_probe.ts` counts what would pop
+  (from 3753 popping clip changes and about 4000 snapped turns in 6 minutes of 16 kittens to none; a few crowd
+  shoves at a run are left). Checked on the emulator with a screen recording.
 
 ## What was built, in numbers
 

@@ -28,7 +28,8 @@ function run(r: Room, sec: number, check = true): { inside: number; overlaps: nu
     const ks = r.kittens;
     for (const p of ks) {
       const c = r.cellAt(p.x, p.z);
-      if (c >= 0 && r.grid[c] && p.act !== 'held' && p.act !== 'enter' && p.act !== 'leave' && p.act !== 'inbasket' && p.act !== 'hopin' && p.act !== 'hopout') inside++;
+      // (in the air over it does not count: hopping off a snack that landed on it, or over the others to the nap pile)
+      if (c >= 0 && r.grid[c] && p.act !== 'held' && p.act !== 'enter' && p.act !== 'leave' && p.act !== 'inbasket' && p.act !== 'hopin' && p.act !== 'hopout' && p.act !== 'hopoff' && p.act !== 'naphop') inside++;
     }
     for (let a = 0; a < ks.length; a++) {
       for (let b = a + 1; b < ks.length; b++) {

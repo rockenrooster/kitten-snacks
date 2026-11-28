@@ -307,6 +307,8 @@ class App {
   roomDressed = new Set<number>();
   /** the picked tool's tray is open (a second tap on the tool closes it) */
   roomTrayOpen = true;
+  /** the tray drawn last time ('' none): a tray that was not there rises into view */
+  roomTrayShown = '';
   roomBlowAt = -10;
   /** small pixel pictures of the foods, made once */
   pixelCache = new Map<string, string>();
@@ -330,7 +332,8 @@ class App {
   roomRepeat = 0;
   roomSaveAt = 0;
 
-  showRoom(): void {
+  /** The Playroom; again: the same visit drawn anew (a change of graphics), the camera and the kittens as they were. */
+  showRoom(again = false): void {
     this.leaveLevel();
     this.screen = 'room';
     const cell = cellSize(40, 40);
@@ -356,10 +359,10 @@ class App {
     const upto = unlockedUpTo(this.save, LEVEL_COUNT);
     const world = levelByNumber(Math.max(1, Math.min(LEVEL_COUNT, upto - 1))).world;
     this.room.calm = this.reducedMotion;
-    this.stage.showRoom(this.room, world);
+    this.stage.showRoom(this.room, world, again);
     html($('screen'), '');
     this.roomHud();
-    this.room.greet();
+    if (!again) this.room.greet();
     $('ui').classList.toggle('dusk', this.room.napping);
     this.audio.startMusic(world);
     this.audio.setStems({ bed: 1, lead: 0.5, counter: 0, sparkle: 0.6 });
@@ -476,9 +479,12 @@ class App {
   roomTray(): void {
     const t = this.roomTool;
     if (t === 'hand' || !this.roomTrayOpen) {
+      this.roomTrayShown = '';
       this.photoThumb();
       return;
     }
+    const rise = this.roomTrayShown !== t;
+    this.roomTrayShown = t;
     let items = '';
     if (t === 'snack') {
       items = SNACKS.map((name, i) => {
@@ -493,7 +499,7 @@ class App {
       items = DRESSES.map((o) => `<button class="room-snack room-icon hit${o.kind === this.roomDress ? ' is-on' : ''}" data-dress="${o.kind}" aria-label="${o.label}">${icon(o.icon)}</button>`).join('');
     }
     // the dress-up tray (thirteen) in two rows of smaller tiles
-    html($('screen'), `<div class="room-tray${t === 'snack' ? ' scroll' : t === 'dress' ? ' many' : ''}">${items}</div>`);
+    html($('screen'), `<div class="room-tray${t === 'snack' ? ' scroll' : t === 'dress' ? ' many' : ''}${rise ? ' rise' : ''}">${items}</div>`);
     $('screen').onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button');
       if (!b) return;
@@ -684,14 +690,17 @@ class App {
       box.id = 'rnames';
       $('ui').prepend(box); // under the room's buttons
     }
-    const close = this.stage.roomZoom >= 1.6;
+    // up close every name shows (fading in round 1.5x); further out a name shows for a moment after a pet, then fades
+    const close = Math.min(1, Math.max(0, (this.stage.roomZoom - 1.45) / 0.25));
     const boxes = this.roomNameBox;
     boxes.length = 0;
     let n = 0;
     for (const p of room.kittens) {
       if (!p.name || p.act === 'leave') continue;
       if (p.heartAt > room.time - 0.05) this.roomNameAt.set(p.id, this.time);
-      if (!close && this.time - (this.roomNameAt.get(p.id) ?? -10) > 2.5) continue;
+      const since = this.time - (this.roomNameAt.get(p.id) ?? -10);
+      const alpha = Math.max(close, since < 2.1 ? 1 : 1 - (since - 2.1) / 0.4);
+      if (alpha <= 0.01) continue;
       const s = this.stage.project(p.x, p.y + room.kh * 1.3, p.z, innerWidth, innerHeight);
       if (s.x < -40 || s.y < -20 || s.x > innerWidth + 40 || s.y > innerHeight + 20) continue;
       let el = box.children[n] as HTMLElement | undefined;
@@ -721,6 +730,7 @@ class App {
       const lift = was === undefined ? y - s.y : was + (y - s.y - was) * 0.25;
       this.roomNameLift.set(p.id, lift);
       el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y + lift)}px) translate(-50%, -100%)`;
+      el.style.opacity = alpha >= 0.99 ? '' : alpha.toFixed(2);
       n++;
     }
     for (let i = n; i < box.children.length; i++) (box.children[i] as HTMLElement).style.display = 'none';
@@ -1158,12 +1168,8 @@ class App {
     this.resize();
     if (this.level && this.ctrl && this.dir && this.screen === 'level') this.stage.load(this.level, this.ctrl, this.dir, false);
     else if (this.screen === 'title') this.showTitle();
-    else if (this.screen === 'room') {
-      // the same room (toys, snacks and all), the camera where it was looking
-      const { roomZoom, roomFx, roomFz } = this.stage;
-      this.showRoom();
-      this.stage.roomView(roomZoom, roomFx, roomFz);
-    }
+    // the same room (toys, snacks and all), the camera where it was looking
+    else if (this.screen === 'room') this.showRoom(true);
   }
 
   // ---- the loop --------------------------------------------------------------------------------------

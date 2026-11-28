@@ -322,8 +322,9 @@ precision highp sampler2D;
 in vec3 position; in vec3 normal; in float aPart; in vec3 aCol; in float aMat;
 in vec4 iXform;   // world x, y, z, heading (as the kitten's)
 in vec4 iAnim;    // pose row A, pose row B, blend A -> B, size
-in vec2 iWear;    // tint, belly fullness
+in vec3 iWear;    // tint, belly fullness, size (it pops on from nothing, and shrinks away)
 uniform sampler2D uPose;
+uniform vec3 uHead;   // the head's middle: it grows from there
 uniform vec3 uTints[${DRESS_TINTS.length}];
 out vec3 vWorld; out vec3 vNormal; out vec3 vCol; out float vMat; out vec3 vLocal;
 void fetchRow(float row, int part, out vec4 a, out vec4 b, out vec4 c){
@@ -337,7 +338,7 @@ void poseAt(float row, int part, out vec4 a, out vec4 b, out vec4 c){
 }
 void main(){
   int part = int(aPart + 0.5);
-  vec3 p = position;
+  vec3 p = uHead + (position - uHead) * iWear.z;
   p.y -= 0.02 * iWear.y;   // the head settles with a full belly, as the kitten's does
   vec4 a, b, c;
   poseAt(iAnim.x, part, a, b, c);

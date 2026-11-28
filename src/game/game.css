@@ -151,6 +151,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 /* the snack strip: two rows that scroll sideways (the next column peeks in at the edge) */
 .room-tray.scroll { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); justify-content: start; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
 .room-tray.scroll::-webkit-scrollbar { display: none; }
+.room-tray.rise { animation: tray-rise 0.2s var(--ck-ease) both; }
+@keyframes tray-rise { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
+body.reduced .room-tray.rise { animation: none; }
 .room-tray.many .room-snack { width: calc(var(--ck-unit) * 2.45); height: calc(var(--ck-unit) * 2.45); }
 /* names over the kittens; the name card; the camera's flash, thumbnail and album */
 #rnames { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
@@ -195,6 +198,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
   #paw.on { animation: none; }
   .medal.next { animation: none; }
   .card-wrap { transition-duration: 0.01s; }
+  .room-tray.rise { animation: none; }
 }
 body.reduced #paw.on, body.reduced .medal.next, body.reduced .ck-btn.is-breathing { animation: none; }
 body.reduced .card-wrap { transition-duration: 0.01s; }

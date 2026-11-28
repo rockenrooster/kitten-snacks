@@ -450,6 +450,8 @@ export interface CritterState {
   blend?: number;
   /** belly 0..1 */
   full?: number;
+  /** what it wears, its size: 1 as made (0 to 1 and a little over as it pops on, back to 0 as it comes off) */
+  grow?: number;
   /** eye override, EYES.*; leave undefined to follow the clip */
   eyes?: number;
   /** dress-up (the bean crowd only): DRESS kind 1..DRESS_KINDS and its tint 0..5 (dress.ts); 0 or undefined: none */
@@ -558,11 +560,11 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
         g.setAttribute(name, a);
         return a;
       };
-      const iX = at('iXform', 4), iA = at('iAnim', 4), iW = at('iWear', 2);
+      const iX = at('iXform', 4), iA = at('iAnim', 4), iW = at('iWear', 3);
       g.instanceCount = 0;
       const mat = new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3, vertexShader: DRESS_VS, fragmentShader: DRESS_FS,
-        uniforms: { ...look.uniforms, uPose: own.uPose, uTints: { value: tints }, uStripes: { value: (DRESS_STRIPED as readonly number[]).includes(k) ? 1 : 0 } },
+        uniforms: { ...look.uniforms, uPose: own.uPose, uTints: { value: tints }, uHead: { value: new THREE.Vector3(...spec.headC) }, uStripes: { value: (DRESS_STRIPED as readonly number[]).includes(k) ? 1 : 0 } },
         defines: { ...look.defines },
       });
       const m = new THREE.Mesh(g, mat);
@@ -596,7 +598,7 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
       if (w && w.n < capacity) {
         w.iX.setXYZW(w.n, s.x, s.y, s.z, s.yaw);
         w.iA.setXYZW(w.n, ra, rb, blend, s.scale);
-        w.iW.setXY(w.n, s.tint ?? 0, s.full ?? 0);
+        w.iW.setXYZ(w.n, s.tint ?? 0, s.full ?? 0, s.grow ?? 1);
         w.n++;
       }
     },

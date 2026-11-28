@@ -23,7 +23,7 @@ import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
 import type { LevelData } from './levels.ts';
-import { BALL_MOUSE, BOWL_R, type Room, TUMMY } from './playroom.ts';
+import { BALL_MOUSE, BOWL_R, type Pet, type Room, TUMMY } from './playroom.ts';
 
 /** the milk bowls' glazes: pink, mint, sky, butter */
 const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c];
@@ -77,6 +77,8 @@ const WAIT_CLIPS = ['idle', 'peek_knead', 'look_up'];
 
 /** smoothstep of u over 0..1, clamped */
 const smooth01 = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+/** 0 to 1 with a little overshoot at the end (a pop) */
+const backOut = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2);
 
 /** the fastest a crowd shuffle (stepping apart, side by side) moves a kitten, kitten heights a second: never a snap */
 const SHUFFLE_PACE = 6;
@@ -2879,11 +2881,15 @@ export class Stage {
   // ---- the Playroom (docs/12_PLAYROOM.md) ----------------------------------------------------------
 
   /** Shows the room: its table in the world's look, its snacks, its kittens. */
-  showRoom(room: Room, world: number): void {
+  showRoom(room: Room, world: number, again = false): void {
     this.playroom = room;
-    this.roomZoom = this.camZoom = 1;
-    this.roomFx = this.camFx = 0;
-    this.roomFz = this.camFz = LAYOUT.pictureZ + 0.9;
+    // a new visit: the camera eases in on the whole table; again (a change of graphics): it stays where it was
+    if (!again) {
+      this.roomZoom = 1;
+      this.camZoom = this.reducedMotion ? 1 : 0.8;
+      this.roomFx = this.camFx = 0;
+      this.roomFz = this.camFz = LAYOUT.pictureZ + 0.9;
+    }
     this.ctrl = null;
     this.dir = null;
     this.level = { n: 0, id: 'room', name: 'Playroom', world, w: room.w, h: room.h, rows: room.rows(), materials: room.materials, lanes: [], solution: [] } as unknown as LevelData;
@@ -2947,6 +2953,17 @@ export class Stage {
     return p ? { x: p.x, z: p.z } : null;
   }
 
+  /**
+   * Seconds into a room kitten's clip that began at `at`: the scamper and the waddle by the distance covered (the feet
+   * never slide), loops out of step with each other.
+   */
+  private roomClipTime(p: Pet, clip: string, at: number, scamper: number, waddle: number): number {
+    const kh = this.playroom!.kh;
+    if (clip === 'scamper') return (p.dist / (TUNING.stride * kh)) * scamper + (p.id % 7) * 0.05;
+    if (clip === 'waddle') return (p.dist / (TUNING.stride * 0.6 * kh)) * waddle;
+    return this.playroom!.time - at + (this.beans.clips[clip]?.loop ? (p.id % 13) * 0.29 : 0);
+  }
+
   /** The room's kittens, the yarn ball, the bubbles and the wand's sparkles. */
   private roomScene(nk: number): number {
     const room = this.playroom!;
@@ -2965,21 +2982,31 @@ export class Stage {
       cs.color = p.color;
       cs.dress = p.dress;
       cs.tint = p.tint;
+      const du = (room.time - p.dressAt) / 0.32;
+      cs.grow = du >= 1 ? 1 : p.dress ? backOut(du) : 1 - smooth01(du);
+      if (!p.dress && du < 1) cs.dress = p.dressWas;
       cs.full = Math.min(1, p.tummy / TUMMY);
       cs.eyes = p.eyes >= 0 ? p.eyes : undefined;
-      cs.blend = 0;
-      cs.clipB = undefined;
-      cs.clip = p.clip;
-      const info = this.beans.clips[p.clip];
-      // the scamper and the waddle by the distance covered (the feet never slide); loops out of step with each other
-      if (p.clip === 'scamper') cs.time = (p.dist / (TUNING.stride * kh)) * scamper + (p.id % 7) * 0.05;
-      else if (p.clip === 'waddle') cs.time = (p.dist / (TUNING.stride * 0.6 * kh)) * waddle;
-      else cs.time = room.time - p.clipAt + (info?.loop ? (p.id % 13) * 0.29 : 0);
+      // a change of clip cross-fades from the one it left (playroom.ts clipTo)
+      const u = p.fade > 0 && p.fromClip ? (room.time - p.fadeAt) / p.fade : 1;
+      if (u < 1) {
+        cs.clip = p.fromClip;
+        cs.time = this.roomClipTime(p, p.fromClip, p.fromAt, scamper, waddle);
+        cs.clipB = p.clip;
+        cs.timeB = this.roomClipTime(p, p.clip, p.clipAt, scamper, waddle);
+        cs.blend = smooth01(u);
+      } else {
+        cs.clip = p.clip;
+        cs.time = this.roomClipTime(p, p.clip, p.clipAt, scamper, waddle);
+        cs.clipB = undefined;
+        cs.blend = 0;
+      }
       this.beans.set(nk++, cs);
     }
     // the shared state is used for the level's kittens too: nobody else wears anything
     cs.dress = 0;
     cs.tint = 0;
+    cs.grow = 1;
     const b = room.ball;
     if (b && b.kind === BALL_MOUSE) {
       // the wind-up mouse: a waddle while it runs, a hop and a squash when a kitten bats it
@@ -2987,18 +3014,19 @@ export class Stage {
       const u = room.time - b.batAt;
       const hop = u < 0.45 ? Math.sin((u / 0.45) * Math.PI) * 0.16 : 0;
       const squash = 1 + (u < 0.8 ? 0.22 * Math.exp(-6 * u) * Math.cos(16 * u) : 0);
-      this.toys.setMouse(b.x, b.z, b.head, hop, Math.sin(room.time * 32) * 0.1 * Math.min(1, sp / 2.5), b.spin, squash, 1.25);
+      this.toys.setMouse(b.x, b.z, b.head, hop, Math.sin(room.time * 32) * 0.1 * Math.min(1, sp / 2.5), b.spin, squash, 1.25 * backOut((room.time - b.at) / 0.3));
       this.toys.mouse = true;
     } else if (b) {
       this.toys.setColor(0xf29bc4);
-      const r = 0.17;
+      const r = 0.17 * backOut((room.time - b.at) / 0.3);
       const sp = Math.hypot(b.vx, b.vz);
       // it rolls about the axis across its way
       this.toys.setYarn(0, b.x, r, b.z, r, sp > 1e-3 ? b.vz / sp : 1, sp > 1e-3 ? -b.vx / sp : 0, b.spin);
       this.toys.count = 1;
     }
     let nb = 0;
-    for (const q of room.bubbles) this.toys.setBubble(nb++, q.x, q.y, q.z, q.r, q.id);
+    // a bubble grows as it is blown, with a little wobble of overshoot
+    for (const q of room.bubbles) this.toys.setBubble(nb++, q.x, q.y, q.z, q.r * (0.25 + 0.75 * backOut((room.time - q.at) / 0.35)), q.id);
     this.toys.bubbles = nb;
     // milk bowls: a bounce when one lands or is filled again
     let nw = 0;
