@@ -285,15 +285,19 @@ class App {
     }
     const upto = unlockedUpTo(this.save, LEVEL_COUNT);
     const world = levelByNumber(Math.max(1, Math.min(LEVEL_COUNT, upto - 1))).world;
+    this.room.calm = this.reducedMotion;
     this.stage.showRoom(this.room, world);
     html($('screen'), '');
     this.roomHud();
+    this.room.greet();
+    $('ui').classList.toggle('dusk', this.room.napping);
     this.audio.startMusic(world);
     this.audio.setStems({ bed: 1, lead: 0.5, counter: 0, sparkle: 0.6 });
   }
 
   leaveRoom(): void {
     this.room?.endWand();
+    $('ui').classList.remove('dusk');
     this.rp = null;
     clearInterval(this.roomRepeat);
     this.stage.hideRoom();
@@ -328,6 +332,8 @@ class App {
       else if (t.dataset.a === 'nap') {
         this.room.nap(!this.room.napping);
         t.classList.toggle('is-on', this.room.napping);
+        // the lights go down for nap time
+        $('ui').classList.toggle('dusk', this.room.napping);
         this.audio.setStems(this.room.napping ? { bed: 0.6, lead: 0, counter: 0, sparkle: 0.3 } : { bed: 1, lead: 0.5, counter: 0, sparkle: 0.6 });
       } else if (t.dataset.tool) {
         this.roomTool = t.dataset.tool as RoomTool;
@@ -562,6 +568,18 @@ class App {
           break;
         case 'buzz':
           this.haptics.pulse(e.ms);
+          break;
+        case 'finished':
+          // a snack is gone: confetti, a cheer of chirps, a happy buzz
+          this.stage.fxAt('fx.confetti', e.x, 0.6, e.z);
+          this.stage.fxAt('fx.heart', e.x, kh * 1.6, e.z, 0xff7fb0, 1.1);
+          play('sfx.confetti', 0.5);
+          play('vox.trill', 0.5, 0.15);
+          play('vox.chirp', 0.25, 0.35);
+          this.haptics.pulse([20, 50, 20]);
+          break;
+        case 'fx':
+          this.stage.fxAt(e.fx as Parameters<Stage['fxAt']>[0], e.x, kh * 0.8, e.z, 0xffffff, 0.8);
           break;
         case 'sound':
           play(e.id, e.id === 'vox.purr' ? 0.9 : e.id.startsWith('vox.') ? 0.25 : 0.07, e.delay ?? 0);

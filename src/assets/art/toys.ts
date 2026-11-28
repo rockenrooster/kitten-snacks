@@ -51,6 +51,8 @@ export interface Toys {
   count: number;
   /** A yarn ball: its middle, radius, and its roll (an axis and an angle). */
   setYarn(i: number, x: number, y: number, z: number, r: number, ax: number, az: number, angle: number): void;
+  /** The yarn's colour (one at a time: the Playroom's pink ball, Yarn Rewind's lilac one). */
+  setColor(hex: number): void;
   commit(): void;
   dispose(): void;
 }
@@ -85,6 +87,9 @@ export function createToys(look: Look, capacity = 4): Toys {
     setYarn(i, x, y, z, r, ax, az, angle) {
       iPos.setXYZW(i, x, y, z, r);
       iRot.setXYZW(i, ax, 0, az, angle);
+    },
+    setColor(hex) {
+      own.uYarn.value.set(hex);
     },
     commit() {
       geo.instanceCount = Math.min(toys.count, capacity);

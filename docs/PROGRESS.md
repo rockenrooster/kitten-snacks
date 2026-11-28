@@ -413,6 +413,37 @@ Checked: a release build with build number 5 made on the PC has version code 5, 
 receiver; on the emulator both builds start, the plugin registers, the title asks once and (no release yet) shows no
 button. Not checked: a real update (it needs two signed releases).
 
+## The Playroom, and the polish passes (2026-11-28)
+
+Owner: "we should add another game mode where we can just play with as many kittens as we want and feed them snacks
+and other cute and adorable things. We really need to play into the over the top cutesy stuff that people crave"; then
+the goal "finish the project and several layers of polish". Design: `docs/12_PLAYROOM.md` (by the engineer: no Fable
+or subagents from 2026-11-28).
+
+- **The simulation** (`src/game/playroom.ts`, pure and seeded; `tests/playroom.test.ts`): up to 300 kittens (120 on
+  LOW) on a 40 x 40 food grid. They wander, sit, knead, sleep, cuddle in pairs, play chase, bonk heads, sneeze. A
+  dropped snack (the game's hand-drawn pixel foods) is noticed by the hungry ones nearest first, and the room swarms
+  it: each kitten claims a block it can reach from the open table (a donut's hole is not, until it is eaten open),
+  stands on its side, wiggles, pounces, nibbles, and the block pops as in a level; the others wait in a swarm round it,
+  further out the more there are; one that cannot get to its spot in 6 s gives it up. Eight blocks make a round belly;
+  a finished snack is a party (confetti, the kittens round it hop for joy). Touch: a pet (purr, hearts, the
+  neighbours line up for theirs), a stroke (heart trail), a double tap (a happy hop), a triple (zoomies), a hold
+  (picked up, carried, put down with a tumble), a tap on the floor ("here kitty": they come and sit looking up). Toys:
+  the yarn ball (rolls, bounces off the table's edge and snacks; kittens chase and bat it) and the sparkle wand (they
+  chase the dot, crouch, wiggle and pounce). Nap: one cuddle pile where no snack is; the room dims to dusk and the
+  camera eases in.
+- Measured: 300 kittens eat a donut in under 40 s and a birthday cake in under 60 s; a step takes about 0.3 ms on the
+  PC; nobody ever stands inside a block; overlapping kittens 0.7 pairs a frame of 300 (55 before the room opened with
+  its kittens already spread out).
+- **The screen**: a Playroom button under Play; the count with - and + (held: faster); four tools (pet, snacks with a
+  tray of tiny pixel pictures, yarn, wand) and Nap. Kittens 0.75 kh (bigger than in a level's big pictures), the
+  camera on the board. The count is saved. Reduced motion: no stampede, no zoomies, no camera move.
+- **Seen on the emulator** (the PC's Android emulator, headless and silent): the title, the room with 12 kittens, the
+  snack tray, a cookie swarmed and nibbled, a call, the nap pile at dusk. Not yet on a phone.
+- **Polish found on the way**: the title no longer puts a level's picture over its basket of kittens when the game
+  changes its graphics level by itself; cushions are no longer drawn outside a level; Yarn Rewind has its ball of
+  yarn at last (juice 42).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
@@ -524,7 +555,8 @@ releases ("apk and github pages should always be pushed together"). Any level th
 
 ## For Fable (revision list: add to it, do not fix assets in the game)
 
-- **A yarn ball** for Yarn Rewind (juice 42): no such prop exists; the game shows a sparkle trail instead.
+- ~~**A yarn ball** for Yarn Rewind (juice 42)~~: made by the engineer for the Playroom (`src/assets/art/toys.ts`,
+  2026-11-28); Yarn Rewind rolls it (lilac) across the board.
 - **Icons on light buttons** (theme.css): white icons on pink, sky, grape and coral are 1.8 to 2.4:1 against the
   button. The game outlines them (`game.css`); cocoa icons, or deeper button colours, would fix it in the kit.
 - `TOY` voice fallback and the music: still unheard (see "Not checked").

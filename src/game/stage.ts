@@ -161,6 +161,8 @@ export class Stage {
   /** the Playroom (docs/12_PLAYROOM.md) while it is shown, the version of its snacks laid out, the wand's last sparkle */
   playroom: Room | null = null;
   private roomVersion = -1;
+  /** the nap close-up, eased (0..1) */
+  private napEase = 0;
   private wandFxAt = 0;
   private badges!: Badges;
   vfx!: Vfx;
@@ -472,8 +474,35 @@ export class Stage {
       const { x, y } = cells[i];
       if (!this.blocks.has(x, y)) this.blocks.restore(x, y, this.time + k * step);
     }
-    // the yarn's sparkle trail rolls across the board
-    if (this.level && !this.reducedMotion) for (let i = 0; i < 6; i++) this.fxAt('fx.sparkle', -5 + i * 2, 0.4, LAYOUT.pictureZ + 3, 0xb79cf2, 0.8);
+    // the ball of yarn rolls across the board while they come back, its sparkle trail behind it (juice 42)
+    if (this.level && !this.reducedMotion) {
+      this.yarnAt = this.time;
+      this.yarnFx = 0;
+    }
+  }
+
+  /** Yarn Rewind's ball: when it set off (-10: none), and how far along its trail of sparkles is */
+  private yarnAt = -10;
+  private yarnFx = 0;
+
+  /** The rewind's ball of yarn, rolling from the left edge of the board to the right in 0.9 s. */
+  private rewindYarn(): void {
+    const u = (this.time - this.yarnAt) / 0.9;
+    if (u < 0 || u >= 1) return;
+    const e = u * u * (3 - 2 * u);
+    const r = 0.32;
+    const x0 = -LAYOUT.boardW / 2 - 0.6;
+    const x = x0 + (LAYOUT.boardW + 1.2) * e;
+    const z = LAYOUT.pictureZ + 1.5;
+    // a little hop now and then as it bounces over the board's seams
+    const y = r + Math.abs(Math.sin(u * Math.PI * 3)) * 0.18 * (1 - u);
+    this.toys.setColor(0xb79cf2);
+    this.toys.setYarn(0, x, y, z, r, 0, -1, (x - x0) / r);
+    this.toys.count = 1;
+    while (this.yarnFx < Math.floor(e * 12)) {
+      this.yarnFx++;
+      this.fxAt('fx.sparkle', x - 0.4, 0.35, z + (this.yarnFx % 2 ? 0.25 : -0.25), 0xb79cf2, 0.7);
+    }
   }
 
   syncPictureFromRules(wave: boolean): void {
@@ -2137,6 +2166,7 @@ export class Stage {
         for (let i = 0; i < this.peekCells.length; i += 2 * step) this.fxAtCell('fx.sparkle', this.peekCells[i], this.peekCells[i + 1], 0xffffff, 0.8);
       }
 
+      this.rewindYarn();
       // ---- the win: zoomies, then a cuddle pile ----
       if (this.mode === 'win') nk = this.celebrate(nk);
     } else if (this.mode === 'playroom' && this.playroom) {
@@ -2176,11 +2206,16 @@ export class Stage {
       this.camera.aspect = this.aspect;
       this.camera.updateProjectionMatrix();
     } else if (this.mode === 'playroom') {
-      // the board in the middle of the screen, as wide as in a level
+      // the board in the middle of the screen, as wide as in a level; at nap time it eases in on the pile (2 s)
       frameCamera(this.camera, this.aspect);
-      const p = THREE.MathUtils.degToRad(LAYOUT.pitchDeg);
-      v.set(0, 0, LAYOUT.pictureZ + 0.9);
-      this.camera.position.set(v.x, v.y + LAYOUT.distance * Math.sin(p), v.z + LAYOUT.distance * Math.cos(p));
+      const room = this.playroom;
+      const u = room && room.napping && !this.reducedMotion ? Math.min(1, (room.time - room.napAt) / 2) : 0;
+      this.napEase += ((u * u * (3 - 2 * u)) - this.napEase) * Math.min(1, dt * 3);
+      const e = this.napEase;
+      const p = THREE.MathUtils.degToRad(LAYOUT.pitchDeg - 8 * e);
+      const d = LAYOUT.distance * (1 - 0.3 * e);
+      v.set((room?.napX ?? 0) * e, 0, LAYOUT.pictureZ + 0.9 + ((room?.napZ ?? LAYOUT.pictureZ) - LAYOUT.pictureZ - 0.9) * e);
+      this.camera.position.set(v.x, v.y + d * Math.sin(p), v.z + d * Math.cos(p));
       this.camera.lookAt(v);
     } else if (this.time - this.introAt < 1.8 && !this.reducedMotion) {
       // a new chapter: the camera glides down from Mama to the board (juice 51)
@@ -2883,6 +2918,7 @@ export class Stage {
     }
     const b = room.ball;
     if (b) {
+      this.toys.setColor(0xf29bc4);
       const r = 0.17;
       const sp = Math.hypot(b.vx, b.vz);
       // it rolls about the axis across its way

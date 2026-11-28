@@ -5,9 +5,13 @@ basket: its kittens tumble out and eat every block of their colour they can reac
 baskets that have to wait, so the order of your taps matters. 500 levels in 25 chapters across five worlds, with pictures that grow from
 7x7 to 40x40 blocks.
 
-**State: the plan and all art, sound and levels are finished. The game itself is not built yet** (that is the next
-step, done by Claude Opus 5.5). What you can open today is the *asset lab*: a page that shows every kitten, food,
-world, effect, button and sound on its own.
+And the **Playroom**: no goal, just kittens. Up to 300 of them on the table; drop the game's pixel snacks and watch
+the whole room swarm and nibble them down, roll a ball of yarn, wave a sparkle wand, pet them (they purr and line up
+for more), pick one up, and put everyone down for a nap in one big cuddle pile.
+
+**State: finished and playing** (2026-11-28): the game, its 500 levels, the Playroom, the web app on GitHub Pages and
+the Android app with its own updater (`docs/RELEASE_PIPELINE.md`). The *asset lab* (`/lab.html`) still shows every
+kitten, food, world, effect, button and sound on its own.
 
 ## Look at it
 

@@ -89,7 +89,10 @@ export type RoomEvent =
   | { type: 'bonk'; x: number; z: number }
   | { type: 'bat'; x: number; z: number }
   | { type: 'sparkle'; x: number; z: number }
-  | { type: 'buzz'; ms: number };
+  | { type: 'buzz'; ms: number }
+  /** a snack is finished: a little party where it lay */
+  | { type: 'finished'; x: number; z: number }
+  | { type: 'fx'; fx: string; x: number; z: number };
 
 /** A seeded generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -146,8 +149,14 @@ export class Room {
   /** grows whenever blocks are added or cleared at once: the stage then lays the picture out again */
   gridVersion = 0;
   ball: Ball | null = null;
+  /** reduced motion: no stampede (they come at a trot), no zoomies (a hop instead) */
+  calm = false;
   wand: { x: number; z: number } | null = null;
   napping = false;
+  /** where the nap pile lies and when nap time began (the camera eases in on it) */
+  napX = 0;
+  napZ = 0;
+  napAt = -10;
   events: RoomEvent[] = [];
   private nextId = 1;
   private nextSnack = 1;
@@ -580,7 +589,7 @@ export class Room {
   hop(p: Pet, zoomies: boolean): void {
     if (p.act === 'held' || p.act === 'drop') return;
     this.release(p);
-    if (zoomies) {
+    if (zoomies && !this.calm) {
       this.setAct(p, 'zoom', 'zoomies', 2.6);
       p.speed = ZOOM;
       this.zoomTarget(p);
@@ -682,6 +691,9 @@ export class Room {
         cz = z;
       }
     }
+    this.napX = cx;
+    this.napZ = cz;
+    this.napAt = this.time;
     list.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
     list.forEach((p, j) => {
       const th = j * 2.39996;
@@ -769,7 +781,7 @@ export class Room {
           p.eyes = -1;
           if (!this.claimBlock(p)) this.queue(p);
           else this.setAct(p, 'seek', 'scamper', 6);
-          p.speed = RUN;
+          p.speed = this.calm ? TROT + 1 : RUN;
         }
         return;
       case 'seek':
@@ -926,9 +938,28 @@ export class Room {
     const sits: [string, number][] = full
       ? [['full_sit', 2 + this.random() * 3], ['loaf', 3 + this.random() * 4], ['doze', 3 + this.random() * 4]]
       : [['idle', 2 + this.random() * 3], ['look_up', 1.5 + this.random() * 2], ['peek_knead', 1.5 + this.random() * 2], ['stretch', 0.9], ['ear_flick', 0.6], ['loaf', 3 + this.random() * 3]];
+    // now and then a sneeze (crumbs up the nose)
+    if (!full && this.random() < 0.04) {
+      this.setAct(p, 'rest', 'sneeze', 0.6);
+      this.events.push({ type: 'fx', fx: 'fx.sneeze', x: p.x, z: p.z }, { type: 'sound', id: 'vox.sneeze' });
+      return;
+    }
     const [clip, dur] = sits[Math.floor(this.random() * sits.length)];
     this.setAct(p, 'rest', clip, dur);
     if (clip === 'doze') p.eyes = 2;
+  }
+
+  /** The room opens: a few kittens look up at you, one or two chirp hello. */
+  greet(): void {
+    let n = 0;
+    for (const p of this.kittens) {
+      if (p.gone || !this.idle(p) || this.random() > 0.35) continue;
+      this.setAct(p, 'rest', 'look_up', 1.2 + this.random() * 1.5);
+      p.yaw = 0;
+      p.eyes = 1;
+      n++;
+    }
+    if (n) this.events.push({ type: 'sound', id: 'vox.chirp', delay: 0.3 }, { type: 'sound', id: 'vox.mew.short', delay: 0.8 });
   }
 
   private queue(p: Pet): void {
@@ -988,7 +1019,15 @@ export class Room {
     const s = this.snacks.get(sid);
     if (s && --s.blocks <= 0) {
       this.snacks.delete(sid);
-      this.events.push({ type: 'sound', id: 'sfx.full' });
+      this.events.push({ type: 'finished', x: s.x, z: s.z });
+      // the kittens round it hop for joy (the one that ate the last crumb too)
+      for (const o of this.kittens) {
+        if (o === p || o.gone || o.act === 'held' || o.act === 'drop' || o.act === 'leave' || o.act === 'sleep' || o.act === 'nap') continue;
+        if (Math.hypot(o.x - s.x, o.z - s.z) > s.r + 2.2) continue;
+        this.release(o);
+        this.setAct(o, 'hop', 'hop_joy', 0.9 + this.random() * 0.4);
+        o.eyes = 1;
+      }
     }
     if (p.tummy >= TUMMY) {
       // full: it sits back, round-bellied, and a heart floats up
