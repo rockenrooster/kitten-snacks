@@ -8,8 +8,8 @@ import * as THREE from 'three';
 import { GLSL_HEAD_FS, GLSL_HEAD_VS, GLSL_LIGHT } from './lighting.ts';
 import { PART } from './kittenClips.ts';
 
-export const DRESS = { none: 0, bow: 1, flowers: 2, hat: 3, crown: 4 } as const;
-export const DRESS_KINDS = 4;
+export const DRESS = { none: 0, bow: 1, flowers: 2, hat: 3, crown: 4, bowtie: 5, tophat: 6, glasses: 7, scarf: 8 } as const;
+export const DRESS_KINDS = 8;
 /** cloth colours: pink, cherry, sky, lilac, mint, sunshine */
 export const DRESS_TINTS = [0xff7eb6, 0xff5a6e, 0x6ec3ff, 0xb48cff, 0x5fdcb6, 0xffcf4d];
 
@@ -91,8 +91,29 @@ function flower(b: Builder, f: THREE.Matrix4, r: number, petal: number, centre: 
   b.blob(f, [0, 0, 0.008], [r * 0.32, r * 0.32, r * 0.2], [0, 0, 0], centre, 3, [6, 4]);
 }
 
+/** A flat heart (it faces +z in its frame), both faces. */
+function heart(b: Builder, f: THREE.Matrix4, r: number, color: number, mat: Mat): void {
+  const n = 28;
+  const pos: number[] = [0, -0.1 * r, 0];
+  for (let i = 0; i <= n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    pos.push((16 * Math.sin(t) ** 3 / 17) * r, ((13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 17) * r, 0);
+  }
+  for (const side of [1, -1]) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const nrm: number[] = [];
+    for (let i = 0; i < pos.length; i += 3) nrm.push(pos[i] * 1.5 * side, pos[i + 1] * 1.5 * side, side);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    const idx: number[] = [];
+    for (let i = 1; i <= n; i++) idx.push(...(side > 0 ? [0, i, i + 1] : [0, i + 1, i]));
+    g.setIndex(idx);
+    b.add(g, f.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, side * 0.003)), color, mat);
+  }
+}
+
 /**
- * The four kinds for a critter whose head (part 1) has its middle at headC and radius hr (critters.ts kittenSpec: the
+ * The eight kinds for a critter whose head (part 1) has its middle at headC and radius hr (critters.ts kittenSpec: the
  * bean's is [0, 0.56, 0.14] and 0.34). Returns one geometry per kind, index 0 unused.
  */
 export function buildDressGeometry(headC: V3, hr: number): THREE.BufferGeometry[] {
@@ -171,6 +192,49 @@ export function buildDressGeometry(headC: V3, hr: number): THREE.BufferGeometry[
       const a = Math.PI / 2 + (i - 1) * 0.62;
       b.blob(f, [Math.cos(a) * 0.113, 0.038, Math.sin(a) * 0.113], [0.019, 0.019, 0.012], [0, -a + Math.PI / 2, 0], gems[i], 3, [6, 4]);
     }
+    out.push(b.done());
+  }
+
+  // a bow tie under the chin
+  {
+    const b = new Builder();
+    const f = frame([hx, hy - hr * 0.8, hz + hr * 0.6], [0.35, 0, 0], 1.25);
+    for (const s of [1, -1]) b.blob(f, [0.066 * s, 0, 0], [0.07, 0.048, 0.022], [0, 0.15 * s, 0.25 * s], 0, 0, [8, 5]);
+    b.blob(f, [0, 0, 0.01], [0.028, 0.03, 0.025], [0, 0, 0], 0, 0, [6, 4]);
+    out.push(b.done());
+  }
+
+  // a little top hat, a band in the tint
+  {
+    const b = new Builder();
+    const f = frame([hx + hr * 0.05, top - 0.03, hz], [-0.15, 0, 0.14], 1.2);
+    const brim = new THREE.CylinderGeometry(0.15, 0.15, 0.016, 22);
+    brim.translate(0, 0.008, 0);
+    b.add(brim, f, 0x2a2530, 1);
+    const crown = new THREE.CylinderGeometry(0.094, 0.088, 0.17, 20);
+    crown.translate(0, 0.1, 0);
+    b.add(crown, f, 0x2a2530, 1);
+    const band = new THREE.CylinderGeometry(0.092, 0.091, 0.036, 20, 1, true);
+    band.translate(0, 0.034, 0);
+    b.add(band, f, 0, 0);
+    out.push(b.done());
+  }
+
+  // heart glasses over the eyes
+  {
+    const b = new Builder();
+    for (const s of [1, -1]) heart(b, frame([hx + 0.118 * s, hy + 0.035, hz + hr * 1.02], [0, 0.32 * s, 0]), 0.075, 0, 0);
+    b.blob(frame([hx, hy + 0.05, hz + hr * 1.03], [0, 0, 0]), [0, 0, 0], [0.04, 0.008, 0.008], [0, 0, 0], 0x2a2530, 3, [6, 3]);
+    out.push(b.done());
+  }
+
+  // a scarf round the neck, its end hanging down the front
+  {
+    const b = new Builder();
+    const ringF = frame([hx, hy - hr * 0.74, hz - 0.01], [Math.PI / 2 + 0.18, 0, 0]);
+    b.add(new THREE.TorusGeometry(0.2, 0.052, 8, 24), ringF, 0, 0);
+    const f = frame([hx + 0.11, hy - hr * 0.95, hz + hr * 0.52], [0.25, 0, 0.12]);
+    b.blob(f, [0, 0, 0], [0.045, 0.1, 0.022], [0, 0, 0], 0, 0, [6, 6]);
     out.push(b.done());
   }
   return out;

@@ -49,6 +49,10 @@ const DRESSES: { kind: number; icon: IconName; label: string }[] = [
   { kind: 2, icon: 'flower', label: 'Flower crown' },
   { kind: 3, icon: 'partyhat', label: 'Party hat' },
   { kind: 4, icon: 'crown', label: 'Crown' },
+  { kind: 5, icon: 'bowtie', label: 'Bow tie' },
+  { kind: 6, icon: 'tophat', label: 'Top hat' },
+  { kind: 7, icon: 'glasses', label: 'Heart glasses' },
+  { kind: 8, icon: 'scarf', label: 'Scarf' },
 ];
 /** the tray's picture for treats: a few nibbles scattered */
 const TREATS_PIC = ['.......', '.C...P.', '...O...', '.P...C.', '...C...', '.O...P.', '.......'];
