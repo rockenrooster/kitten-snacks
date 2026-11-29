@@ -106,6 +106,8 @@ export interface Pet {
   napBest: number;
   hopX: number;
   hopZ: number;
+  /** how high its jump into or out of a basket arcs (over a box's wall it goes higher) */
+  arc: number;
   /** the milk bowl it drinks from or goes to (its id, -1; its place there is `seat`) */
   bowl: number;
   /** the basket it is in or going to (its id, -1) and its seat there; where a hop began */
@@ -142,6 +144,8 @@ const BASKET_SEATS = 5;
 /** the cardboard box: its floor (kittens sit on it, their heads over its 0.4 walls; toys.ts draws it 1.6 across), seats */
 export const BOX_FLOOR = 0.04;
 const BOX_SEATS = 4;
+/** a jump into or out of the box arcs at least this high: over its 0.4 wall at a corner */
+const BOX_ARC = 0.55;
 /** the music box: how long one winding plays (the lullaby, sfx.musicbox), its radius on the table, how far it is heard */
 export const LULLABY = 15;
 export const MUSIC_R = 0.75;
@@ -258,7 +262,7 @@ export type RoomEvent =
   /** a kitten reached its favourite snack: a happy dance */
   | { type: 'fav'; x: number; z: number }
   /** the music box: put down (placed), wound and playing (on), stopped (off: a tap, or it ran down) */
-  | { type: 'music'; x: number; z: number; what: 'placed' | 'on' | 'off' };
+  | { type: 'music'; x: number; z: number; what: 'placed' | 'on' | 'off' | 'removed' };
 
 /** A seeded generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -775,7 +779,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, slot, color: this.colours[slot % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, peekAt: 0, favSnack: -1, favAt: -10, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, peekAt: 0, favSnack: -1, favAt: -10, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, arc: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -925,7 +929,7 @@ export class Room {
         if (this.toggleBasket(list[i], list[i + 1], box) === 'placed') this.baskets[this.baskets.length - 1].at = -10;
       }
     }
-    if (m.length >= 2 && this.toggleMusic(m[0], m[1]) === 'placed' && this.music) this.music.at = -10;
+    if (m.length >= 2 && this.toggleMusic(m[0], m[1], false) === 'placed' && this.music) this.music.at = -10;
     for (let i = 0; i + 2 < w.length; i += 3) {
       this.nextBowl = Math.max(1, w[i + 2] | 0);
       if (this.toggleBowl(w[i], w[i + 1]) === 'placed') this.bowls[this.bowls.length - 1].at = -10;
@@ -975,16 +979,22 @@ export class Room {
   }
 
   /**
-   * The music box: a tap on it winds it (the lullaby plays) or stops it; a tap anywhere else puts it there (one box:
-   * it moves). Off food and baskets.
+   * The music box: put down where tapped, it plays (one box: tapped elsewhere, it moves there); a tap on it while it
+   * plays puts it away (owner, 2026-11-29: "I can't seem to get rid of the music box"); a tap on it once it has run
+   * down winds it again. Off food and baskets. `wind` false: put down quietly (a saved room coming back).
    */
-  toggleMusic(x: number, z: number): 'placed' | 'on' | 'off' | false {
+  toggleMusic(x: number, z: number, wind = true): 'placed' | 'on' | 'removed' | false {
     const m = this.music;
     if (m && Math.hypot(m.x - x, m.z - z) < MUSIC_R + 0.25) {
       if (this.musicOn) {
-        m.playAt = -Infinity;
-        this.events.push({ type: 'music', x: m.x, z: m.z, what: 'off' });
-        return 'off';
+        // put away: its cells are floor again, and its listeners wander off one by one
+        for (const i of m.cells) if (this.grid[i] === '#') this.grid[i] = '';
+        this.music = null;
+        this.gridVersion++;
+        this.outsideStale = true;
+        for (const p of this.kittens) if (p.act === 'listen') p.until = Math.min(p.until, this.time + 0.3 + this.random() * 0.9);
+        this.events.push({ type: 'music', x: m.x, z: m.z, what: 'removed' });
+        return 'removed';
       }
       m.playAt = this.time;
       this.musicAt = this.time;
@@ -1012,6 +1022,11 @@ export class Room {
     this.outsideStale = true;
     for (const p of this.kittens) if (this.underfoot(p)) this.hopOff(p);
     this.events.push({ type: 'music', x, z, what: 'placed' });
+    if (wind) {
+      this.music.playAt = this.time;
+      this.musicAt = this.time;
+      this.events.push({ type: 'music', x, z, what: 'on' });
+    }
     return 'placed';
   }
 
@@ -1199,6 +1214,17 @@ export class Room {
     out[1] = b.z + Math.sin(a) * 0.42 * 0.8;
   }
 
+  /**
+   * Where a kitten jumps into box b's seat s from, and out to: just off the corner of that seat's quarter, outside the
+   * box's square (its flaps lean out over the sides, not the corners).
+   */
+  private boxCorner(b: RoomBasket, s: number, out: number[]): void {
+    this.seatAt(b, s, out);
+    const c = BASKET_R + this.cell * 0.25 + 0.3 * this.kh;
+    out[0] = b.x + Math.sign(out[0] - b.x) * c;
+    out[1] = b.z + Math.sign(out[1] - b.z) * c;
+  }
+
   private leaveSeat(p: Pet): void {
     if (p.bowl >= 0) {
       const w = this.bowlById(p.bowl);
@@ -1225,6 +1251,7 @@ export class Room {
     p.fromY = p.y;
     p.tx = this.pt[0];
     p.tz = this.pt[1];
+    p.arc = b.box ? Math.max(0.55 * this.kh, BOX_ARC) : 0.55 * this.kh;
     this.setAct(p, 'hopin', 'hop_in', 0.5);
     this.events.push({ type: 'sound', id: 'sfx.pounce' });
   }
@@ -1234,11 +1261,20 @@ export class Room {
     const b = this.basketById(p.basket);
     const a = b ? Math.atan2(p.z - b.z, p.x - b.x) : this.random() * TAU;
     const r = BASKET_R + 0.35 * this.kh;
+    let ox = (b ? b.x : p.x) + Math.cos(a) * r;
+    let oz = (b ? b.z : p.z) + Math.sin(a) * r;
+    // out of a box over its seat's corner, as it went in
+    if (b?.box && p.seat >= 0) {
+      this.boxCorner(b, p.seat, this.pt);
+      ox = this.pt[0];
+      oz = this.pt[1];
+    }
+    p.arc = b?.box ? Math.max(0.55 * this.kh, BOX_ARC) : 0.55 * this.kh;
     this.leaveSeat(p);
     p.fromX = p.x;
     p.fromZ = p.z;
     p.fromY = p.y;
-    this.freePoint((b ? b.x : p.x) + Math.cos(a) * r, (b ? b.z : p.z) + Math.sin(a) * r, p);
+    this.freePoint(ox, oz, p);
     this.setAct(p, 'hopout', 'hop_in', 0.5);
     p.eyes = -1;
     this.events.push({ type: 'sound', id: 'sfx.basket.leave' });
@@ -2000,14 +2036,36 @@ export class Room {
     // a basket near by with room: in it hops for a snooze (more often with a round belly)
     if (this.baskets.length && this.random() < (full ? 0.4 : 0.2)) {
       const b = this.nearBasket(p, 4.5);
-      if (b) {
-        const s = b.seats.indexOf(-1);
+      let s = b ? b.seats.indexOf(-1) : -1;
+      if (b?.box) {
+        // a box (owner, 2026-11-29: kittens "have a hard time jumping into it"): the free seat whose corner is nearest
+        // it, of those whose corner is on the table
+        let bd = Infinity;
+        s = -1;
+        for (let i = 0; i < b.seats.length; i++) {
+          if (b.seats[i] !== -1) continue;
+          this.boxCorner(b, i, this.pt);
+          if (this.pt[0] < this.minX || this.pt[0] > this.maxX || this.pt[1] < this.minZ || this.pt[1] > this.maxZ) continue;
+          const d = Math.hypot(this.pt[0] - p.x, this.pt[1] - p.z);
+          if (d < bd) {
+            bd = d;
+            s = i;
+          }
+        }
+      }
+      if (b && s >= 0) {
         b.seats[s] = p.id;
         p.basket = b.id;
         p.seat = s;
-        const a = Math.atan2(p.z - b.z, p.x - b.x);
-        p.tx = Math.max(this.minX, Math.min(this.maxX, b.x + Math.cos(a) * (BASKET_R + 0.25 * this.kh)));
-        p.tz = Math.max(this.minZ, Math.min(this.maxZ, b.z + Math.sin(a) * (BASKET_R + 0.25 * this.kh)));
+        if (b.box) {
+          this.boxCorner(b, s, this.pt);
+          p.tx = this.pt[0];
+          p.tz = this.pt[1];
+        } else {
+          const a = Math.atan2(p.z - b.z, p.x - b.x);
+          p.tx = Math.max(this.minX, Math.min(this.maxX, b.x + Math.cos(a) * (BASKET_R + 0.25 * this.kh)));
+          p.tz = Math.max(this.minZ, Math.min(this.maxZ, b.z + Math.sin(a) * (BASKET_R + 0.25 * this.kh)));
+        }
         this.setAct(p, 'tobasket', full ? 'waddle' : 'scamper', 8);
         p.speed = full ? WALK : TROT;
         return;
@@ -2459,7 +2517,7 @@ export class Room {
       p.x = p.fromX + (p.tx - p.fromX) * u;
       p.z = p.fromZ + (p.tz - p.fromZ) * u;
       const y1 = p.act === 'hopin' ? (this.basketById(p.basket)?.box ? BOX_FLOOR : BASKET_FLOOR) : 0;
-      p.y = p.fromY + (y1 - p.fromY) * u + Math.sin(Math.PI * u) * 0.55 * this.kh;
+      p.y = p.fromY + (y1 - p.fromY) * u + Math.sin(Math.PI * u) * (p.arc || 0.55 * this.kh);
       if (Math.hypot(p.tx - p.fromX, p.tz - p.fromZ) > 1e-3) p.yaw = this.turnTo(p.yaw, Math.atan2(p.tx - p.fromX, p.tz - p.fromZ), 12, dt);
       if (u >= 1) this.arrive(p);
       return;
@@ -2538,7 +2596,8 @@ export class Room {
     if (p.act !== 'seek') {
       let hit = false;
       for (const s of this.snacks.values()) if (!hit) hit = this.roundRim(p, s.x, s.z, s.r + 0.25 * this.kh, d, dx, dz);
-      for (const b of this.baskets) if (!hit) hit = this.roundRim(p, b.x, b.z, BASKET_R + 0.25 * this.kh, d, dx, dz);
+      // (a box is square: round it clear of its corners)
+      for (const b of this.baskets) if (!hit) hit = this.roundRim(p, b.x, b.z, b.box ? Math.SQRT2 * (BASKET_R + this.cell * 0.25) + 0.1 * this.kh : BASKET_R + 0.25 * this.kh, d, dx, dz);
       // round a bowl outside the ones drinking at it (they sit at BOWL_R + 0.34 kh)
       for (const w of this.bowls) if (!hit) hit = this.roundRim(p, w.x, w.z, BOWL_R + 0.85 * this.kh, d, dx, dz);
       if (hit) {

@@ -5,8 +5,8 @@
  */
 import * as THREE from 'three';
 import type { BlockField } from '../assets/art/blocks.ts';
-import { type CritterState, type Critters, posedPoint } from '../assets/art/critters.ts';
-import { EYES, PART } from '../assets/art/kittenClips.ts';
+import { type CritterState, type Critters } from '../assets/art/critters.ts';
+import { EYES } from '../assets/art/kittenClips.ts';
 import type { Ground } from '../assets/art/ground.ts';
 import { BASKET_FLOOR, LAYOUT, basketFit, cellToWorld, frameCamera, kittenHeight, laneToWorld, pileAwake, pileClip, pileEaters, pileSeat, pileShown, pushIn, slotToWorld } from '../assets/art/layout.ts';
 import type { Tier } from '../assets/art/lighting.ts';
@@ -30,7 +30,6 @@ import { BALL_MOUSE, BOWL_R, LULLABY, type Pet, ROOM_COLOURS, type Room, TUMMY }
 const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c, 0xe8a55a, 0x7cc46a, 0x7fa8e8, 0xb98ce8, 0xe85a5a];
 import type { Toys } from '../assets/art/toys.ts';
 import { TUNING } from './tuning.ts';
-import { Butterfly } from './butterfly.ts';
 
 const LANE_ROWS = 4;
 /** Title: what a poked kitten does, in turn (kittens in the big basket do not run zoomies). */
@@ -82,10 +81,6 @@ const smooth01 = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 
 /** 0..1 from an integer, the same every time */
 const hash01 = (i: number): number => { const h = Math.sin(i * 127.1 + 3.7) * 43758.5453; return h - Math.floor(h); };
 
-/** the tip of Mama's nose, in her head's own space (her muzzle's front, critters.ts mamaSpec) */
-const MAMA_NOSE: [number, number, number] = [0, 0.66, 0.88];
-/** the butterfly sits this far up on her nose, per unit of its size (its body's half height) */
-const SIZE_FLY = 1.5;
 /** Mama's heading at rest: toward the board, a little toward the camera so her face shows */
 const MAMA_YAW = -0.32;
 /**
@@ -275,16 +270,11 @@ export class Stage {
   /** her idles (MAMA_IDLES): when each was last done, and the last one */
   private idleTimes = MAMA_IDLES.map(() => -1e9);
   private idlePrev = -1;
-  /** when her next Z rises while she dozes, when a purr ends, when a finger last petted her, the sneeze that puffed */
+  /** when her next Z rises while she dozes, when a purr ends, when a finger last petted her */
   private zzzAt = 0;
   private purrTo = Infinity;
   private pettedAt = -10;
   private mamaBonkAt = -10;
-  private puffAt = -1;
-  /** the butterfly (docs/13 phase 1), when it may next go to Mama, whether her sneeze for it has been asked */
-  private fly = new Butterfly();
-  private flyMamaNext = 0;
-  private flySneeze = false;
   private mamaT = 0;
   private mamaState: CritterState = { x: 0, y: 0, z: 0, yaw: 0, scale: 2.5, color: 12, clip: 'loaf', time: 0 };
   private celebrants: Celebrant[] = [];
@@ -367,8 +357,6 @@ export class Stage {
   private tagAt = new WeakMap<VKitten, number>();
   readonly nameTags: { id: number; name: string; x: number; y: number; z: number; alpha: number }[] = [];
   nameCount = 0;
-  /** Mama sneezes (the butterfly on her nose): the sound */
-  onMamaSneeze: (() => void) | null = null;
   /** a bowl kitten jumps out to join the win (main.ts plays it); `first`: the first of this win */
   onWinJump: ((first: boolean) => void) | null = null;
 
@@ -435,7 +423,7 @@ export class Stage {
     this.badges = ASSETS['sys.badges']();
     this.vfx = ASSETS['sys.vfx'](this.look);
     this.toys = ASSETS['sys.toys'](this.look);
-    this.scene.add(this.ground.object3d, this.blocks.object3d, this.beans.object3d, this.mama.object3d, this.baskets.object3d, this.cushions.object3d, this.toys.object3d, this.vfx.object3d, this.fly.object3d);
+    this.scene.add(this.ground.object3d, this.blocks.object3d, this.beans.object3d, this.mama.object3d, this.baskets.object3d, this.cushions.object3d, this.toys.object3d, this.vfx.object3d);
     this.look.overlay.add(this.badges.object3d);
     this.setWorldId = 0;
     this.applyWorld(this.world);
@@ -466,7 +454,6 @@ export class Stage {
     this.ground.setWorld(world);
     this.baskets.setWorld(world);
     this.cushions.setWorld(world);
-    this.fly.setWorld(world);
     if (this.setWorldId !== world) {
       if (this.set) {
         this.scene.remove(this.set.object3d);
@@ -529,8 +516,6 @@ export class Stage {
     this.levelBlocks = Math.max(1, level.rows.join('').replace(/\./g, '').length);
     this.tagAt = new WeakMap();
     this.cushionKey.length = 0;
-    // the butterfly lets go of the last board's spot
-    this.fly.startle(this.time);
     this.peekLane = -1;
     this.sad = -1;
     this.dim = 0;
@@ -644,7 +629,6 @@ export class Stage {
     this.actAt = this.time;
     this.blocks.claim(x, y, false);
     this.blocks.pop(x, y, this.time);
-    if (this.fly.kind === 'cell' && this.fly.ref === x * 256 + y) this.fly.startle(this.time);
     cellToWorld(x, y, this.level.w, this.level.h, v);
     v.y = LAYOUT.blockH * this.blocks.cell * 0.6;
     const col = FLAVOURS[color].block;
@@ -689,7 +673,6 @@ export class Stage {
   }
 
   pressLane(lane: number): void {
-    if (this.fly.kind === 'rim' && this.fly.ref === lane) this.fly.startle(this.time);
     this.press = { lane, at: this.time };
     v.copy(laneToWorld(lane, this.level?.lanes.length ?? 1, 0, v));
     this.vfx.emit('fx.tap', v, { scale: 1 });
@@ -703,7 +686,6 @@ export class Stage {
   /** Lanes shuffle forward after a tap (juice 5). */
   laneAdvanced(lane: number): void {
     this.slide[lane] = 1;
-    if (this.fly.kind === 'rim' && this.fly.ref === lane) this.fly.startle(this.time);
   }
 
   setPeek(lane: number, cells: number[], wouldWait: boolean): void {
@@ -750,8 +732,6 @@ export class Stage {
       return;
     }
     if (fromLoaf && (this.mamaClip !== 'loaf' || this.mamaPending)) return;
-    // the butterfly is on its way to her nose: she watches it, the small answers can wait
-    if (this.fly.kind === 'mama' && (clip === 'nod' || clip === 'perk' || clip === 'ear_flick' || clip === 'head_tilt' || clip === 'head_tilt2')) return;
     // seen big while a chapter opens: no one-shot then (Fable)
     if ((clip === 'perk' || clip === 'stretch') && !this.reducedMotion && this.time - this.introAt < 2.8) return;
     if (this.mamaClip === clip && !this.mamaPending) return;
@@ -857,7 +837,6 @@ export class Stage {
     if (!asleep) this.mamaSays('slow_blink');
     this.mamaHead(v);
     this.vfx.emit('fx.heart', v.setY(v.y - 0.9), { color: 0xff7fb0, scale: 1.4 });
-    if (this.fly.kind === 'mama') this.fly.startle(this.time);
     return true;
   }
 
@@ -865,15 +844,6 @@ export class Stage {
   private mamaHead(out: THREE.Vector3): THREE.Vector3 {
     const s = this.mamaState, k = s.scale;
     return out.set(s.x + Math.sin(s.yaw) * 0.56 * k, s.y + 0.7 * k, s.z + Math.cos(s.yaw) * 0.56 * k);
-  }
-
-  /** The top of Mama's nose as she is drawn this frame (her clips and their blend), world units. */
-  private mamaNose(out: THREE.Vector3): THREE.Vector3 {
-    const s = this.mamaState, spec = this.mama.spec;
-    posedPoint(spec, s.clip, s.time, PART.head, MAMA_NOSE, out);
-    if (s.clipB && (s.blend ?? 0) > 0) out.lerp(posedPoint(spec, s.clipB, s.timeB ?? 0, PART.head, MAMA_NOSE, w2), s.blend ?? 0);
-    const k = s.scale, c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
-    return out.set(s.x + (c * out.x + sn * out.z) * k, s.y + out.y * k, s.z + (-sn * out.x + c * out.z) * k);
   }
 
 /** Idle i may come now: not the last one, its gap passed, and a glance only with her head at rest (no pop). */
@@ -903,94 +873,8 @@ export class Stage {
     }
   }
 
-  /**
-   * The butterfly, every frame: a new spot when it wants one; on its way to Mama she looks up at it, it lands on her
-   * nose, her eyes go wide, she sneezes it away (the puff and the sound at the jolt).
-   */
-  private flyFrame(dt: number): void {
-    const f = this.fly, t = this.time;
-    const show = !!this.level && !this.reducedMotion && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam');
-    f.object3d.visible = show;
-    if (!show) return;
-    if (f.kind === 'mama') {
-      // she is busy with something else: it goes elsewhere
-      if (!this.flySneeze && (this.mode !== 'play' || this.mamaClip !== 'loaf' || this.mamaPending)) f.startle(t);
-      else f.follow(this.mamaNose(v).setY(v.y + 0.04 * SIZE_FLY));
-    }
-    if (f.free) this.flySpot(t);
-    f.update(t, dt);
-    const glancing = t - this.glance.at < 1.1 + this.glance.hold;
-    if (f.kind === 'mama' && !f.resting && !glancing && this.lookBlend <= 0.02 && f.pos.distanceTo(f.target) < 3.4) {
-      this.glance.clip = 'look_up';
-      this.glance.at = t;
-      this.glance.hold = 8;
-    }
-    if (f.kind === 'mama' && f.resting && !this.flySneeze && t - f.restAt >= 0.8) {
-      // it sits on her nose a moment (her eyes wide: mamaFrame), her head comes down over 0.6 s, then the sneeze
-      this.flySneeze = true;
-      if (glancing) this.glance.hold = Math.max(0, t - this.glance.at - 0.5);
-      this.mamaSays('sneeze');
-    }
-    const us = this.mamaClip === 'sneeze' ? t - this.mamaClipAt : -1;
-    // off as the sneeze builds (or anyway, if something else took her first)
-    if (f.kind === 'mama' && (us >= 0.3 || (f.resting && t - f.restAt > 3.2))) f.startle(t);
-    if (us >= 0.52 && this.puffAt !== this.mamaClipAt) {
-      this.puffAt = this.mamaClipAt;
-      this.mamaNose(v);
-      this.vfx.emit('fx.sneeze', v, { color: 0xffffff, scale: 2.2 });
-      this.onMamaSneeze?.();
-    }
-  }
-
-  /** Where the butterfly goes next: Mama's nose now and then, a block toward the back, a basket rim, or on through the air. */
-  private flySpot(t: number): void {
-    const f = this.fly;
-    const lv = this.level;
-    if (!lv) return;
-    if (this.mode === 'play' && t >= this.flyMamaNext && t - this.introAt > 6 && this.mamaClip === 'loaf' && !this.mamaPending) {
-      this.flyMamaNext = t + 40 + Math.random() * 25;
-      this.flySneeze = false;
-      f.goTo(this.mamaNose(v).setY(v.y + 0.04 * SIZE_FLY), 'mama', -1, 30, this.mamaState.yaw);   // on the tip of her nose, facing out: its wings over her whisker pads, not her eyes
-      return;
-    }
-    const r = Math.random();
-    if (this.mode === 'play' && r < 0.35) {
-      for (let k = 0; k < 12; k++) {
-        const x = Math.floor(Math.random() * lv.w), y = Math.floor(Math.random() * lv.h * 0.7);
-        if (!this.blocks.has(x, y)) continue;
-        cellToWorld(x, y, lv.w, lv.h, v);
-        v.y = LAYOUT.blockH * this.blocks.cell + 0.03;
-        f.goTo(v, 'cell', x * 256 + y, 2.5 + Math.random() * 3);
-        return;
-      }
-    }
-    if (this.mode !== 'win' && r < 0.6) {
-      const lanes = lv.lanes.length;
-      const lane = Math.floor(Math.random() * lanes);
-      if (this.ctrl && this.ctrl.state.head[lane] < this.ctrl.state.geo.lanes[lane].length) {
-        laneToWorld(lane, lanes, 0, v);
-        v.x += Math.random() < 0.5 ? -0.86 : 0.86;
-        v.y = 0.8;
-        f.goTo(v, 'rim', lane, 2 + Math.random() * 2.5);
-        return;
-      }
-    }
-    v.set((Math.random() - 0.5) * 10, 2 + Math.random() * 2.2, -6 + Math.random() * 14);
-    f.goTo(v, 'air', -1, 0);
-  }
-
-  /** A bowl kitten (seed: which): it looks up at the butterfly going by; a dozer now and then stretches. */
+  /** A bowl kitten (seed: which): a dozer now and then stretches. */
   private stir(cs: CritterState, seed: number): void {
-    const f = this.fly;
-    if (f.object3d.visible && cs.clip !== 'doze') {
-      const w = smooth01((3.2 - Math.hypot(f.object3d.position.x - cs.x, f.object3d.position.z - cs.z)) / 1.4);
-      if (w > 0.01) {
-        cs.clipB = 'look_up';
-        cs.timeB = this.time;
-        cs.blend = 0.85 * w;
-      }
-      return;
-    }
     // one dozer in five stretches in its nine seconds
     const q = this.time + seed * 1.37;
     const u = q % 9;
@@ -1142,7 +1026,6 @@ export class Stage {
       this.idleTimes.fill(-1e9);
       this.zzzAt = 0;
       this.purrTo = Infinity;
-      this.flyMamaNext = t + 20;
       if (this.mamaLater.at < Infinity) this.mamaLater.at = t;
     }
     this.mamaT = t;
@@ -1158,8 +1041,7 @@ export class Stage {
     const resting = this.mamaClip === 'loaf' && !fading && !this.mamaPending;
     // the head look: toward the action, in steps, back to rest 4 s after the last tap or bite; only while she rests
     const glancing = t - this.glance.at < 1.1 + this.glance.hold;
-    const comes = this.fly.kind === 'mama' && !this.fly.resting && this.fly.pos.distanceTo(this.fly.target) < 6;
-    if (resting && !glancing && !comes && intro > 2.8) {
+    if (resting && !glancing && intro > 2.8) {
       const h = t - this.actAt > 4 ? 0 : Math.max(-1, Math.min(1, (this.actionX - LAYOUT.mama.x) * 0.12));
       if ((Math.abs(h - this.lookHeld) > 0.25 || t - this.lookHeldAt > 1.2) && t - this.lookSetAt >= 0.6) {
         this.lookHeld = h;
@@ -1176,17 +1058,16 @@ export class Stage {
       this.lookBlend += (target - this.lookBlend) * Math.min(1, dt * 3);
     } else this.lookBlend += (0 - this.lookBlend) * Math.min(1, dt * 5);
     // a change waits until her head is back
-    if (this.mamaPending && !fading && this.lookBlend <= 0.02 && !glancing) this.mamaFadeTo(this.mamaPending, this.mamaPending === 'perk' ? (this.mamaClip === 'doze' ? 0.3 : 0.12) : this.mamaPending === 'doze' ? 1.2 : 0.35);
+    if (this.mamaPending && !fading && this.lookBlend <= 0.02 && !glancing) this.mamaFadeTo(this.mamaPending, this.mamaPending === 'perk' ? (this.mamaClip === 'doze' ? 0.3 : 0.25) : this.mamaPending === 'doze' ? 1.2 : 0.35);
     // idles while she rests (owner, 2026-11-28: "stiff and lifeless"): something every 2.5 to 5 s once she has been
     // still a moment, weighted, never the same twice running (MAMA_IDLES); while she watches the play, every 4.5 to 8 s
-    // (her head comes back for it first); none while the butterfly comes to her
-    const butterfly = this.fly.kind === 'mama';
-    if (resting && !glancing && this.mode === 'play' && intro > 2.8 && t >= this.idleAt && t - this.mamaClipAt > 1.2 && !butterfly) {
+    // (her head comes back for it first)
+    if (resting && !glancing && this.mode === 'play' && intro > 2.8 && t >= this.idleAt && t - this.mamaClipAt > 1.2) {
       this.idleAt = t + (this.lookBlend < 0.15 ? 2.5 + Math.random() * 2.5 : 4.5 + Math.random() * 3.5);
       this.mamaIdle(t);
     }
     // nobody plays for 15 s: she nods off, a Z rising now and then; the next tap wakes her (mamaNotice)
-    if (resting && !glancing && this.mode === 'play' && intro > 2.8 && t - this.actAt > 15 && t - this.levelAt > 15 && !butterfly) this.mamaSays('doze');
+    if (resting && !glancing && this.mode === 'play' && intro > 2.8 && t - this.actAt > 15 && t - this.levelAt > 15) this.mamaSays('doze');
     if (this.mamaClip === 'doze' && t >= this.zzzAt) {
       this.zzzAt = t + 2.6;
       this.mamaHead(v);
@@ -1237,8 +1118,6 @@ export class Stage {
         s.timeB = t;
       }
     }
-    // the butterfly coming to her nose, and on it: eyes wide until the sneeze
-    if (this.fly.kind === 'mama' && (this.fly.resting || this.fly.pos.distanceTo(this.fly.target) < 4) && this.mamaClip !== 'sneeze') s.eyes = EYES.wide;
     this.mama.set(0, s);
     this.mama.count = 1;
     this.mama.commit();
@@ -2682,7 +2561,6 @@ export class Stage {
 
     // ---- Mama ----
     this.mamaFrame(dt);
-    this.flyFrame(dt);
 
     this.badges.end();
     this.blocks.update(time);

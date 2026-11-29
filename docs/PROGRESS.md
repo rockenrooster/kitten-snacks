@@ -756,6 +756,39 @@ jumping".
   jumped, all won. On the emulator: a whistle in level 131 filmed (kittens leap into the food and eat), the icon in
   the bar and large.
 
+## No butterfly, stars that make sense, the music box, the box (2026-11-29, build 38)
+
+Owner: "you can also get rid of the bug that flies around randomly"; "let's make sure the star rating system makes
+sense because sometimes a perfect quick run only results in one star"; "I can't seem to get rid of the music box. I
+can only place another one or start and stop the music"; "the cardboard box the kitten seem to have a hard time
+jumping into it or pathing to jump into it".
+
+- **The butterfly is gone** (`src/game/butterfly.ts`, its spots and startles in the stage, Mama looking up at it,
+  her wide eyes and the sneeze it caused, bowl kittens looking up at it, `posedPoint` in critters.ts that only it
+  used). Dozers in bowls still stretch. Found on the way: Mama's perk as a level opens snapped in 0.12 s (a pop by
+  the Mama test's measure; the butterfly's random draws had hidden it there): now 0.25 s.
+- **Stars.** Measured (every fifth level, a player whose every tap is a winning one): 49% 3 stars, 21% 2, 30% 1. A win
+  whose cushions ever came down to the last free one was worth 1 star, like a win with a booster. Now a win without
+  help is worth 2 stars at least, 3 when calm (never fewer than 2 cushions free, or within one basket of the calmest
+  the level allows); one of Mama's hints keeps it to 2; a booster or Mama's spare cushion (after three fails) makes
+  it 1. Same player now: 70% 3 stars, 30% 2, none 1. The win card says why under the stars when one is missing
+  ("Keep more cushions free for 3 stars", "Mama's hint: 2 stars", "A booster helped: 1 star", "Mama's spare cushion:
+  1 star"). Stars already earned stay (a replay can only add).
+- **The music box** could only be moved or started and stopped. Now: put down, it plays; a tap on it while it plays
+  puts it away (a poof; its listeners wander off); a tap once it has run down winds it again. A saved room puts it
+  back quietly.
+- **The cardboard box.** Measured headless (scratchpad boxprobe.ts, three seeds, two kitten sizes, 120 s): 166 walks
+  to a box, 13 given up (8%; none for a basket), and 401 of 484 frames of the jump over its wall below the wall's top
+  (through the cardboard). A kitten coming at it slantwise aimed for a spot inside the box's square (the basket's
+  round rule) and pushed at it for 3 s; the jump arced 0.55 kitten heights, lower than the 0.4 wall. Now each seat
+  has its corner: a kitten goes to just off the corner of the free seat nearest it (the flaps lean out over the
+  sides, not the corners) and jumps in over it, at least 0.55 high; it jumps out the same way; kittens going round a
+  box keep clear of its corners. Now 196 walks, 195 jumped in, none given up, no frame through the wall.
+- Checked: `npm test` 67 of 67 (the music box test now puts it away; the hint test: a win without help is 2 stars at
+  least). `tools/anim_probe.ts`: the same three notes as before the change. On the emulator: a level without the
+  butterfly, a hinted win (2 stars, the line why), the music box put down playing and put away, a kitten walking to
+  the box's corner and jumping in (video).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

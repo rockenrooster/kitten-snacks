@@ -459,13 +459,12 @@ test('cardboard box: kittens hop in and sit low (heads over the walls), and now 
   assert.ok(r2.baskets.length === 1 && r2.baskets[0].box, 'the box did not come back from the save as a box');
 });
 
-test('music box: a tap winds it and kittens near by come to listen; it runs down by itself, a tap stops it, a tap elsewhere moves it', () => {
+test('music box: put down it plays and kittens near by come to listen; it runs down by itself, a tap winds it, a tap while it plays puts it away, a tap elsewhere puts it there', () => {
   const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 9 });
   r.setCount(16, true);
   run(r, 2, false);
   assert.equal(r.toggleMusic(0, -2), 'placed');
-  assert.equal(r.toggleMusic(0, -2), 'on');
-  assert.ok(r.musicOn);
+  assert.ok(r.musicOn, 'put down, it does not play');
   let most = 0;
   for (let s = 0; s < 10; s++) {
     const a = run(r, 1);
@@ -478,7 +477,13 @@ test('music box: a tap winds it and kittens near by come to listen; it runs down
   run(r, 6, false);
   assert.ok(!r.musicOn, 'still playing after its lullaby');
   assert.equal(r.toggleMusic(0, -2), 'on');
-  assert.equal(r.toggleMusic(0, -2), 'off');
+  // owner, 2026-11-29: "I can't seem to get rid of the music box"
+  assert.equal(r.toggleMusic(0, -2), 'removed');
+  assert.equal(r.music, null, 'it was not put away');
+  assert.ok(!r.musicOn, 'put away, it still plays');
+  assert.ok(r.events.some((e) => e.type === 'music' && e.what === 'removed'), 'no event for putting it away');
+  run(r, 2, false);
+  assert.ok(!r.kittens.some((p) => p.act === 'listen'), 'still listening to a music box put away');
   assert.equal(r.toggleMusic(3, 1), 'placed');
   assert.ok(Math.abs(r.music!.x - 3) < 0.01, 'it did not move');
   // review: a basket never goes down over the music box or a milk bowl (taking it away would clear their cells)

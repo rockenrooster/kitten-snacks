@@ -417,6 +417,8 @@ test('Mama\'s hint: tapping only what she points at wins; a win with a hint is w
     }
     assert.equal(c.status, 'won', lv.id);
     const three = c.stars();
+    // never a losing tap, no help: 2 stars at least (owner, 2026-11-29: a perfect run got 1 star)
+    assert.ok(three >= 2, `${lv.id}: a win without help got ${three} star`);
     c.hintsUsed = 1;
     assert.equal(c.stars(), Math.min(2, three), lv.id);
   }

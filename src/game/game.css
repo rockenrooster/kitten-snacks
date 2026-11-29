@@ -66,6 +66,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 .card-title { margin: 0 0 calc(var(--ck-unit) * 0.5); font-size: calc(var(--ck-unit) * 1.25); }
 .row { display: flex; gap: calc(var(--ck-unit) * 0.6); justify-content: center; align-items: center; flex-wrap: wrap; margin: calc(var(--ck-unit) * 0.6) 0; }
 .big-stars { display: flex; justify-content: center; gap: 6px; }
+.star-why { display: flex; justify-content: center; align-items: center; gap: 0.4em; margin: calc(var(--ck-unit) * 0.15) 0 calc(var(--ck-unit) * 0.35); font-size: calc(var(--ck-unit) * 0.8); font-weight: 700; color: var(--ck-cocoa); opacity: 0.85; }
+.star-why svg { flex: none; color: var(--ck-pink-deep); }
 .big-stars svg { width: calc(var(--ck-unit) * 3.2); height: calc(var(--ck-unit) * 3.2); color: #eadcc5; transform: scale(0.6); transition: transform 0.35s var(--ck-ease), color 0.2s; }
 .big-stars svg.on { color: var(--ck-butter); transform: scale(1) rotate(-6deg); filter: drop-shadow(0 3px 0 var(--ck-butter-deep)); }
 .big-stars svg:nth-child(2).on { transform: scale(1.15) translateY(-8px); }

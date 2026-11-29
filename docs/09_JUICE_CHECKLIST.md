@@ -302,7 +302,8 @@ time since they began.
    | win, 2.6 s (row 33) | `purr` (as now) |
    | a new chapter, camera on her (row 51) | `clipB` `look_up` at blend 0.8 while the camera is on her, easing to 0 as it glides down to the board; then `look_down` at 0.6 for 1 s. No one-shot here: she is seen big |
 
-5. **The butterfly** (2026-11-28, `src/game/butterfly.ts`). One, in the world's own colour (sky blue, pink, butter,
+5. **The butterfly** (2026-11-28; removed 2026-11-29, owner: "get rid of the bug that flies around randomly", with
+   its visits to Mama's nose and her sneeze; the rest is kept as a record). One, in the world's own colour (sky blue, pink, butter,
    mint, lilac: each stands out from its room), wings 0.75 units across, unlit with a deeper root and rim. It flies
    from spot to spot on a weaving, bobbing path (higher between spots, coming down to land) and rests 2 to 5.5 s with
    its wings spread, lifting them slowly: on a block toward the back (a kitten coming for that block sends it off), on

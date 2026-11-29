@@ -176,16 +176,29 @@ export class Controller {
     return best;
   }
 
-  /** Stars for a win (GDD section 6). */
+  /**
+   * Stars for a win (GDD section 6; owner, 2026-11-29: "sometimes a perfect quick run only results in one star"): a win
+   * without help is worth 2 at least, 3 when calm (never fewer than 2 cushions free, or within one basket of the
+   * calmest the level allows); one of Mama's hints keeps it to 2; a booster or Mama's spare cushion makes it 1.
+   */
   stars(): number {
     if (this.status !== 'won') return 0;
     if (this.lent || this.boostersUsed > 0) return 1;
-    const S = this.level.slots;
-    const peak = this.state.peak;
-    const cap = this.hintsUsed > 0 ? 2 : 3;
-    if (peak <= Math.max(this.level.par, S - 3)) return Math.min(cap, 3);
-    if (peak <= Math.max(this.level.par + 1, S - 2)) return Math.min(cap, 2);
-    return 1;
+    return this.calm() && this.hintsUsed === 0 ? 3 : 2;
+  }
+
+  /** Why a win is worth fewer than 3 stars (the win card says it), or '' when it is not. */
+  starsWhy(): '' | 'lent' | 'booster' | 'cushions' | 'hint' {
+    if (this.status !== 'won') return '';
+    if (this.lent) return 'lent';
+    if (this.boostersUsed > 0) return 'booster';
+    if (!this.calm()) return 'cushions';
+    return this.hintsUsed > 0 ? 'hint' : '';
+  }
+
+  /** The cushions never came down to fewer than 2 free, or the waiting baskets stayed within one of the level's best. */
+  private calm(): boolean {
+    return this.state.peak <= Math.max(this.level.par + 1, this.level.slots - 2);
   }
 
   /** The waiting baskets, by slot. */

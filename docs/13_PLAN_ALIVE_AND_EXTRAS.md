@@ -36,7 +36,7 @@ synthesises everything itself, at the level of detail of `09_JUICE_CHECKLIST.md`
    - `doze`: a loop: head lowered on her paws, eyes closed, slow deep breaths (she nods off when nobody plays).
 3. **An idle scheduler** instead of the one coin toss: something every 2.5 to 5 s, weighted, never the same twice in a
    row; looks at what moves (kittens running, the tapped lane) in between.
-4. **A butterfly** (one, pastel, wings flapping by a vertex shader) flutters about the table on a smooth wandering
+4. **A butterfly** (removed 2026-11-29, owner: "get rid of the bug that flies around randomly"; one, pastel, wings flapping by a vertex shader) flutters about the table on a smooth wandering
    path, rests on things (a basket rim, a block, the table), and now and then flies to Mama: her head follows it, it
    lands on her nose, her eyes go wide and cross, she sneezes and it flies off. Kittens in their bowls look up at it
    as it passes.
@@ -60,10 +60,12 @@ clip, the butterfly's landing on her nose.
 ## Phase 3 — Two Playroom toys (done 2026-11-28, build 30; see PROGRESS.md)
 
 - **Cardboard box** (toy tray): like a basket, square, with open flaps; kittens hop in, sit with only their heads
-  showing, peek over the edge, and now and then one pounces out at a kitten walking by. Saved with the room.
+  showing, peek over the edge, and now and then one pounces out at a kitten walking by. Saved with the room. Since
+  2026-11-29 a kitten jumps in and out over the corner of its seat's quarter (the flaps lean out over the sides).
 - **Music box** (toy tray): a small wooden box with a crank and a tiny figure on top. A tap winds it: a lullaby plays
   (baked, a music-box comb, about 14 s), the crank turns and the figure spins; kittens near it sway, some curl up and
-  doze. A tap on it stops it.
+  doze. A tap on it stops it. Since 2026-11-29 (owner: "I can't seem to get rid of the music box"): put down, it
+  plays; a tap on it while it plays puts it away; a tap once it has run down winds it again.
 - Check: tests in playroom.test.ts, emulator shots.
 
 ## Phase 4 — Favourite snacks, photo stickers and frames (done 2026-11-28, build 31; see PROGRESS.md)

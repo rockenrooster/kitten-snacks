@@ -226,41 +226,6 @@ export function buildCritterGeometry(spec: CritterSpec): THREE.BufferGeometry {
 
 // ---- pose texture -------------------------------------------------------------------------------
 
-const _pose: Pose = newPose();
-const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _p = new THREE.Matrix4(), _a = new THREE.Matrix4();
-const _e = new THREE.Euler(0, 0, 0, 'ZYX');
-/** A part's matrix about its pivot, as baked (bakeClips' `local`), without allocating. */
-function partMatrix(x: Xf, pv: V3, out: THREE.Matrix4): THREE.Matrix4 {
-  out.makeTranslation(pv[0] + x.x, pv[1] + x.y, pv[2] + x.z);
-  out.multiply(_a.makeRotationFromEuler(_e.set(x.rx, x.ry, x.rz, 'ZYX')));
-  out.multiply(_a.makeScale(x.sx, x.sy, x.sz));
-  return out.multiply(_a.makeTranslation(-pv[0], -pv[1], -pv[2]));
-}
-
-/**
- * Where point `p` of part `part` is, in the critter's own space (unscaled, unturned), in clip `clip` at `time`: the
- * CPU twin of the pose texture (ears ride on the head, a tail tip on the tail). For things that sit on a critter (the
- * butterfly on Mama's nose).
- */
-export function posedPoint(spec: CritterSpec, clip: string, time: number, part: number, p: V3, out: THREE.Vector3): THREE.Vector3 {
-  let c: Clip | undefined;
-  for (const k of spec.clips) if (k.id === clip) c = k;
-  if (!c) return out.set(p[0], p[1], p[2]);
-  const t = c.loop ? ((time % c.duration) + c.duration) % c.duration : Math.min(Math.max(time, 0), c.duration);
-  resetPose(_pose);
-  c.pose(t, _pose);
-  const q = _pose.root, rp = spec.rootPivot;
-  _r.makeTranslation(q.x + rp[0], q.y + rp[1], q.z + rp[2]);
-  _r.multiply(_a.makeRotationFromEuler(_e.set(q.rx, q.ry, q.rz, 'ZYX')));
-  _r.multiply(_a.makeTranslation(-rp[0], -rp[1], -rp[2]));
-  _r.multiply(_a.makeScale(q.sx, q.sy, q.sz));
-  partMatrix(_pose.parts[part], spec.pivots[part], _m);
-  if (part === PART.earL || part === PART.earR) _m.premultiply(partMatrix(_pose.parts[PART.head], spec.pivots[PART.head], _p));
-  if (spec.tailTip && part === PART.pawBL) _m.premultiply(partMatrix(_pose.parts[PART.tail], spec.pivots[PART.tail], _p));
-  _m.premultiply(_r);
-  return out.set(p[0], p[1], p[2]).applyMatrix4(_m);
-}
-
 export interface ClipInfo { row: number; frames: number; duration: number; loop: boolean }
 const TEX_W = PART_COUNT * 3 + 1;
 

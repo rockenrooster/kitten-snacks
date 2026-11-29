@@ -208,8 +208,6 @@ class App {
       this.audio.play('vox.mew.short', { delay: 0.75 });
       this.haptics.pulse([22, 40, 12]);
     };
-    // Mama sneezes the butterfly off her nose: a big cat's sneeze, lower than a kitten's
-    this.stage.onMamaSneeze = () => this.audio.play('vox.sneeze', { semi: -7 });
     // a bowl kitten jumps out to join the win: a pounce each; at the first one a chirp, and half the time a short mew at
     // 0.6 s (docs/09 "Bowl kittens join the pile")
     this.stage.onWinJump = (first) => {
@@ -1310,12 +1308,18 @@ class App {
           this.stage.fxAt('fx.sparkle', e.x, kh * 1.1, e.z, 0xfff1a6, 0.8);
           break;
         case 'music':
-          // the music box (docs/13 phase 3): it lands; a tap winds it (the ratchet, then the lullaby); a tap stops it
+          // the music box (docs/13 phase 3): it lands and plays (the ratchet, then the lullaby); a tap while it plays puts
+          // it away; a tap once it has run down winds it again
           if (e.what === 'placed') {
             this.stage.fxAt('fx.land', e.x, 0.05, e.z, 0xffffff, 1.1);
             this.stage.fxAt('fx.sparkle', e.x, 0.6, e.z, 0xfff1a6, 0.8);
             play('sfx.basket.land', 0.1);
             this.haptics.pulse(10);
+            this.saveRoom();
+          } else if (e.what === 'removed') {
+            this.audio.stop('sfx.musicbox');
+            this.stage.fxAt('fx.poof', e.x, 0.5, e.z);
+            play('ui.back', 0.1);
             this.saveRoom();
           } else if (e.what === 'on') {
             this.audio.play('sfx.mouse.wind');
@@ -2135,8 +2139,17 @@ class App {
     const next = !isDaily(lv.n) && lv.n < LEVEL_COUNT;
     const jarDots = (fill: number) => Array.from({ length: TUNING.jarSize }, (_, i) => `<i class="${i < fill ? 'on' : ''}"></i>`).join('');
     const startJar = treats.length ? (treats[0] - 1) % TUNING.jarSize : this.save.jar;
+    // a star missing: why, in a line under the stars
+    const why = stars < 3 ? (this.ctrl?.starsWhy() ?? '') : '';
+    const WHY: Record<string, [IconName, string]> = {
+      lent: ['cushion', "Mama's spare cushion: 1 star"],
+      booster: ['wand', 'A booster helped: 1 star'],
+      cushions: ['cushion', 'Keep more cushions free for 3 stars'],
+      hint: ['hint', "Mama's hint: 2 stars"],
+    };
     const wrap = this.openCard(
       `<div class="big-stars">${icon('star')}${icon('star')}${icon('star')}</div>
+       ${why ? `<div class="star-why">${icon(WHY[why][0], 18)}<span>${WHY[why][1]}</span></div>` : ''}
        <div class="row"><span class="ck-pill jar">${icon('jar', 20)}<span class="dots">${jarDots(startJar)}</span></span></div>
        ${extra.map((x) => `<div class="reward">${x}</div>`).join('')}
        <div class="row">${next ? `<button class="ck-btn big mint" data-a="next" aria-label="Next">${icon('next')}</button>` : isDaily(lv.n) ? `<button class="ck-btn big mint" data-a="home" aria-label="Home">${icon('home')}</button>` : `<button class="ck-btn big pink" data-a="album" aria-label="Album">${icon('album')}</button>`}</div>

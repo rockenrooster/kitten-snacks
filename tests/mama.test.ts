@@ -1,12 +1,12 @@
 // Mama alive (owner, 2026-11-28: "Mama needs a ton more polish and stuff still looks really stiff and lifeless";
 // docs/13_PLAN_ALIVE_AND_EXTRAS.md, phase 1). The real stage plays level 3 headless: taps for a few seconds, nobody
 // plays for a minute, then taps again. Mama does something every few seconds, never jumps between clips (the mix of
-// clips she is drawn with changes at most 0.25 a frame), sneezes the butterfly off her nose, dozes off when nobody
-// plays and wakes at the next tap.
+// clips she is drawn with changes at most 0.25 a frame), dozes off when nobody plays and wakes at the next tap. (The
+// butterfly that landed on her nose went on 2026-11-29.)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-test('Mama: idles, the butterfly on her nose, a doze and a wake, no pops', async () => {
+test('Mama: idles, a doze and a wake, no pops', async () => {
   const headless = '../tools/headless.mjs'; // sets Node up to run the stage (no types: a loader script)
   await import(headless);
   const { ASSETS } = await import('../src/assets/registry.ts');
@@ -25,8 +25,6 @@ test('Mama: idles, the butterfly on her nose, a doze and a wake, no pops', async
     const st = new Stage(renderer as never, 'low');
     st.setSize(390, 844, 1);
     const S = st as unknown as { mamaClip: string; mamaState: { clip: string; clipB?: string; blend?: number }; mamaNotice(): void };
-    let sneezes = 0;
-    st.onMamaSneeze = () => sneezes++;
     const lv = (ASSETS['level.data'] as unknown as Lv[])[2];
     const c = new Controller(lv as never);
     const d = new Director(lv.w, lv.h, c.def.cells, c.slots, lv.lanes.length);
@@ -63,7 +61,6 @@ test('Mama: idles, the butterfly on her nose, a doze and a wake, no pops', async
     }
     assert.equal(pops, 0, `Mama's clips jumped ${pops} times`);
     assert.ok(did.size >= 6, `Mama did only ${[...did].join(', ')}`);
-    assert.ok(sneezes >= 1, 'no sneeze: the butterfly never sat on her nose');
     assert.ok(dozed > 3 && dozed < 70, `she did not doze off while nobody played (${dozed.toFixed(1)})`);
     assert.ok(woke > 70 && woke < 72.5, `she did not wake at the next tap (${woke.toFixed(1)})`);
   } finally {

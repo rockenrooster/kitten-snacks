@@ -163,12 +163,16 @@ slot at no cost (the win is then worth one star).
 `peak` = the most baskets ever left waiting after a settle. `par` = the smallest peak a perfect player can reach, found
 by the solver (`minSlots - 1`). With `S` cushions:
 
-- 3 stars: `peak <= max(par, S-3)` and no booster used
-- 2 stars: `peak <= max(par+1, S-2)` and no booster used
-- 1 star: any other win
-- A win with one of Mama's hints (section 9) is worth 2 stars at most (since 2026-11-28)
+- 3 stars: no help (no booster, no spare cushion, no hint) and calm: `peak <= max(par+1, S-2)` (never fewer than
+  2 cushions free, or within one basket of the calmest the level allows)
+- 2 stars: any other win without a booster or Mama's spare cushion (a hint keeps it to 2)
+- 1 star: a win with a booster or Mama's spare cushion
+- The win card says why when a star is missing.
 
-Stars measure calm play, not speed.
+Since 2026-11-29 (owner: "sometimes a perfect quick run only results in one star"). Before, 3 stars needed
+`peak <= max(par, S-3)`, 2 stars `peak <= max(par+1, S-2)`, and any other win was 1 star: a player who never made
+a losing tap got 1 star on 30% of levels (every fifth level, each tap a winning one: 49% 3 stars, 21% 2, 30% 1). Now
+70% 3 stars, 30% 2. Stars measure calm play and help taken, not speed.
 
 ## 7. Progression
 
