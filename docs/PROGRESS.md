@@ -703,6 +703,32 @@ Before: a bowl sent at most 3, 5 or 8 kittens (by kitten size) and one per three
   0.017. The 40x40 finale L498 at a tap every frame takes about 340 s (310 s before): the fast-tap test allows 500 s.
   The win test counts bowl kittens joining over its three levels (a level can end with every kitten out eating).
 
+## Mama's hints, lots of bonks, the update button (2026-11-28, build 36)
+
+Owner: "Let's add hints from Mama, maybe limit to 1 or 2 for the daily, what do you think? And publish". Before that:
+"It being chaotic is fine that makes it cute" and "Lots of bonking may happen and that's fine, it's adorable and cute";
+and "I'm not seeing an update button now" (it showed after a restart).
+
+- **Mama's hint**: a pink cat-face button in the bottom bar, with how many are left. Mama looks at the bowl to tap and
+  nods with a trill, that bowl hops three times, the paw points at it until the next tap. The bowl is the first tap of
+  a win from here (`Controller.hint`: the solver from the current state, 40 000 nodes; median 0.6 ms, worst 4 ms on
+  the PC over 71 states). If the search runs out, the tap that leaves the fewest baskets waiting. When nothing can be
+  won from here she frets: "Mama says: rewind" (the rewind breathes) or "start again" without one; no hint is spent.
+- Limits (my call, say if wrong): three a try in the campaign, two a day in the daily treat (`save.dailyHints`, kept
+  over retries). A win with a hint is worth two stars at most (boosters still make it one), so three stars still mean
+  something.
+- The old settings option "Mama's hints" (ears droop at a dead end) is now called "Mama warns early", so it does not
+  clash with the button.
+- Bonks: four in five head-on meetings bonk, a walker into a waiting kitten one in two (were 1 in 3 and 1 in 6 within
+  20 s of the last); at least 1.2 s between two; a kitten bonks again after 3 s. The sound's duck, the mew and the buzz
+  at most once a second; Mama tilts her head at most every 8 s. Headless probe on every 100th level: bonks median 14 a
+  level (min 4), nothing vanished or jumped, all won.
+- The update button: the check ran once a launch; it now runs whenever the title shows or the app comes back to it
+  (at most once a minute).
+- Checked: `npm test` 66 of 66 (new: tapping only the hinted bowl wins nine sampled levels, and a hint caps the stars
+  at two). On the emulator: a hint shown (paw, Mama turned to the bowl), three then "No more this try", a win on hints
+  alone with two stars, the daily's two kept over a retry, both frets, the title check once a minute.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

@@ -16,6 +16,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 #bar .ck-btn.is-armed { box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--ck-butter-deep), 0 6px 0 var(--d); }
 #bar .ck-btn.is-on, #top .ck-btn.is-on { --c: var(--ck-butter); --d: var(--ck-butter-deep); color: var(--ck-cocoa); }
 #bar .spacer { flex: 1; }
+#bar .ck-btn.is-spent { opacity: 0.5; }
 
 /* ---- full screens: title, shelf, album ---- */
 #screen { position: absolute; inset: 0; display: flex; flex-direction: column; }

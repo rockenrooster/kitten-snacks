@@ -89,7 +89,8 @@ part (what is missing is named), [ ] not built. Second pass the same day finishe
 | 54 | Album: the sculpture | slow turntable, tilt-shift follows | `bed` + `lead` | - | [x] |
 | 55 | Idle for 20 s in a level | one basket's kittens yawn; a front basket does a tiny hop as a hint of what can be tapped | `vox.yawn` | - | [x] |
 | 56 | Tutorial paw | ghost paw glides, taps with a ripple, waits, repeats every 3 s until the player acts | - | - | [x] |
-| 57 | Two kittens bonk heads (head-on meetings, 1 in 3; spec below) | clip `bonk` on both, 0.3 kitten heights back, dazed, shake, then they pass on each other's right; `fx.bonk` over each head; `fx.heart` between them half the time | `sfx.bonk`, `vox.squeak` 0.08 s later | light, 8 ms | [x] built (kittens walking home or off only; not yet seen) |
+| 56b | Mama's hint (2026-11-28, docs/02 section 9) | Mama turns her head to the bowl and nods (0.45); the bowl hops three times (0.35, 0.26, 0.18 kitten-cell units, 0.5 s each); the tutorial paw points at it until the next tap. Nothing to win: clip `worry`, a toast, the rewind button breathes | `vox.mama.trill` at 0.3 s | 10 ms | [x] |
+| 57 | Two kittens bonk heads (head-on meetings 4 in 5 since 2026-11-28, owner: "Lots of bonking may happen and that's fine"; spec below) | clip `bonk` on both, 0.3 kitten heights back, dazed, shake, then they pass on each other's right; `fx.bonk` over each head; `fx.heart` between them half the time | `sfx.bonk`, `vox.squeak` 0.08 s later | light, 8 ms | [x] built (kittens walking home or off only; not yet seen) |
 
 ## Head bonk (row 57): the beat
 

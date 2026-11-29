@@ -279,6 +279,7 @@ export class Stage {
   private zzzAt = 0;
   private purrTo = Infinity;
   private pettedAt = -10;
+  private mamaBonkAt = -10;
   private puffAt = -1;
   /** the butterfly (docs/13 phase 1), when it may next go to Mama, whether her sneeze for it has been asked */
   private fly = new Butterfly();
@@ -297,6 +298,7 @@ export class Stage {
   private sad = -1;
   private hintLane = -1;
   private hintAt = -10;
+  private hintHops = 1;
   /** the title diorama: a basket of sleeping kittens; `wake` is when the player tapped */
   titleWake = -10;
   /** album: slow orbit angle and pets */
@@ -717,9 +719,23 @@ export class Stage {
   }
 
   /** A gentle hint: the front basket of this lane does a tiny hop (juice 55). */
-  hint(lane: number): void {
+  hint(lane: number, hops = 1): void {
     this.hintLane = lane;
     this.hintAt = this.time;
+    this.hintHops = hops;
+  }
+
+  /** Mama's hint (main.ts): she looks at that lane's front bowl and nods, and it hops three times; -1: she frets. */
+  mamaHint(lane: number): void {
+    if (lane < 0) {
+      this.mamaSays('worry');
+      return;
+    }
+    laneToWorld(lane, this.level?.lanes.length ?? 1, 0, v);
+    this.actionX = v.x;
+    this.mamaNotice();
+    this.mamaSays('nod', 0.45);
+    this.hint(lane, 3);
   }
 
   /**
@@ -804,6 +820,13 @@ export class Stage {
     g.z = c.z;
     g.alpha = Math.min(1, u / 0.15, (1.8 - u) / 0.4);
     this.nameCount++;
+  }
+
+  /** A head bonk: Mama tilts her head at it now and then (not at every one, when they come thick and fast). */
+  private mamaBonk(): void {
+    if (this.time - this.mamaBonkAt < 8 || Math.random() >= 0.65) return;
+    this.mamaBonkAt = this.time;
+    this.mamaSays(Math.random() < 0.5 ? 'head_tilt' : 'head_tilt2', 0.3, true);
   }
 
   /** Three full baskets running: Mama purrs a few breaths, a heart over her. */
@@ -2149,15 +2172,17 @@ export class Stage {
         if (oi.plan !== K[j]) {
           // the dice: once per meeting
           if (oi.rolled === K[j] && this.time - oi.rolledAt < 3) continue;
-          // two bonks at least 4 s apart; behind the quota 2 s, no dice, in a calm moment near the camera
-          if (this.time - this.bonkLast < (behind ? 2 : 4) || this.time < oi.next - (behind ? 2 : 0) || this.time < oj.next - (behind ? 2 : 0)) continue;
+          // two bonks at least 1.2 s apart (owner, 2026-11-28: "Lots of bonking may happen and that's fine"); behind
+          // the quota 1 s, no dice, in a calm moment near the camera
+          if (this.time - this.bonkLast < (behind ? 1 : 1.2) || this.time < oi.next - (behind ? 2 : 0) || this.time < oj.next - (behind ? 2 : 0)) continue;
           if (behind && !far && (!calm || (Z[i] + Z[j]) / 2 < LAYOUT.pictureZ)) continue;
           // only a pair that can stop for it (checked again at the touch)
           if (!this.canBonk(i, now) || !this.canBonk(j, now)) continue;
           oi.rolled = K[j];
           oj.rolled = K[i];
           oi.rolledAt = oj.rolledAt = this.time;
-          if (!behind && this.time - this.bonkLast < 20 && Math.random() >= (kind === 1 ? 1 / 3 : 1 / 6)) continue;
+          // most meetings bonk: four in five head-on, one in two a walker into a waiting kitten
+          if (!behind && Math.random() >= (kind === 1 ? 0.8 : 0.55)) continue;
           oi.plan = K[j];
           oj.plan = K[i];
         }
@@ -2171,7 +2196,7 @@ export class Stage {
           this.bonkLast = this.time;
           this.levelBonks++;
           this.onBonk?.();
-          if (Math.random() < 0.65) this.mamaSays(Math.random() < 0.5 ? 'head_tilt' : 'head_tilt2', 0.3, true);
+          this.mamaBonk();
           this.heartAfterBonk(i, j, now);
         } else oi.plan = oj.plan = null;
       }
@@ -2198,7 +2223,7 @@ export class Stage {
         this.bonkLast = this.time;
         this.levelBonks++;
         this.onBonk?.();
-        if (Math.random() < 0.65) this.mamaSays(Math.random() < 0.5 ? 'head_tilt' : 'head_tilt2', 0.3, true);
+        this.mamaBonk();
         this.heartAfterBonk(i, mate, now);
         break;
       }
@@ -2288,7 +2313,7 @@ export class Stage {
     o.yaw = Math.atan2(-dx, -dz);
     o.plan = null;
     o.pass = this.crowdK[b];
-    o.next = this.time + 4;
+    o.next = this.time + 3;
     const c = this.crowd[a];
     o.fClip = c.clip;
     o.fTime = c.time;
@@ -2542,7 +2567,9 @@ export class Stage {
             const st = this.time - this.shake.at;
             if (this.shake.lane === lane && st < 0.3) x += Math.sin(st * 42) * 0.18 * (1 - st / 0.3);
             const ht = this.time - this.hintAt;
-            if (this.hintLane === lane && ht < 0.5) y = Math.sin((ht / 0.5) * Math.PI) * 0.35;
+            // a hint: one hop (Mama's: three, a little smaller each)
+            const hops = this.hintHops;
+            if (this.hintLane === lane && ht < 0.5 * hops) y = Math.abs(Math.sin((ht / 0.5) * Math.PI)) * 0.35 * (1 - Math.floor(ht / 0.5) * 0.25);
           }
           this.baskets.set(nb++, x, y, v.z, bk.color, squash);
           const peeked = r === 0 && lane === this.peekLane;

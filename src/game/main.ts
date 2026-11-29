@@ -198,9 +198,13 @@ class App {
     // a head bonk (docs/09_JUICE_CHECKLIST.md "Head bonk, made hard to miss"): the knock with the music ducked, a squeak,
     // the other kitten's short mew, a buzz you feel
     this.stage.onBonk = () => {
-      this.audio.duck(-5, 0.03, 0.4, 0.5);
       this.audio.play('sfx.bonk');
       this.audio.play('vox.squeak', { delay: 0.08 });
+      // bonks thick and fast (owner, 2026-11-28: "Lots of bonking may happen and that's fine"): the duck, the mew and the
+      // buzz at most once a second
+      if (this.time - this.bonkAt < 1) return;
+      this.bonkAt = this.time;
+      this.audio.duck(-5, 0.03, 0.4, 0.5);
       this.audio.play('vox.mew.short', { delay: 0.75 });
       this.haptics.pulse([22, 40, 12]);
     };
@@ -275,7 +279,9 @@ class App {
   }
 
   /** the in-app updater: the newer build GitHub has (0: none known), the download (0..1, -1: none), asked yet */
-  private upd = { latest: 0, progress: -1, asked: false };
+  private upd = { latest: 0, progress: -1, listening: false, checkedAt: -Infinity };
+  /** the last head bonk's sound with its duck, mew and buzz */
+  private bonkAt = -10;
 
   /** The Android app's updater, or null (the browser; a build without it). */
   updater(): UpdaterPlugin | null {
@@ -283,17 +289,24 @@ class App {
   }
 
   /**
-   * Once a launch, on the title, the Android app asks GitHub whether a newer build is out (only a GitHub build asks;
-   * docs/RELEASE_PIPELINE.md). The title then shows a gold button; a tap downloads it and Android asks to install it.
+   * Each time the title shows, and when the app comes back to the front, the Android app asks GitHub whether a newer
+   * build is out, at most once a minute (only a GitHub build asks; docs/RELEASE_PIPELINE.md). The title then shows a
+   * gold button; a tap downloads it and Android asks to install it. Owner, 2026-11-28: "I'm not seeing an update button
+   * now": it used to ask once a launch, and Android keeps the app alive in the background for days.
    */
   checkForUpdate(): void {
     const u = this.updater();
-    if (!u || this.upd.asked) return;
-    this.upd.asked = true;
-    u.addListener('progress', (e) => {
-      this.upd.progress = e.fraction;
-      this.showUpdate();
-    });
+    if (!u || this.upd.progress >= 0) return;
+    const now = performance.now() / 1000;
+    if (now - this.upd.checkedAt < 60) return;
+    this.upd.checkedAt = now;
+    if (!this.upd.listening) {
+      this.upd.listening = true;
+      u.addListener('progress', (e) => {
+        this.upd.progress = e.fraction;
+        this.showUpdate();
+      });
+    }
     u.check()
       .then((r) => {
         if (r.latest > r.current) this.upd.latest = r.latest;
@@ -1415,6 +1428,8 @@ class App {
 
   wake(): void {
     if (this.raf) return;
+    // back in front (perhaps days later): a newer build may be out
+    if (this.screen === 'title') this.checkForUpdate();
     this.audio.resume();
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -1526,6 +1541,7 @@ class App {
     // tutorial and booster introductions
     const intro = daily ? null : introduce(this.save, n);
     this.tut = { on: !daily && n <= 3 && !this.save.levels[lv.id], step: 0, peekShown: false, booster: intro };
+    this.hintShown = { lane: -1, taps: -1 };
     if (intro) this.persist();
     this.idleAt = this.time;
     html($('screen'), '');
@@ -1897,6 +1913,9 @@ class App {
         }
         hold = this.level.n === 3 && this.ctrl.taps === 1 && this.time - this.idleAt < 1.6;
       }
+    } else if (this.hintShown.lane >= 0 && this.ctrl && this.hintShown.taps === this.ctrl.taps && this.screen === 'level' && this.result === 'none' && !this.paused) {
+      // Mama's hint
+      at = this.stage.laneScreen(this.hintShown.lane, innerWidth, innerHeight);
     } else if (this.tut.booster && this.screen === 'level' && this.result === 'none') {
       const btn = document.querySelector<HTMLElement>(`#bar [data-b="${this.tut.booster}"]`);
       const show = this.tut.booster !== 'whistle' || (this.ctrl?.waitingSlots().length ?? 0) > 0;
@@ -1947,7 +1966,7 @@ class App {
     const bar = $('bar');
     const b = (id: BoosterId, ic: IconName, col: string) =>
       boosterKnown(this.save, id) ? `<button class="ck-btn round ${col} hit${this.tut.booster === id ? ' is-breathing' : ''}" data-b="${id}" aria-label="${id}">${icon(ic)}<span class="ck-count">${this.save.boosters[id]}</span></button>` : '';
-    html(bar, `${b('rewind', 'yarn', 'grape')}${b('cushion', 'cushion', 'mint')}${b('whistle', 'whistle', 'butter')}<span class="spacer"></span><button class="ck-btn round cream small hit${this.speed2x ? ' is-on' : ''}" data-a="speed" aria-label="Speed">${icon('speed')}</button>`);
+    html(bar, `${b('rewind', 'yarn', 'grape')}${b('cushion', 'cushion', 'mint')}${b('whistle', 'whistle', 'butter')}<span class="spacer"></span><button class="ck-btn round pink hit" data-a="hint" aria-label="Mama's hint">${icon('hint')}<span class="ck-count">${this.hintsLeft()}</span></button><button class="ck-btn round cream small hit${this.speed2x ? ' is-on' : ''}" data-a="speed" aria-label="Speed">${icon('speed')}</button>`);
     $('top').onclick = bar.onclick = (e) => {
       const t = (e.target as HTMLElement).closest('button');
       if (!t) return;
@@ -1955,6 +1974,7 @@ class App {
       this.audio.play('ui.tap');
       this.haptics.pulse(8);
       if (t.dataset.a === 'pause') this.pauseCard();
+      else if (t.dataset.a === 'hint') this.useHint();
       else if (t.dataset.a === 'speed') {
         this.speed2x = !this.speed2x;
         if (this.dir) this.dir.speed = this.speed2x ? 2 : 1;
@@ -1969,6 +1989,56 @@ class App {
 
   cushUsed = 0;
 
+  /** Mama's hint shown: the lane, and the taps there were then (it goes at the next tap) */
+  hintShown = { lane: -1, taps: -1 };
+
+  /** Mama's hints left: three a try in the campaign, two a day in the daily treat. */
+  hintsLeft(): number {
+    if (!this.level || !this.ctrl) return 0;
+    if (!isDaily(this.level.n)) return Math.max(0, 3 - this.ctrl.hintsUsed);
+    const d = this.save.dailyHints as { day?: number; used?: number } | undefined;
+    return Math.max(0, 2 - (d?.day === dayOf(new Date()) ? d.used ?? 0 : 0));
+  }
+
+  /**
+   * Mama's hint (owner, 2026-11-28: "Let's add hints from Mama, maybe limit to 1 or 2 for the daily"): she looks at the
+   * bowl to tap and nods, it hops, the paw points at it until the next tap. When nothing can be won from here she
+   * frets and the rewind breathes. A win with a hint is worth two stars at most.
+   */
+  useHint(): void {
+    const ctrl = this.ctrl;
+    if (!ctrl || !this.level || this.result !== 'none' || this.paused) return;
+    if (this.hintShown.lane >= 0 && this.hintShown.taps === ctrl.taps) return; // showing one already
+    if (this.hintsLeft() <= 0) {
+      this.audio.play('ui.locked');
+      this.toast('hint', isDaily(this.level.n) ? 'No more today' : 'No more this try');
+      return;
+    }
+    const lane = ctrl.hint(40000);
+    this.stage.mamaHint(lane);
+    if (lane < 0) {
+      // nothing to win from here: a rewind, or a fresh start without one (no hint spent)
+      this.audio.play('vox.mama.trill');
+      const rw = document.querySelector('#bar [data-b="rewind"]');
+      if (rw && ctrl.canRewind && this.save.boosters.rewind > 0) {
+        this.toast('yarn', 'Mama says: rewind');
+        rw.classList.add('is-breathing');
+      } else this.toast('retry', 'Mama says: start again');
+      return;
+    }
+    ctrl.hintsUsed++;
+    if (isDaily(this.level.n)) {
+      const day = dayOf(new Date());
+      const d = this.save.dailyHints as { day?: number; used?: number } | undefined;
+      this.save.dailyHints = { day, used: (d?.day === day ? d.used ?? 0 : 0) + 1 };
+      this.persist();
+    }
+    this.hintShown = { lane, taps: ctrl.taps };
+    this.audio.play('vox.mama.trill', { delay: 0.3 });
+    this.haptics.pulse(10);
+    this.updateHud();
+  }
+
   updateHud(): void {
     if (!this.ctrl) return;
     const c = $('cush');
@@ -1981,6 +2051,12 @@ class App {
       btn.querySelector('.ck-count')!.textContent = String(this.save.boosters[id]);
       btn.classList.toggle('is-armed', id === 'whistle' && this.whistleArmed);
       btn.classList.toggle('is-breathing', this.tut.booster === id);
+    }
+    const hb = document.querySelector<HTMLElement>('#bar [data-a="hint"]');
+    if (hb) {
+      const left = this.hintsLeft();
+      hb.querySelector('.ck-count')!.textContent = String(left);
+      hb.classList.toggle('is-spent', left <= 0);
     }
   }
 
@@ -2174,7 +2250,7 @@ class App {
        <div class="set-row">${icon('eye')}<span>Colour symbols</span>${tog('symbols', s.symbols)}</div>
        <div class="set-row">${icon('eye')}<span>High-contrast colours</span>${tog('cvdPalette', s.cvdPalette)}</div>
        <div class="set-row">${icon('heart')}<span>Reduced motion</span>${tog('reducedMotion', rm)}</div>
-       <div class="set-row">${icon('paw')}<span>Mama's hints</span>${tog('hints', s.hints)}</div>
+       <div class="set-row">${icon('paw')}<span>Mama warns early</span>${tog('hints', s.hints)}</div>
        <div class="set-row">${icon('speed')}<span>Keep 2x</span>${tog('keep2x', s.keep2x)}</div>
        <div class="set-row">${icon('star')}<span>Graphics</span><span class="seg">${tiers.map(([k, n]) => `<button data-a="tier-${k}" class="${s.tier === k ? 'on' : ''}">${n}</button>`).join('')}</span></div>
        <div class="row"><button class="ck-btn mint" data-a="close" aria-label="Close">${icon('check')}</button></div>`,

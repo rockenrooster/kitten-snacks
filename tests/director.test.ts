@@ -406,6 +406,22 @@ test('stars follow GDD 6; boosters and Mama\'s cushion cap them at one', () => {
   assert.equal(b.stars(), 1);
 });
 
+test('Mama\'s hint: tapping only what she points at wins; a win with a hint is worth two stars at most', () => {
+  for (const i of [0, 7, 30, 99, 180, 260, 340, 420, LEVELS.length - 1]) {
+    const lv = LEVELS[Math.min(i, LEVELS.length - 1)];
+    const c = new Controller(lv);
+    for (let n = 0; c.status === 'playing' && n < 400; n++) {
+      const lane = c.hint(40000);
+      assert.ok(lane >= 0, `${lv.id}: no hint after ${c.taps} taps`);
+      c.tap(lane);
+    }
+    assert.equal(c.status, 'won', lv.id);
+    const three = c.stars();
+    c.hintsUsed = 1;
+    assert.equal(c.stars(), Math.min(2, three), lv.id);
+  }
+});
+
 function cellsOf(r: ReturnType<typeof rig>): Uint8Array {
   const { cells, geo } = r.c.state;
   const out = new Uint8Array(geo.w * geo.h);

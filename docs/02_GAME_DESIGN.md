@@ -166,6 +166,7 @@ by the solver (`minSlots - 1`). With `S` cushions:
 - 3 stars: `peak <= max(par, S-3)` and no booster used
 - 2 stars: `peak <= max(par+1, S-2)` and no booster used
 - 1 star: any other win
+- A win with one of Mama's hints (section 9) is worth 2 stars at most (since 2026-11-28)
 
 Stars measure calm play, not speed.
 
@@ -205,8 +206,17 @@ Tutorial beats can be skipped by acting; they never block input for more than on
 On a jam: ears droop, one kitten lets out a tiny sad mew, Mama answers with a soft trill, the picture dims slightly warm.
 A card slides up with one large button (retry, picture resets in 0.5 s with the blocks popping back in a wave) and, only
 for boosters the player owns, three small buttons to continue. No "game over", no score loss, no penalty. With the
-"Mama's hints" option on, Mama's ears droop a little as soon as the solver says the current state cannot be won (checked
-after each tap, 5 000 search nodes at most), so the player can rewind early instead of playing on blind.
+"Mama warns early" option on (called "Mama's hints" until 2026-11-28), Mama's ears droop a little as soon as the solver
+says the current state cannot be won (checked after each tap, 5 000 search nodes at most), so the player can rewind
+early instead of playing on blind.
+
+**Mama's hint** (owner, 2026-11-28: "Let's add hints from Mama, maybe limit to 1 or 2 for the daily"). A pink cat-face
+button in the level's bottom bar, with how many are left. A tap: Mama looks at the bowl to tap and nods with a trill,
+that bowl hops three times, and the paw points at it until the next tap. The bowl is the first tap of a win from here
+(the solver from the current state, 40 000 nodes at most, a few ms); if the search runs out, the tap that leaves the
+fewest baskets waiting. When nothing can be won from here she frets ("Mama says: rewind" with the rewind breathing, or
+"start again" without one) and no hint is spent. Three a try in the campaign, two a day in the daily treat (kept over
+retries). A win with a hint is worth 2 stars at most (section 6); boosters still make it 1.
 
 ## 10. Worlds
 
@@ -279,7 +289,7 @@ screen. No other screens.
 | Colour-blind symbols | off | symbol embossed on every block, on kittens' collar tags, larger on baskets (baskets always show it) |
 | Colour-blind palette | off | swaps to the high-contrast palette of the art bible |
 | Reduced motion | follows the system setting | no camera moves, no confetti (sparkles instead), no block wobble, half the particles, slow zoomies |
-| Mama's hints | off | section 9 |
+| Mama warns early | off | section 9 (the drooping ears; Mama's hint button is always there) |
 | Speed 2x remembered | off | keeps the 2x toggle between levels |
 
 ## 15. Save data

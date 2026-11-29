@@ -124,6 +124,7 @@ export class Controller {
     this.state = createState(this.def);
     this.history = [];
     this.boostersUsed = 0;
+    this.hintsUsed = 0;
     this.spareUsed = false;
   }
 
@@ -146,14 +147,44 @@ export class Controller {
     return r.solvable || !r.proven;
   }
 
+  /** Mama's hints used this try: a win with one is worth two stars at most. */
+  hintsUsed = 0;
+
+  /**
+   * Mama's hint: a lane whose tap is the first of a win from here (the solver, at most `nodes` steps); when the search
+   * runs out, the tap that keeps the most cushions free and eats the most (as the solver would try first); -1 when
+   * nothing can be won from here (a rewind is the way).
+   */
+  hint(nodes: number): number {
+    if (this.status !== 'playing') return -1;
+    const r = solve(this.def, { from: this.state, nodeBudget: nodes, slots: this.slots });
+    if (r.solvable && r.solution.length) return r.solution[0];
+    if (r.proven) return -1;
+    let best = -1, bw = Infinity, be = -1;
+    const before = waiting(this.state);
+    for (let lane = 0; lane < this.state.head.length; lane++) {
+      if (!this.canTap(lane)) continue;
+      const c = clone(this.state);
+      if (tap(c, lane) === 'jammed') continue;
+      const dw = waiting(c) - before, eaten = this.state.blocks - c.blocks;
+      if (dw < bw || (dw === bw && eaten > be)) {
+        best = lane;
+        bw = dw;
+        be = eaten;
+      }
+    }
+    return best;
+  }
+
   /** Stars for a win (GDD section 6). */
   stars(): number {
     if (this.status !== 'won') return 0;
     if (this.lent || this.boostersUsed > 0) return 1;
     const S = this.level.slots;
     const peak = this.state.peak;
-    if (peak <= Math.max(this.level.par, S - 3)) return 3;
-    if (peak <= Math.max(this.level.par + 1, S - 2)) return 2;
+    const cap = this.hintsUsed > 0 ? 2 : 3;
+    if (peak <= Math.max(this.level.par, S - 3)) return Math.min(cap, 3);
+    if (peak <= Math.max(this.level.par + 1, S - 2)) return Math.min(cap, 2);
     return 1;
   }
 
