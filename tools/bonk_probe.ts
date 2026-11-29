@@ -18,6 +18,9 @@ import type { LevelData } from '../src/game/levels.ts';
 import { Stage } from '../src/game/stage.ts';
 
 export const LEVELS = ASSETS['level.data'] as unknown as LevelData[];
+/** the daily treats, played as level 10001 .. (collection.ts DAILY_BASE) */
+export const DAILY = ASSETS['level.daily'] as unknown as LevelData[];
+const levelOf = (n: number): LevelData => (n > 10000 ? DAILY[n - 10001] : LEVELS[n - 1]);
 
 export interface Check {
   n: number;
@@ -40,7 +43,7 @@ export interface Check {
   /** the win (Play.win): kittens jumping out of bowls (late: straight to the pile), side-entrants, kittens drawn at the
    * win's first frame against the frame before less the side-entrants (0: nobody drawn twice or lost), steps longer
    * than 0.3 units in one frame (the zoomies' 2.4 radians a second round a 6.6 ring is 0.26) and the longest, kittens not on their pile spot at the end, bowls that moved, kittens still drawn in a bowl that stays 3 s in */
-  win?: { join: number; late: number; side: number; countOff: number; jumps: number; maxStep: number; unsettled: number; bowlMoved: number; left: number };
+  win?: { join: number; late: number; side: number; out: number; zoomEnd: number; pileDone: number; countOff: number; jumps: number; maxStep: number; unsettled: number; bowlMoved: number; left: number };
 }
 
 let stage: Stage | null = null;
@@ -76,7 +79,8 @@ function headlessStage(): Stage {
     { extensions: { has: () => false, get: () => null }, capabilities: { isWebGL2: true, maxTextureSize: 4096 }, info: { render: { calls: 0, triangles: 0 } }, autoClear: true, domElement: {} },
     { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : () => {}) },
   ) as unknown as THREE.WebGLRenderer;
-  stage = new Stage(renderer, 'low');
+  // (TIER=mid or high: the game's crowd sizes there; low by default)
+  stage = new Stage(renderer, (process.env.TIER as 'low' | 'mid' | 'high' | undefined) ?? 'low');
   stage.setSize(390, 844, 1);
   stage.onBonk = () => bonks++;
   tapStage(stage);
@@ -124,7 +128,7 @@ function playLevel(n: number, play: Play): Check {
   let cushionAt = play.cushionAt ?? Infinity;
   let whistleAt = play.whistleAt ?? Infinity;
   const st = headlessStage();
-  const lv = LEVELS[n - 1];
+  const lv = levelOf(n);
   const c = new Controller(lv);
   const d = new Director(lv.w, lv.h, c.def.cells, c.slots, lv.lanes.length);
   d.speed = play.speed ?? 1;
@@ -205,7 +209,7 @@ function playLevel(n: number, play: Play): Check {
       for (const b of d.baskets) if (basketPos(b, prevNow, bpos).on) onBefore.add(b);
       st.setMode('win');
       const W = st as unknown as { celebrants: { sx?: number; px: number; pz: number }[]; hoppers: Map<unknown, { late: boolean; b: { id: number } }> };
-      win = { join: W.hoppers.size, late: [...W.hoppers.values()].filter((h) => h.late).length, side: W.celebrants.filter((cc) => cc.sx === undefined && !W.hoppers.has(cc)).length, countOff: 0, jumps: 0, maxStep: 0, unsettled: 0, bowlMoved: 0, left: -1 };
+      win = { join: W.hoppers.size, late: [...W.hoppers.values()].filter((h) => h.late).length, side: W.celebrants.filter((cc) => cc.sx === undefined && !W.hoppers.has(cc)).length, out: W.celebrants.filter((cc) => cc.sx !== undefined).length, zoomEnd: st.zoomEnd, pileDone: st.pileDone, countOff: 0, jumps: 0, maxStep: 0, unsettled: 0, bowlMoved: 0, left: -1 };
       winFrames = 0;
       for (const b of d.baskets) if (st.staysAtWin(b)) {
         const p = basketPos(b, d.now, bpos);
@@ -318,12 +322,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const opt = Object.fromEntries(process.argv.slice(5).map((a) => a.split('=')).map(([k, v]) => [k, Number(v)]));
   const play: Play = { gap, speed: opt.speed, rebuildAt: opt.rebuild, cushionAt: opt.cushion, whistleAt: opt.whistle, win: !!opt.win, overlaps: !!opt.overlaps };
   const rows: Check[] = [];
-  for (let n = first; n <= LEVELS.length; n += every) {
+  // daily=1: the daily treats instead (first = 1 is 10001)
+  const nums = opt.daily ? DAILY.map((_, i) => 10001 + i) : LEVELS.map((_, i) => i + 1);
+  for (let k = first - 1; k < nums.length; k += every) {
+    const n = nums[k];
     const r = checkLevel(n, play);
     rows.push(r);
-    const lv = LEVELS[n - 1];
+    const lv = levelOf(n);
     console.log(`L${String(n).padStart(3, '0')} ${lv.w}x${lv.h}  ${String(r.seconds).padStart(4)} s  bonks ${String(r.bonks).padStart(3)}  close ${(100 * r.close).toFixed(1).padStart(4)}%  vanished ${r.vanished}  hidden ${r.hidden}  jumps ${r.jumps}${r.stale ? '  stale ' + r.stale : ''}${r.won ? '' : '  NOT WON'}`);
-    if (r.win) console.log(`   win: ${r.win.join} out of bowls (${r.win.late} late), ${r.win.side} from the sides; drawn off by ${r.win.countOff}; steps over 0.3: ${r.win.jumps} (longest ${r.win.maxStep.toFixed(2)}); not on their spot at the end ${r.win.unsettled}; bowl moved ${r.win.bowlMoved}; left in bowls ${r.win.left}`);
+    if (r.win) console.log(`   win: ${r.win.join} out of bowls (${r.win.late} late), ${r.win.side} from the sides, ${r.win.out} from the board; zoomies end ${r.win.zoomEnd.toFixed(2)} s, pile done ${r.win.pileDone.toFixed(2)} s; drawn off by ${r.win.countOff}; steps over 0.3: ${r.win.jumps} (longest ${r.win.maxStep.toFixed(2)}); not on their spot at the end ${r.win.unsettled}; bowl moved ${r.win.bowlMoved}; left in bowls ${r.win.left}`);
     for (const note of r.notes) console.log('   ' + note);
     if (r.overlap) console.log(`   overlaps a frame: play squished ${r.overlap.squish.toFixed(3)} head-on ${r.overlap.headOn.toFixed(3)}${Object.keys(r.overlap.win).length ? '; win ' + Object.entries(r.overlap.win).sort().map(([k, v]) => k + ' ' + v.toFixed(3)).join(', ') : ''}`);
   }

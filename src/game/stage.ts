@@ -21,7 +21,8 @@ import type { Controller } from './controller.ts';
 import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type Director, KITTEN_RADIUS, KITTEN_SPACING, type Seg, type VBasket, type VKitten, WALL_BAND, WALL_FOOT, hopAhead, hopAheadAt, wallCross, wallJump, wallOut } from './director.ts';
 import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
-import { type Celebrant, WALK, WALK_FROM, ZOOM_END, ZOOM_SPIN, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
+import { type Celebrant, WALK, WALK_FROM, ZOOM_DUR, ZOOM_EASE, ZOOM_END, angleTo, celebrant, enterTime, hungarian, planPile, windAt, zoomSpin } from './pile.ts';
+import { Gather, type Run, ringSpots } from './gather.ts';
 import type { LevelData } from './levels.ts';
 import { BALL_MOUSE, BOWL_R, LULLABY, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
 
@@ -48,12 +49,10 @@ interface Hopper {
   /** its seat in its bowl's pile, and the pile's size */
   seat: number;
   n: number;
-  /** when it jumps (seconds since the win), and its way: its seat, the foot of the wall, then the ring or its pile spot */
+  /** when it jumps (seconds since the win), and its way: its seat, the foot of the wall, then its place on the rings */
   go: number;
   pts: number[];
   len: number;
-  /** too far to make the ring in time: it goes straight to the pile */
-  late: boolean;
   /** asleep in its bowl until it wakes (a dozer, or an eater home from a full bowl) */
   asleep: boolean;
   jumped: boolean;
@@ -78,6 +77,20 @@ const WAIT_CLIPS = ['idle', 'peek_knead', 'look_up'];
 
 /** smoothstep of u over 0..1, clamped */
 const smooth01 = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+/**
+ * How far along the way from (sx, sz) (inside the circle of radius rad round (cx, cz)) to (px, pz) it crosses that
+ * circle on the way out (0..1).
+ */
+const crossAt = (cx: number, cz: number, sx: number, sz: number, px: number, pz: number, rad: number): number => {
+  const dx = px - sx;
+  const dz = pz - sz;
+  const fx = sx - cx;
+  const fz = sz - cz;
+  const a = dx * dx + dz * dz;
+  const b = fx * dx + fz * dz;
+  const c = fx * fx + fz * fz - rad * rad;
+  return a > 1e-12 ? Math.max(0, Math.min(1, (-b + Math.sqrt(Math.max(0, b * b - a * c))) / a)) : 0;
+};
 /** 0..1 from an integer, the same every time */
 const hash01 = (i: number): number => { const h = Math.sin(i * 127.1 + 3.7) * 43758.5453; return h - Math.floor(h); };
 
@@ -285,6 +298,8 @@ export class Stage {
   /** the director's time at the win: a bowl that had not begun to slide off by then stays */
   private winNow = Infinity;
   private winJumped = false;
+  /** when this win's zoomies end (seconds since the win): ZOOM_DUR after the last kitten is on its place (gather.ts) */
+  zoomEnd = ZOOM_END;
   private sad = -1;
   private hintLane = -1;
   private hintAt = -10;
@@ -385,6 +400,8 @@ export class Stage {
   private winPZ = new Float32Array(0);
   private winPY = new Float32Array(0);
   private winPart = new Uint8Array(0);
+  /** the win's kittens standing still this frame (waiting to set off on the board, or on their places): 1 */
+  private winStill = new Uint8Array(0);
   /**
    * The basket-wall check (scripted shots only, null in play): kitten frames over a basket's wall (its centre within
    * half its radius of the wall), those with its feet below the rim, and the deepest such dip in kitten heights
@@ -2668,9 +2685,12 @@ export class Stage {
     const least = Math.min(this.tier === 'low' ? 18 : 30, list.length * 4);
     const fits = Math.floor((3.25 / (0.372 * kh)) ** 2);
     const cap = Math.max(least, Math.min(this.tier === 'low' ? 120 : 300, fits, all.length));
-    // a bigger crowd races on more rings, added outside the three there were
+    // a bigger crowd races on more rings, added outside the three there were; rings at least 0.75 of a kitten apart (at
+    // the top and bottom, where z is squashed, two kittens side by side on them still keep 0.6 of one apart)
     const lanes = Math.max(3, Math.min(5, Math.ceil(cap / 60)));
-    const ringAt = (k: number) => (5.4 + (k % lanes) * 0.6) * ring;
+    const outerR = (5.4 + (lanes - 1) * 0.6) * ring;
+    const gapR = Math.max(0.6 * ring, 0.75 * kh);
+    const radii = Array.from({ length: lanes }, (_, k) => outerR - (lanes - 1 - k) * gapR);
     // Who takes part (docs/09 "Bowl kittens join the pile"). First every kitten still out on the board (owner,
     // 2026-11-27: "some kittens are still running back to their bowl ... they should join the circle too"): it runs from
     // where it is to the nearest point of the circle. Then kittens from the bowls that stay, evenly from the bowls, from
@@ -2726,90 +2746,231 @@ export class Stage {
       if (!any) break;
     }
     const n = room;
-    for (let i = 0; i < n; i++) {
-      // the level's colours, as many of each as its baskets had, well mixed round the ring
-      const col = all.length ? all[Math.floor(((i * 0.618034) % 1) * all.length)] : list[i % list.length];
-      const phase = (i / n) * Math.PI * 2;
-      const c = celebrant(col, phase, ringAt(i), i);
-      c.dress = this.outfit(col, 8192 + i, 0);
-      // in from the nearer side along the corridor (celebrate) at a kitten's pace, on the ring by 2 s at the latest; it
-      // aims for its place on the turning ring when it gets there, so all laps go round in step, evenly spaced (twice:
-      // where it aims moves with how long it takes)
-      for (let pass = 0; pass < 3; pass++) {
-        const ex = (Math.cos(c.a) >= 0 ? 1 : -1) * 10;
-        c.enter = Math.min(2, Math.max(0.5 + c.seed * 0.4, Math.hypot(Math.cos(c.a) * c.r - ex, cz0 + Math.sin(c.a) * c.r * 0.8 - CORRIDOR_Z) / pace));
-        if (!rm) c.a = phase + (c.enter - 0.5) * ZOOM_SPIN;
+    // ---- the run-in (src/game/gather.ts; owner, 2026-11-29: "no clipping collisions at the end finishing the level
+    // getting in position to do the zoomies"): a place on the rings for every kitten, all standing on their places
+    // before the rings race off together, so nobody crosses a ring that is racing; each way in planned clear of every
+    // other kitten all along, waiting where it must. First the kittens out on the board, then the bowl kittens (over
+    // the wall on the side of their places, one after another), then the rest in from the sides, straight across to
+    // the places nearest the middle first (so nobody passes one already standing)
+    const hops = picks.reduce((sum, p) => sum + p.length, 0);
+    const spots = ringSpots(out.length + hops + n, radii, cz0);
+    const G = new Gather(spots, 0.65 * kh, pace);
+    // the bowls that stay: nobody's way in goes through one (a bowl kitten's own: only out of it)
+    const stay: VBasket[] = [];
+    if (dir) for (const b of dir.baskets) if (this.staysAtWin(b) && this.basketPos(b, dir.now, this.bpos).on) stay.push(b);
+    const stayAt = stay.map((b) => {
+      const p = this.basketPos(b, dir!.now, this.bpos);
+      return [p.x, p.z];
+    });
+    const clearOfBowls = (x0: number, z0: number, q: number, own?: VBasket): boolean => {
+      const dx = spots[q].x - x0;
+      const dz = spots[q].z - z0;
+      const L2 = Math.max(1e-9, dx * dx + dz * dz);
+      for (let k = 0; k < stay.length; k++) {
+        if (stay[k] === own) continue;
+        const [bx, bz] = stayAt[k];
+        const u = Math.max(0, Math.min(1, ((bx - x0) * dx + (bz - z0) * dz) / L2));
+        if (Math.hypot(x0 + dx * u - bx, z0 + dz * u - bz) < BASKET_WALL + 0.4 * kh) return false;
       }
-      this.celebrants.push(c);
+      return true;
+    };
+    // (the places kept for a bowl's kittens are not anyone else's)
+    const kept = new Set<number>();
+    const nearest = (x: number, z: number, k: number): number[] => {
+      const ids: number[] = [];
+      for (let q = 0; q < spots.length; q++) if (!G.taken[q] && !kept.has(q)) ids.push(q);
+      ids.sort((p, q) => Math.hypot(spots[p].x - x, spots[p].z - z) - Math.hypot(spots[q].x - x, spots[q].z - z));
+      return ids.slice(0, k);
+    };
+    // (no clear way at all, which is rare: straight in all the same; the nudge in winFlush eases it round the others)
+    const anyway = (q: number, x0: number, z0: number, hold: number, t0: number): Run => ({ spot: q, hold, t0, x0, z0, t1: t0 + Math.hypot(spots[q].x - x0, spots[q].z - z0) / pace });
+    // a kitten still jumping into its bowl as the win begins (it lands, then jumps out with the others): nobody's way
+    // in goes where it is on the way in
+    if (dir) {
+      bowls.forEach((bw, bi) => {
+        const bp = this.basketPos(bw.b, dir.now, this.bpos);
+        const bx = bp.x;
+        const bz = bp.z;
+        for (const pk of picks[bi]) {
+          if (!pk.k || pk.land <= 0 || !this.sampleKitten(bw.b, pk.ki, pk.k, dir.now, this.cs)) continue;
+          G.block(this.cs.x, this.cs.z, bx, bz, 0, pk.land);
+        }
+      });
     }
-    for (const o of out) {
-      const r = ringAt(this.celebrants.length);
-      const a = Math.atan2((o.z - cz0) / 0.8, o.x);
-      const c = celebrant(o.color, a, r, this.celebrants.length);
+    // each bowl's places first: the ones nearest it, kept for its kittens (nobody else stands in front of a bowl)
+    const mine = bowls.map((bw, bi) => {
+      if (!picks[bi].length) return [];
+      const bp = this.basketPos(bw.b, dir!.now, this.bpos);
+      const ids = nearest(bp.x, bp.z, picks[bi].length);
+      for (const q of ids) kept.add(q);
+      return ids;
+    });
+    // the kittens out on the board: from where each stands (eager, waiting there while its way is not clear) to a
+    // place near it, the places paired as the shortest moves overall (so their ways do not cross), the longest way
+    // planned first (the others do not stand in its way yet)
+    const outRuns: Run[] = [];
+    if (out.length) {
+      const cand = [...new Set(out.flatMap((o) => nearest(o.x, o.z, 6)))];
+      if (cand.length < out.length) {
+        const cx = out.reduce((sum, o) => sum + o.x, 0) / out.length;
+        const cz = out.reduce((sum, o) => sum + o.z, 0) / out.length;
+        for (const q of nearest(cx, cz, out.length * 2)) if (!cand.includes(q)) cand.push(q);
+      }
+      const pair = hungarian(out.length, cand.length, (k, y) => (spots[cand[y]].x - out[k].x) ** 2 + (spots[cand[y]].z - out[k].z) ** 2);
+      const len = out.map((o, k) => Math.hypot(spots[cand[pair[k]]].x - o.x, spots[cand[pair[k]]].z - o.z));
+      for (const k of out.map((_, k) => k).sort((p, q) => len[q] - len[p])) {
+        const o = out[k];
+        let run = clearOfBowls(o.x, o.z, cand[pair[k]]) ? G.plan(cand[pair[k]], o.x, o.z, 0, 0, 3.0) : null;
+        // (else the nearest places; else further, waiting longer; else close by but never through)
+        for (const [count, until, room] of [[16, 3.0, 1], [48, 3.2, 1], [48, 3.2, 0.55]]) {
+          for (const q of run ? [] : nearest(o.x, o.z, count)) {
+            const other = clearOfBowls(o.x, o.z, q) ? G.plan(q, o.x, o.z, 0, 0, until, room) : null;
+            if (other && (!run || other.t1 < run.t1)) run = other;
+          }
+        }
+        run ??= anyway(G.taken[cand[pair[k]]] ? nearest(o.x, o.z, 1)[0] : cand[pair[k]], o.x, o.z, 0, 0);
+        G.add(run);
+        outRuns[k] = run;
+      }
+    }
+    // the bowl kittens: awake at 0.15 s, then one after another over the wall on the side of their places, the top of
+    // each pile first; the bowls' places taken the farthest up the table first, all bowls together (so nobody passes
+    // one already standing)
+    const hopRuns: { bi: number; pk: (typeof picks)[number][number]; run: Run; go: number; pts: number[] }[] = [];
+    const queue: { bi: number; q: number }[] = [];
+    const at = bowls.map((bw) => {
+      const bp = this.basketPos(bw.b, dir!.now, this.bpos);
+      return [bp.x, bp.z];
+    });
+    mine.forEach((ids, bi) => {
+      for (const q of ids) queue.push({ bi, q });
+      if (ids.length) this.winSeats.set(bowls[bi].b.id, new Array<number>(bowls[bi].n).fill(-1));
+    });
+    queue.sort((p, q) => spots[p.q].z - spots[q.q].z);
+    const nextOf = bowls.map(() => 0);
+    const lastGo = bowls.map(() => -Infinity);
+    const rF = BASKET_WALL + WALL_FOOT * kh;
+    const rW = BASKET_WALL + 0.1 * kh;
+    for (const { bi, q: target } of queue) {
+      const bw = bowls[bi];
+      const pk = picks[bi][nextOf[bi]++];
+      const [bx, bz] = at[bi];
+      const ps = pileSeat(pk.seat, bw.n, kh);
+      const sx = bx + ps.x;
+      const sz = bz + ps.z;
+      // (one still jumping in lands first, and takes a breath)
+      const from = rm ? Math.max(2.8, pk.land) : Math.max(0.2 + 0.05 * bi, pk.land + 0.15, lastGo[bi] + 0.08);
+      // straight from its seat to its place: over the wall, landing at its foot on that line; its run is planned from
+      // where it clears the wall (the end of the jump is low over the table)
+      const runTo = (q: number, plan: boolean, until = 2.6, room = 1) => {
+        const wu = crossAt(bx, bz, sx, sz, spots[q].x, spots[q].z, rW);
+        const lead = (wu * Math.hypot(spots[q].x - sx, spots[q].z - sz)) / pace;
+        const x0 = sx + (spots[q].x - sx) * wu;
+        const z0 = sz + (spots[q].z - sz) * wu;
+        const run = !plan ? anyway(q, x0, z0, Infinity, from + lead) : clearOfBowls(x0, z0, q, bw.b) ? G.plan(q, x0, z0, Infinity, from + lead, until, room) : null;
+        const fu = crossAt(bx, bz, sx, sz, spots[q].x, spots[q].z, rF);
+        return run ? { run, lead, fx: sx + (spots[q].x - sx) * fu, fz: sz + (spots[q].z - sz) * fu } : null;
+      };
+      // its place; else another of its bowl's still free; else the nearest free ones
+      let best = rm ? null : runTo(target, true);
+      // (else further, waiting longer; else close by but never through)
+      for (const [cands, until, room] of best || rm ? [] : ([[mine[bi].filter((q) => !G.taken[q]), 2.6, 1], [nearest(bx, bz, 24), 2.6, 1], [nearest(bx, bz, 48), 3.2, 1], [nearest(bx, bz, 48), 3.2, 0.55]] as [number[], number, number][])) {
+        for (const q of cands) {
+          const got = runTo(q, true, until, room);
+          if (got && (!best || got.run.t1 < best.run.t1)) best = got;
+        }
+        if (best) break;
+      }
+      best ??= runTo(G.taken[target] ? (mine[bi].find((q) => !G.taken[q]) ?? nearest(bx, bz, 1)[0]) : target, false)!;
+      G.add(best.run);
+      const go = best.run.t0 - best.lead;
+      lastGo[bi] = go;
+      this.winSeats.get(bw.b.id)![pk.seat] = go;
+      const sp = spots[best.run.spot];
+      hopRuns.push({ bi, pk, run: best.run, go, pts: [sx, sz, best.fx, best.fz, sp.x, sp.z] });
+    }
+    // (a bowl's places it did not use are free again)
+    kept.clear();
+    // the rest of the level's kittens in from the sides, off screen at the depth of their places and straight across,
+    // the places nearest the middle first; a place that cannot be reached clear by 2.2 s (or by when the last of the
+    // others is in) stays empty
+    let others = 2.2;
+    for (const run of G.runs) others = Math.min(3.0, Math.max(others, run.t1));
+    const sideRuns: Run[] = [];
+    const rest: number[] = [];
+    for (let q = 0; q < spots.length; q++) if (!G.taken[q]) rest.push(q);
+    rest.sort((p, q) => Math.abs(spots[p].x) - Math.abs(spots[q].x));
+    for (const q of rest) {
+      const sp = spots[q];
+      const side = sp.x > 1e-6 ? 1 : sp.x < -1e-6 ? -1 : q % 2 ? 1 : -1;
+      const run = clearOfBowls(side * this.sideOff(sp.z), sp.z, q) ? G.plan(q, side * this.sideOff(sp.z), sp.z, Infinity, 0, others) : null;
+      if (!run) continue;
+      G.add(run);
+      sideRuns.push(run);
+    }
+    // the rings race off together a beat after the last one is on its place (with reduced motion, by 2.8 s: the cut)
+    let go = 0.6;
+    for (const run of outRuns) go = Math.max(go, run.t1 + 0.12);
+    for (const run of sideRuns) go = Math.max(go, run.t1 + 0.12);
+    if (!rm) for (const h of hopRuns) go = Math.max(go, h.run.t1 + 0.12);
+    if (rm) go = Math.min(go, 2.8);
+    this.zoomEnd = go + ZOOM_DUR;
+    // from the sides first (by place, so the colours mix round the rings), then the board's, then the bowls'
+    sideRuns.sort((p, q) => p.spot - q.spot);
+    sideRuns.forEach((run, i) => {
+      // the level's colours, as many of each as its baskets had, well mixed round the rings
+      const col = all.length ? all[Math.floor(((i * 0.618034) % 1) * all.length)] : list[i % list.length];
+      const sp = spots[run.spot];
+      const c = celebrant(col, sp.a, sp.r, i);
+      c.dress = this.outfit(col, 8192 + i, 0);
+      c.run = run;
+      c.enter = go;
+      this.celebrants.push(c);
+    });
+    out.forEach((o, k) => {
+      const run = outRuns[k];
+      const sp = spots[run.spot];
+      const c = celebrant(o.color, sp.a, sp.r, this.celebrants.length);
       c.dress = o.dress;
       c.sx = o.x;
       c.sz = o.z;
-      c.enter = Math.min(2, Math.max(0.4, Math.hypot(Math.cos(a) * r - o.x, cz0 + Math.sin(a) * r * 0.8 - o.z) / pace));
+      c.run = run;
+      c.enter = go;
+      this.celebrants.push(c);
+    });
+    for (const h of hopRuns) {
+      const bw = bowls[h.bi];
+      const sp = spots[h.run.spot];
+      const c = celebrant(bw.b.color, sp.a, sp.r, this.celebrants.length);
+      c.dress = this.outfit(bw.b.color, this.basketKey(bw.b), h.pk.seat);
+      c.run = h.run;
+      c.enter = go;
+      this.hoppers.set(c, { b: bw.b, seat: h.pk.seat, n: bw.n, go: h.go, pts: h.pts, len: pathLength(h.pts), asleep: h.pk.asleep, jumped: false, k: h.pk.k, ki: h.pk.ki, land: h.pk.land });
+      if (h.pk.k) this.joined.add(h.pk.k);
       this.celebrants.push(c);
     }
-    // the bowl kittens: wake at 0.15 s, then one after another over the wall on the side nearest the ring, from the left
-    // bowl to the right, the top of each pile first; everyone is out by about 1.6 s
-    const foot = [0, 0];
-    bowls.forEach((bw, bi) => {
-      const m = picks[bi].length;
-      if (!m) return;
-      const gos = new Array<number>(bw.n).fill(-1);
-      this.winSeats.set(bw.b.id, gos);
-      const bp = this.basketPos(bw.b, dir!.now, this.bpos);
-      const bx = bp.x;
-      const bz = bp.z;
-      picks[bi].forEach((pk, j) => {
-        // (one still jumping in lands first, and takes a breath)
-        // all awake at 0.15 s and over the wall one after another quickly: everyone out by about 0.9 s
-        const go = rm ? Math.max(2.8, pk.land) : Math.max(0.2 + 0.05 * bi + j * Math.min(0.06, 0.5 / m), pk.land + 0.15);
-        gos[pk.seat] = go;
-        const ps = pileSeat(pk.seat, bw.n, kh);
-        const sx = bx + ps.x;
-        const sz = bz + ps.z;
-        const r = ringAt(this.celebrants.length);
-        const a = Math.atan2((sz - cz0) / 0.8, sx);
-        const rx = Math.cos(a) * r;
-        const rz = cz0 + Math.sin(a) * r * 0.8;
-        const c = celebrant(bw.b.color, a, r, this.celebrants.length);
-        c.dress = this.outfit(bw.b.color, this.basketKey(bw.b), pk.seat);
-        this.footToward(bx, bz, rx, rz, foot);
-        let pts = [sx, sz, foot[0], foot[1], rx, rz];
-        const arrive = go + pathLength(pts) / pace;
-        // too far to be on the ring by 2.0 s: straight to the pile (its way on is known once it has a spot)
-        const late = !rm && arrive > 2.0;
-        if (late) {
-          this.footToward(bx, bz, 0, cz0, foot);
-          pts = [sx, sz, foot[0], foot[1]];
-          c.late = { x: foot[0], z: foot[1], t: go + Math.hypot(foot[0] - sx, foot[1] - sz) / pace, pace };
-        } else c.enter = rm ? 0 : arrive;
-        this.hoppers.set(c, { b: bw.b, seat: pk.seat, n: bw.n, go, pts, len: pathLength(pts), late, asleep: pk.asleep, jumped: false, k: pk.k, ki: pk.ki, land: pk.land });
-        if (pk.k) this.joined.add(pk.k);
-        this.celebrants.push(c);
-      });
-    });
-    planPile(this.celebrants, kh, cz0);
-    for (const [c, h] of this.hoppers) {
-      if (!h.late) continue;
-      h.pts.push(c.ax, c.az);
-      h.len = pathLength(h.pts);
-    }
+    planPile(this.celebrants, kh, cz0, this.zoomEnd);
     this.pileHeart = false;
     this.nextZzz = 5.0;
   }
 
-  /** The foot of a bowl's wall (WALL_FOOT outside it) on the side toward (tx, tz). */
-  private footToward(bx: number, bz: number, tx: number, tz: number, out: number[]): void {
-    const d = Math.max(1e-6, Math.hypot(tx - bx, tz - bz));
-    const rF = BASKET_WALL + WALL_FOOT * this.kh;
-    out[0] = bx + ((tx - bx) / d) * rF;
-    out[1] = bz + ((tz - bz) / d) * rF;
+
+  /**
+   * How far out to the side a kitten at depth z is off the screen: the play camera's view there (it keeps its
+   * horizontal field of view on every screen; the win's push-in starts at 3 s) and a little more than half a kitten.
+   */
+  private sideOff(z: number): number {
+    const depth = LAYOUT.distance - (z - LAYOUT.target.z) * Math.cos(THREE.MathUtils.degToRad(LAYOUT.pitchDeg));
+    return depth * Math.tan(THREE.MathUtils.degToRad(LAYOUT.hFovDeg / 2)) + 0.6 * this.kh;
   }
 
+  /** Eager for the off (the win's run-in): a happy bounce or a wiggle, over and over. */
+  private eagerClip(i: number): CritterState['clip'] {
+    return i % 2 ? 'hop_joy' : 'wiggle';
+  }
+  private eagerTime(i: number): number {
+    return (this.time * (i % 2 ? 1 : 1.4) + i * 0.17) % (i % 2 ? 0.5 : 0.36);
+  }
 
   /** the heart over the pile, and the next little Z over a sleeper (seconds since the win) */
   private pileHeart = false;
@@ -2819,7 +2980,7 @@ export class Stage {
   get pileDone(): number {
     let d = 0;
     for (const c of this.celebrants) d = Math.max(d, c.D);
-    return ZOOM_END + d + WALK + 1;
+    return this.zoomEnd + d + WALK + 1;
   }
 
   /** kittens that left the board's business to join the win's zoomies (not drawn with their baskets any more) */
@@ -2834,16 +2995,19 @@ export class Stage {
     const scamper = this.beans.clips.scamper?.duration ?? 0.32;
     const waddle = this.beans.clips.waddle?.duration ?? 0.6;
     const stats = this.overlapStats.on;
+    const ZE = this.zoomEnd;
     this.winSize(this.celebrants.length);
     let drawn = 0;
     for (let i = 0; i < this.celebrants.length && i < this.beans.capacity - nk; i++) {
       const c = this.celebrants[i];
       const cs = this.cs;
       drawn = i + 1;
-      // which part of the dance: 0 out of a bowl, 1 waiting at the heap's edge, 2 in from the side, 3 zoomies, 4 winding
-      // in, 5 the sleepy walk, 6 in the heap
+      // which part of the dance: 0 out of a bowl, 2 the run-in (on its way or on its place), 3 zoomies, 4 winding in
+      // (and waiting its turn to walk in), 5 the sleepy walk, 6 in the heap, 7 not yet in from the side (off screen)
       const k = this.hoppers.get(c);
-      this.winPart[i] = k && (rm ? t < 2.8 : t < k.go + k.len / (WIN_RUN * TUNING.runPace * kh)) ? 0 : k && k.late && t < ZOOM_END + c.D ? 1 : t < enterTime(c) ? 2 : t < (rm ? 2.8 : ZOOM_END) ? 3 : t < ZOOM_END + c.D ? 4 : t < ZOOM_END + c.D + WALK ? 5 : 6;
+      const rn = c.run;
+      this.winPart[i] = k && (rm ? t < 2.8 : t < k.go + k.len / (WIN_RUN * TUNING.runPace * kh)) ? 0 : t < enterTime(c) ? (rn && t < rn.t0 && t < rn.hold ? 7 : 2) : t < (rm ? 2.8 : ZE) ? 3 : t < ZE + c.D ? 4 : t < ZE + c.D + WALK ? 5 : 6;
+      this.winStill[i] = (this.winPart[i] === 2 && (!rn || t >= rn.t1 || t < rn.t0)) || (this.winPart[i] === 4 && t >= ZE + c.Dw) ? 1 : 0;
       cs.color = c.color;
       this.wear(cs, c.dress ?? 0);
       cs.scale = kh;
@@ -2852,73 +3016,109 @@ export class Stage {
       cs.blend = 0;
       cs.clipB = undefined;
       cs.y = 0;
-      // a bowl kitten: in its bowl, then over the wall and away (to the ring, or late: to the edge of the pile)
+      // a bowl kitten: in its bowl, then over the wall and away to its place on the rings
       const h = this.hoppers.get(c);
       if (h && (rm ? t < 2.8 : t < h.go + h.len / (WIN_RUN * TUNING.runPace * kh))) {
         this.hopOut(c, h, t, i, cs);
         this.winHold(i, cs);
         continue;
       }
-      if (h && h.late && t < ZOOM_END + c.D) {
-        // there: it waits at the edge, sleepy, until the ones inside it have lain down
-        cs.x = c.ax;
-        cs.z = c.az;
-        cs.yaw = Math.atan2(c.px - c.ax, c.pz - c.az);
-        // wide awake and eager, never asleep: a happy bounce or a wiggle, over and over
-        cs.clip = i % 2 ? 'hop_joy' : 'wiggle';
-        cs.time = (this.time * (i % 2 ? 1 : 1.4) + i * 0.17) % (i % 2 ? 0.5 : 0.36);
-        cs.eyes = EYES.happy;
-        this.winHold(i, cs);
-        continue;
-      }
       const enter = enterTime(c);
       // reduced motion: slow laps, then (behind the cross-fade at 2.8 s) the finished pile
-      const T0 = rm ? 2.8 : ZOOM_END + c.D + WALK;
+      const T0 = rm ? 2.8 : ZE + c.D + WALK;
       const T1 = rm ? 2.8 : T0 + 1;
       if (t < enter) {
-        const u = t / enter;
-        // in along the corridor, not across the cushions; or (it was out on the board) from where it stood
-        const ex = c.sx ?? (Math.cos(c.a) >= 0 ? 1 : -1) * 10;
-        const ez = c.sz ?? CORRIDOR_Z;
-        const tx = Math.cos(c.a) * c.r, tz = cz0 + Math.sin(c.a) * c.r * 0.8;
-        cs.x = ex + (tx - ex) * u;
-        cs.z = ez + (tz - ez) * u;
-        cs.yaw = Math.atan2(tx - ex, tz - ez);
-        cs.clip = 'scamper';
-        cs.time = this.time * 1.5 + i;
-      } else if (t < (rm ? 2.8 : ZOOM_END)) {
-        // zoomies
-        const a = c.a + (t - enter) * 2.4 * slow;
+        // the run-in (gather.ts): waiting to set off (off screen at the side, or eager where it stood on the board), on
+        // its way straight in at an excited run, then on its place, eager for the off, facing the way its ring will race
+        const px = Math.cos(c.a) * c.r;
+        const pz = cz0 + Math.sin(c.a) * c.r * 0.8;
+        const x0 = rn ? rn.x0 : px;
+        const z0 = rn ? rn.z0 : pz;
+        const way = Math.atan2(px - x0, pz - z0);
+        const len = Math.hypot(px - x0, pz - z0);
+        if (rn && t < rn.t1) {
+          const u = t < rn.t0 ? 0 : (t - rn.t0) / Math.max(1e-6, rn.t1 - rn.t0);
+          cs.x = x0 + (px - x0) * u;
+          cs.z = z0 + (pz - z0) * u;
+          cs.yaw = way;
+          if (t < rn.t0 && t >= rn.hold) {
+            cs.clip = this.eagerClip(i);
+            cs.time = this.eagerTime(i);
+            cs.eyes = EYES.happy;
+          } else {
+            cs.clip = 'scamper';
+            cs.time = ((u * len) / (TUNING.stride * kh)) * scamper + i * 0.13;
+          }
+        } else {
+          cs.x = px;
+          cs.z = pz;
+          const since = rn ? t - rn.t1 : 1;
+          const race = Math.atan2(-Math.sin(c.a), Math.cos(c.a) * 0.8);
+          cs.yaw = way + angleTo(way, race) * smooth01(since / 0.35);
+          cs.clip = this.eagerClip(i);
+          cs.time = this.eagerTime(i);
+          cs.eyes = EYES.happy;
+          if (since < 0.16) {
+            cs.clipB = 'scamper';
+            cs.timeB = (len / (TUNING.stride * kh)) * scamper + i * 0.13;
+            cs.blend = 1 - since / 0.16;
+          }
+        }
+      } else if (t < (rm ? 2.8 : ZE)) {
+        // zoomies: every ring off together, up to speed over ZOOM_EASE, out of the eager wait
+        const z = t - enter;
+        const a = c.a + zoomSpin(z) * slow;
         cs.x = Math.cos(a) * c.r;
         cs.z = cz0 + Math.sin(a) * c.r * 0.8;
-        cs.y = Math.abs(Math.sin(this.time * 9 + i)) * 0.12;
+        cs.y = Math.abs(Math.sin(this.time * 9 + i)) * 0.12 * Math.min(1, z / ZOOM_EASE);
         cs.yaw = Math.atan2(-Math.sin(a), Math.cos(a) * 0.8);
         cs.clip = rm ? 'scamper' : 'zoomies';
         cs.time = this.time + i * 0.1;
+        if (z < 0.2) {
+          cs.clipB = this.eagerClip(i);
+          cs.timeB = this.eagerTime(i);
+          cs.blend = 1 - z / 0.2;
+        }
         if (!rm && this.tier !== 'low' && Math.random() < 0.02) this.fxAt('fx.pawtrail', cs.x, 0.02, cs.z, 0xffffff, 0.6);
-      } else if (!rm && t < ZOOM_END + c.D) {
-        // winding in, slowing down: zoomies blending into a scamper played by the distance covered
-        const w = (t - ZOOM_END) / c.D;
+      } else if (!rm && t < ZE + c.Dw) {
+        // winding in (pile.ts): the rings slow to a stop as one while it slides across to where it walks in from, the
+        // zoomies blending into a scamper played by the distance covered
+        const tw = t - ZE;
+        const w = tw / c.Dw;
         windAt(c, w, cz0, this.pt);
         windAt(c, Math.min(1, w + 0.01), cz0, this.dpt);
         cs.x = this.pt[0];
         cs.z = this.pt[1];
-        cs.yaw = Math.atan2(this.dpt[0] - this.pt[0], this.dpt[1] - this.pt[1]);
+        cs.yaw = w < 0.99 ? Math.atan2(this.dpt[0] - this.pt[0], this.dpt[1] - this.pt[1]) : this.windEnd(c, cz0);
         cs.clip = 'scamper';
-        cs.time = ((c.L * (1 - (1 - w) * (1 - w))) / (TUNING.stride * kh)) * scamper + i * 0.13;
-        const tw = t - ZOOM_END;
+        cs.time = ((c.L * w * w * (3 - 2 * w)) / (TUNING.stride * kh)) * scamper + i * 0.13;
         if (tw < 0.5) {
           cs.clipB = 'zoomies';
           cs.timeB = this.time + i * 0.1;
           cs.blend = tw < 0.3 ? 1 : 1 - (tw - 0.3) / 0.2;
         }
       } else if (!rm && t < T0) {
-        // the last 0.7 kitten heights at a sleepy walk, turning to the way it will lie
-        const u = (t - ZOOM_END - c.D) / WALK;
+        // there: it waits its turn (the heap fills from the middle out), then the last 0.7 kitten heights at a sleepy
+        // walk; it turns from the way it came to its spot, then to the way it will lie
+        const u = Math.max(0, (t - ZE - c.D) / WALK);
         cs.x = c.ax + (c.px - c.ax) * u;
         cs.z = c.az + (c.pz - c.az) * u;
         const go = Math.atan2(c.px - c.ax, c.pz - c.az);
-        cs.yaw = go + angleTo(go, c.face) * u * u;
+        const came = this.windEnd(c, cz0);
+        cs.yaw = came + angleTo(came, go) * smooth01((t - ZE - c.Dw) / 0.3) + angleTo(go, c.face) * u * u;
+        if (u <= 0) {
+          cs.clip = 'idle';
+          cs.time = this.time + i * 0.13;
+          cs.eyes = EYES.sleepy;
+          const since = t - ZE - c.Dw;
+          if (since < 0.2) {
+            cs.clipB = 'scamper';
+            cs.timeB = (c.L / (TUNING.stride * kh)) * scamper + i * 0.13;
+            cs.blend = 1 - since / 0.2;
+          }
+          this.winHold(i, cs);
+          continue;
+        }
         cs.clip = 'waddle';
         cs.time = ((WALK_FROM * u) / (TUNING.stride * 0.6)) * waddle + i * 0.2;
         cs.eyes = EYES.sleepy;
@@ -2959,12 +3159,21 @@ export class Stage {
     if (!rm && t >= this.nextZzz && this.celebrants.length) {
       this.nextZzz = t + 1.2;
       const c = this.celebrants[Math.floor(Math.random() * this.celebrants.length)];
-      if (!c.awake && t > ZOOM_END + c.D + WALK + 1) this.fxAt('fx.zzz', c.px, kh * 0.9 + c.lift, c.pz, 0xffffff, 0.8);
+      if (!c.awake && t > ZE + c.D + WALK + 1) this.fxAt('fx.zzz', c.px, kh * 0.9 + c.lift, c.pz, 0xffffff, 0.8);
     }
     return nk;
   }
 
   private dpt = [0, 0, 0, 0];
+
+  /** The way celebrant c is heading as its wind in ends. */
+  private windEnd(c: Celebrant, cz0: number): number {
+    windAt(c, 0.98, cz0, this.pt);
+    const x = this.pt[0];
+    const z = this.pt[1];
+    windAt(c, 1, cz0, this.pt);
+    return Math.atan2(this.pt[0] - x, this.pt[1] - z);
+  }
 
   /** the win's kittens this frame: their planned states, where they are drawn, in which part, their eased offsets */
   private winCs: CritterState[] = [];
@@ -2987,6 +3196,7 @@ export class Stage {
     this.winPZ = grow(this.winPZ, new Float32Array(m));
     this.winPY = grow(this.winPY, new Float32Array(m));
     this.winPart = grow(this.winPart, new Uint8Array(m));
+    this.winStill = grow(this.winStill, new Uint8Array(m));
     this.winOX = grow(this.winOX, new Float32Array(m));
     this.winOZ = grow(this.winOZ, new Float32Array(m));
     this.winW = grow(this.winW, new Float32Array(m));
@@ -3001,11 +3211,13 @@ export class Stage {
   }
 
   /**
-   * The win's kittens drawn (from `nk`), spread apart first: a few passes over the pairs on the ground that are
-   * closer than 0.6 of a kitten (0.45 against one walking into or lying in the heap: they press in there); one lying
-   * in the heap does not move (the rest give way), one on its sleepy walk hardly. Each one's offset from its planned
-   * place eases toward where the passes put it, never faster than a crowd shuffle; in the heap it eases back to none,
-   * so the heap ends as planned. Returns the new kitten count.
+   * The win's kittens drawn (from `nk`), spread apart first where they would still squish (their ways are planned
+   * clear: gather.ts, pile.ts; this is the net under that): a few passes over the pairs on the ground that are closer
+   * than 0.45 of a kitten (0.4 against one walking into or lying in the heap: they press in there; planned neighbours
+   * pass 0.57 apart and more, and nudging those only pushed one into the next); one lying in the heap does not move
+   * (the rest give way), one on its sleepy walk hardly. Each one's offset from its planned place eases toward where the
+   * passes put it, never faster than a crowd shuffle; in the heap it eases back to none, so the heap ends as planned.
+   * Returns the new kitten count.
    */
   private winFlush(m: number, nk: number): number {
     const kh = this.kh;
@@ -3015,15 +3227,16 @@ export class Stage {
     const Z = this.winPZ;
     const W = this.winW;
     const P = this.winPart;
-    const S = 0.6 * kh;
-    const near = 0.45 * kh;
+    const S = 0.45 * kh;
+    const near = 0.4 * kh;
     for (let i = 0; i < m; i++) {
       const c = this.winCs[i];
       X[i] = c.x + this.winOX[i];
       Z[i] = c.z + this.winOZ[i];
       this.winPY[i] = c.y;
-      // out of a bowl (in it or over its wall) and anyone in the air: left be
-      W[i] = P[i] === 0 || c.y > 0.15 ? -1 : P[i] === 6 || P[i] === 5 ? 0 : P[i] === 1 ? 0.3 : 1;
+      // anyone in the air (a bowl kitten in its bowl or over its wall too) or not yet in from the side: left be; in the
+      // heap, on the sleepy walk and standing still in the run-in: they stay (the others go round them)
+      W[i] = P[i] === 7 || c.y > 0.15 ? -1 : P[i] === 6 || P[i] === 5 || this.winStill[i] ? 0 : P[i] === 1 ? 0.3 : 1;
     }
     if (!this.reducedMotion) {
       const H = this.winHash;
@@ -3080,7 +3293,7 @@ export class Stage {
       const cel = this.celebrants[i];
       // where the passes put it (none in the heap or out of a bowl), at most a kitten's spacing off its planned place;
       // on its sleepy walk less and less, so it lies down on its own spot
-      const w = (t - ZOOM_END) / cel.D;
+      const w = (t - this.zoomEnd) / cel.Dw;
       const keep = P[i] === 5 ? 0 : P[i] === 4 && w > 0.88 ? Math.max(0, (1 - w) / 0.12) : 1;
       let tx = W[i] > 0 ? (X[i] - c.x) * keep : 0;
       let tz = W[i] > 0 ? (Z[i] - c.z) * keep : 0;
@@ -3123,21 +3336,37 @@ export class Stage {
     return nk;
   }
 
-  /** The win's collision check (overlapStats): pairs on the ground head-on and squished, by the later part of the two. */
+  /**
+   * The win's collision check (overlapStats): pairs on the ground head-on and squished, by the later part of the two
+   * ('hop' when one of them is a bowl kitten on its way out); and kitten frames on the ground inside a bowl that stays
+   * ('<part> in a bowl': through its wall).
+   */
   private winOverlaps(m: number): void {
-    const names = ['hop', 'wait', 'enter', 'zoomies', 'wind', 'walk', 'pile'];
+    const names = ['hop', 'wait', 'enter', 'zoomies', 'wind', 'walk', 'pile', 'away'];
     const W = this.overlapStats.win;
     const kh = this.kh;
+    const dir = this.dir;
     W.set('frames', (W.get('frames') ?? 0) + 1);
+    // on the ground (a bowl kitten in its bowl is on its floor or the pile, over the wall in the air) and on screen (the
+    // win camera shows about 9.5 across round the heap)
+    const seen = (i: number) => this.winPart[i] !== 7 && this.winPY[i] <= 0.15 && Math.abs(this.winPX[i]) <= 5 && Math.abs(this.winPZ[i] - LAYOUT.pictureZ - 0.8) <= 6.5;
     for (let i = 0; i < m; i++) {
-      // on screen only (the win camera shows about 9.5 across round the heap)
-      if (this.winPart[i] === 0 || this.winPY[i] > 0.15 || Math.abs(this.winPX[i]) > 5 || Math.abs(this.winPZ[i] - LAYOUT.pictureZ - 0.8) > 6.5) continue;
+      if (!seen(i)) continue;
+      if (dir) {
+        for (const b of dir.baskets) {
+          if (!this.staysAtWin(b) || !this.basketPos(b, dir.now, this.bpos).on) continue;
+          if (Math.hypot(this.winPX[i] - this.bpos.x, this.winPZ[i] - this.bpos.z) < BASKET_WALL + 0.1 * kh) {
+            const key = names[this.winPart[i]] + ' in a bowl';
+            W.set(key, (W.get(key) ?? 0) + 1);
+          }
+        }
+      }
       for (let j = i + 1; j < m; j++) {
-        if (this.winPart[j] === 0 || this.winPY[j] > 0.15 || Math.abs(this.winPX[j]) > 5 || Math.abs(this.winPZ[j] - LAYOUT.pictureZ - 0.8) > 6.5) continue;
+        if (!seen(j)) continue;
         const d = Math.hypot(this.winPX[j] - this.winPX[i], this.winPZ[j] - this.winPZ[i]);
         if (d >= 0.5 * kh) continue;
         const pile = this.winPart[i] === 6 && this.winPart[j] === 6;
-        const key = pile ? 'pile' : names[Math.max(this.winPart[i], this.winPart[j])];
+        const key = pile ? 'pile' : this.winPart[i] === 0 || this.winPart[j] === 0 ? 'hop' : names[Math.max(this.winPart[i], this.winPart[j])];
         W.set(key + ' squish', (W.get(key + ' squish') ?? 0) + 1);
         if (d < 0.3 * kh) W.set(key + ' head-on', (W.get(key + ' head-on') ?? 0) + 1);
       }

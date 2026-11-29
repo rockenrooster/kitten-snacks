@@ -789,6 +789,36 @@ jumping into it or pathing to jump into it".
   butterfly, a hinted win (2 stars, the line why), the music box put down playing and put away, a kitten walking to
   the box's corner and jumping in (video).
 
+## The win planned clear: no kitten through another (2026-11-29, build 39)
+
+Owner, after the daily treat: "I still had problems with no clipping collisions at the end finishing the level getting
+in position to do the zoomies".
+
+- **Measured first.** `bonk_probe.ts` now plays the daily treats (`daily=1`) and the game's full crowd (`TIER=high`; the
+  probe drew the LOW tier's 120 before), and its overlap count takes in the bowl kittens on their way out (the old
+  check skipped them) and kittens inside a bowl. The 60 daily treats at the full crowd (220 kittens on average, up to
+  298), pairs on screen a frame, head-on (one through the other): running in 0.57, bowl kittens 0.22, zoomies 0.79,
+  winding in 0.67; squished about 17. Why: the kittens from the sides all came from one point on each side and cut
+  across rings already racing; the bowl and board kittens joined the rings anywhere, not in a place of their own;
+  bowl kittens were never spread apart; winding in, every kitten slowed at its own rate, so neighbours crossed.
+- **Now** (`src/game/gather.ts`, `pile.ts`, docs/09 "The win planned clear"): every kitten has its own place on the
+  rings and a way there planned clear of every other kitten all along, waiting where it must; they stand on their
+  places, eager, until the last one is in (1.2 to 2.4 s), then all the rings race off together for 1 s. Winding in,
+  the rings slow to a stop as one while everyone slides straight across to the heap at once (spots paired as the
+  shortest moves overall: no two ways cross), then they walk in from the middle out. Nobody's way goes through a bowl;
+  a kitten still hopping into its bowl as the win begins is kept clear of. The win's nudge only acts below 0.45 of a
+  kitten now (at 0.6 it pushed planned neighbours into the next kitten). No late bowl kittens any more.
+- **Measured after.** Head-on 0.000 in every part of the win on the 60 daily treats at both crowd sizes and on every
+  10th level (LOW and HIGH); squished under 0.01 a frame. Rarely a kitten finds no clear way and goes straight in (6 of
+  830 bowl kittens over the 60 daily treats on LOW, 1 of 1300 at full size): a brush for a few frames. A place nobody
+  reaches clear by 2.2 s stays empty: 197 kittens on average in the biggest wins (220 before). The zoomies end at 2.2
+  to 3.5 s (2.2 before), the pile is done by 5.8 s on average (6.5 at most), the win card as before (6 s at the
+  latest). Planning the win takes 7 ms on average on the PC (worst 16; the old code 9 and 17).
+- **Checked.** `npm test` 68 of 68 (new: four wins with no kitten through another or a bowl, kittens.test.ts; the
+  wind in, nobody through anybody, pile.test.ts). On the emulator (its own, port 5556: another session's was running):
+  today's daily treat won, 153 kittens, the stage's own count over 500 win frames: no pair closer than half a kitten;
+  the video frames show the run-in, the wait, the zoomies and the heap. Reduced motion: the same cut at 2.8 s.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

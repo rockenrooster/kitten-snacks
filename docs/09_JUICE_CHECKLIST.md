@@ -242,6 +242,29 @@ the level's own colours in its proportions (well mixed round the ring) and come 
 180 races on more rings, added outside the three (5.4 + 0.6 k, k < ceil(n / 60), at most 5). Measured (MID): level 1
 24 kittens, 10: 66, 20: 116, 100: 213, 200 and up: 274 to 300.
 
+### The win planned clear (2026-11-29, build 39)
+
+Owner, after a daily treat: "I still had problems with no clipping collisions at the end finishing the level getting
+in position to do the zoomies". This replaces the run-in, the start of the zoomies and the winding in above
+(`src/game/gather.ts`, `pile.ts`, `Stage.startCelebration`):
+
+- **Places.** Every kitten of the win has its own place on the rings: each ring a share by its length, evenly spaced,
+  the rings at least 0.75 kh apart (the outer one where it was).
+- **The run-in.** Each kitten's way to its place is planned clear of every other kitten all along (0.65 kh, less only
+  where their two places are closer), waiting where it must: the kittens out on the board from where they stand
+  (eager, `hop_joy` or `wiggle`, while they wait), the places paired as the shortest moves overall; the bowl kittens
+  straight from their seat over the wall (the places nearest each bowl kept for it, the farthest up the table first,
+  all bowls together); the rest from the sides, off screen at the depth of their places and straight across, the
+  places nearest the middle first (nobody passes one already standing). No way goes through a bowl. A place nobody can
+  reach clear by 2.2 s stays empty (about one in ten in the biggest crowds).
+- **Off together.** On its place a kitten turns to the way its ring will race and waits, eager. When the last one is in
+  (1.2 to 2.4 s) all the rings race off together, up to speed over 0.35 s, for 1 s (`ZOOM_DUR`).
+- **The wind in.** The rings slow to a stop as one while every kitten slides, all at once, straight across (as the rings
+  see it) to 0.7 kh outside its heap spot; who takes which spot is the shortest moves overall, so no two ways cross,
+  and the inside of the rings goes to the middle of the heap (1.0 to 1.3 s). Then they walk in, the middle first (0.5 s
+  from the middle to the rim), and curl up as before.
+- **No late bowl kittens** any more: everyone has a place. Reduced motion: as before (the cut at 2.8 s).
+
 ## Mama (row 30): what the game does with her
 
 Owner, 2026-11-27: "the "mama" cat needs a lot more polish. it looks really stiff and unrealistic". The clips are

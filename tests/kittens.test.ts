@@ -41,3 +41,24 @@ test('the win: kittens jump out of the bowls and join, nobody is drawn twice or 
   }
   assert.ok(joined > 0, 'no kitten jumped out of a bowl to join the win');
 });
+
+// Owner, 2026-11-29, after a daily treat: "I still had problems with no clipping collisions at the end finishing the
+// level getting in position to do the zoomies". The win's kittens never go through each other or a bowl: in from the
+// sides, out of the bowls, off the board, racing round, winding in and walking into the heap (gather.ts, pile.ts).
+test('the win: nobody goes through anybody or a bowl, from the run-in to the heap', async () => {
+  const headless = '../tools/headless.mjs';
+  await import(headless);
+  const { checkLevel } = await import('../tools/bonk_probe.ts');
+  // the daily treat of 2026-11-29, the one with the most bowl kittens, the one with the most out on the board, and the
+  // biggest kittens
+  for (const n of [10033, 10031, 10019, 1]) {
+    const w = checkLevel(n, { win: true, overlaps: true }).overlap!.win;
+    for (const [k, v] of Object.entries(w)) {
+      if (k.startsWith('play') || k === 'pile squish') continue;
+      assert.ok(!k.endsWith('in a bowl'), `level ${n}: kittens through a bowl (${k} ${v.toFixed(3)} a frame)`);
+      if (k.endsWith('head-on')) assert.ok(v < 0.003, `level ${n}: ${k} ${v.toFixed(3)} pairs a frame`);
+      // (kittens out on the board may already stand close when the picture is done: they wait there apart)
+      else assert.ok(v < 0.05, `level ${n}: ${k} ${v.toFixed(3)} pairs a frame`);
+    }
+  }
+});
