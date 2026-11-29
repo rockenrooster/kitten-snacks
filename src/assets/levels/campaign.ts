@@ -1,5 +1,5 @@
 /**
- * The campaign: 500 levels built from the 100 hand-drawn pictures of pictures.ts
+ * The campaign: 500 levels built from the 140 hand-drawn pictures of pictures.ts and pictures_more.ts
  * (docs/06_LEVEL_PIPELINE.md section 2.2). Pictures, colours and difficulty grow the way they do in
  * the big games of this genre: small plain subjects first, then larger pictures with shading on a
  * patterned background, then scenes of several subjects, up to 40 x 40 cells and 12 colours.
@@ -9,6 +9,7 @@
  */
 import { type FoodMaterial, LETTERS } from '../palette.ts';
 import { PICTURES, type PictureDef } from './pictures.ts';
+import { MORE_PICTURES } from './pictures_more.ts';
 
 export const CHAPTERS = 25;
 export const PER_CHAPTER = 20;
@@ -17,6 +18,8 @@ export const MAX_SIZE = 40;
 export const OVERRIDES: Record<number, Partial<Pick<PictureDef, 'target' | 'slots' | 'lanes' | 'baskets' | 'seed'>>> = {
   // level 5 (small cupcake, every first tap must stay safe) cannot be tuned above 10: let it be breezy, as measured
   5: { target: 10 },
+  // the giant buttered toast (40 new pictures, 2026-11-28) tuned to 49 of 56 on the first seed: another dice roll
+  305: { seed: 7 },
 };
 
 type Grid = string[][];
@@ -174,9 +177,29 @@ function numbers(n: number, total: number, blocks: number, unique: boolean) {
   };
 }
 
+/**
+ * The subjects of a chapter from tier 2 on: the world's eight newer pictures (pictures_more.ts) in every one, and
+ * twelve of its first twenty, a different twelve each tier (so each of the first twenty comes back two or three times
+ * instead of four), new and old taking turns. The last chapter keeps its five finales at the end, as drawn.
+ */
+function subjects(orig: PictureDef[], more: PictureDef[], tier: number, last: boolean): PictureDef[] {
+  const turns = (olds: PictureDef[]) => {
+    const out: PictureDef[] = [];
+    for (let i = 0; i < Math.max(olds.length, more.length); i++) {
+      if (i < olds.length) out.push(olds[i]);
+      if (i < more.length) out.push(more[i]);
+    }
+    return out;
+  };
+  if (last) return [...turns(orig.slice(0, PER_CHAPTER - 5 - more.length)), ...orig.slice(PER_CHAPTER - 5)];
+  const start = ((tier - 2) * 5) % orig.length;
+  return turns(Array.from({ length: PER_CHAPTER - more.length }, (_, i) => orig[(start + i) % orig.length]));
+}
+
 export function buildCampaign(): PictureDef[] {
   const total = CHAPTERS * PER_CHAPTER;
   const byWorld = [1, 2, 3, 4, 5].map((w) => PICTURES.filter((p) => p.world === w));
+  const moreByWorld = [1, 2, 3, 4, 5].map((w) => MORE_PICTURES.filter((p) => p.world === w));
   const out: PictureDef[] = [];
   const push = (n: number, name: string, world: number, g: Grid, mats: Record<string, FoodMaterial>, unique = false) => {
     // a colour with fewer than 3 blocks would be a basket of crumbs: fold it into what surrounds it
@@ -198,7 +221,7 @@ export function buildCampaign(): PictureDef[] {
   for (let chapter = 1; chapter <= CHAPTERS; chapter++) {
     const world = ((chapter - 1) % 5) + 1;
     const tier = Math.ceil(chapter / 5);            // 1 = the hand-drawn originals, 2..5 = built from them
-    const base = byWorld[world - 1];
+    const base = tier === 1 ? byWorld[world - 1] : subjects(byWorld[world - 1], moreByWorld[world - 1], tier, chapter === CHAPTERS);
     const made: { name: string; g: Grid; mats: Record<string, FoodMaterial>; unique: boolean }[] = [];
     base.forEach((p, k) => {
       const seed = chapter * 1000 + k * 37;

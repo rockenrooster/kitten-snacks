@@ -201,7 +201,7 @@ test('wind-up mouse: off in a zigzag, chased and batted (a squeak), runs down an
     head = m.head;
     for (const e of r.events) {
       if (e.type === 'bat') bats++;
-      if (e.type === 'sound' && e.id === 'vox.squeak') squeaks++;
+      if (e.type === 'sound' && e.id === 'sfx.mouse.squeak') squeaks++;
     }
     r.events.length = 0;
     assert.ok(m.x >= r.minX && m.x <= r.maxX && m.z >= r.minZ && m.z <= r.maxZ, 'off the cloth');

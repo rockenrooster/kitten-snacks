@@ -542,6 +542,19 @@ needs a few more content and polish passes".
   about 0.9 s at an excited run (1.5x), so they make the ring (56 wins: 629 bowl kittens joined, none late, none left);
   any late one would wait bouncing and wiggling, wide awake. On the emulator: level 74's three bowls empty within a
   second of the win, everyone in the zoomies and the heap.
+- **Forty new pictures and the new toys' sounds** (owner: "Do 5 and 6. And try to emulate how good fable is").
+  `pictures_more.ts`: eight new subjects a world, drawn in the style of the first hundred (an outline, flat flavour
+  colours, a highlight, no detail under three blocks): bakery (bagel, baguette, pain au chocolat, cannoli, cherry pie
+  slice, churros, mooncake, strawberry shortcake), fruit (mango, coconut, dragon fruit, pomegranate, raspberry, plum,
+  pizza slice, corn on the cob), tea room (sugar bowl, biscotti, petit fours, mille-feuille, crumpet, pavlova, buttered
+  teacake, jam tartlets), sweets (gumball machine, snow cone, banana split, toasted marshmallow, rock candy, ice cream
+  bar, mochi ice cream, candy necklace), winter (penguin, ornament, peppermint, fruitcake, snowball truffles, sled,
+  polar bear, winter cupcake). From chapter 6 on each chapter shows its world's eight with twelve of the first twenty,
+  a different twelve each tier; the first five chapters and the five finales are as they were. Levels regenerated
+  (`npm run levels -- --all`). Sounds baked in `tools/audio/sfx.ts`: `sfx.mouse.squeak` (a rubber squeaker: a reedy
+  chirp that swoops up and falls), `sfx.mouse.wind` (a ratchet quickening as the spring tightens, over a rising whine),
+  `sfx.bell.jingle` (a thin brass shell tapped two or three times and its pellet); the mouse squeaks when batted, the
+  winding plays the ratchet, the bell collar jingles as it goes on and when its kitten hops, pounces or zooms.
 
 ## What was built, in numbers
 
@@ -595,9 +608,10 @@ needs a few more content and polish passes".
    phone is slow (cut list: `docs/10_RISKS.md` section 3; switches: `look.fx`).
 6. **Nobody has seen a 40x40 picture on a phone.** Blocks are 1.6 mm there. It was looked at in the lab at phone size
    on the PC only; if it is too small in the hand, lower `MAX_SIZE` in `campaign.ts` and regenerate.
-7. **400 of the 500 levels are remixes.** There are 100 hand-drawn subjects; the rest are the same subjects enlarged,
-   shaded, paired, mirrored and set on patterned backgrounds. A long-time player meets each subject five times. More
-   unique pictures need another drawing pass.
+7. **The later levels are remixes.** There are 140 hand-drawn subjects (100 in `pictures.ts`, 40 more in
+   `pictures_more.ts` since 2026-11-28); from chapter 6 on they are enlarged, shaded, paired, mirrored and set on
+   patterned backgrounds. A long-time player now meets an early subject about three times instead of five, a newer
+   one two to four times. More unique pictures still need more drawing.
 8. Only a sample of the 500 pictures was looked at one by one (the contact sheet shows all of them small).
 9. The shadow map covers the whole table, so in very close push-ins on MID its texels show. Blob shadows hide most of
    it; a tighter shadow frustum during close-ups would fix it.

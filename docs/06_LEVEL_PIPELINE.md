@@ -9,6 +9,7 @@ A picture grid goes in, basket lanes come out, and a solver proves the level can
 | `src/sim/generator.ts` | `generate` (picture -> lanes), `tune` (reach a difficulty), `tuneUnique` (exactly one winning order) |
 | `src/sim/solver.ts` | `solve`, `minSlots`, `countWins`, the two bots, `measure` (difficulty score) |
 | `src/assets/levels/pictures.ts` | the 100 hand-drawn subjects |
+| `src/assets/levels/pictures_more.ts` | 40 more (eight a world, 2026-11-28): every chapter from 6 on shows its world's eight with twelve of the first twenty, a different twelve each tier (`subjects()` in campaign.ts) |
 | `src/assets/levels/campaign.ts` | builds the 500 levels' pictures and numbers from the subjects (section 2.2) |
 | `tools/levelgen.ts` | the command that turns pictures into `levels.json`, the report and the contact sheet |
 | `tests/sim.test.ts`, `tests/levels.test.ts` | rules, generator, solver, and the gates on the stored file |

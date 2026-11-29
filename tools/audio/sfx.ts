@@ -117,6 +117,51 @@ export const SFX: Recipe[] = [
   { id: 'ui.locked', count: 1, bus: 'ui', db: -22, render: () => { const o = buf(0.12); osc(o, { type: 'tri', freq: (t) => 210 - 300 * t, dur: 0.08, amp: (t) => Math.exp(-t * 30) }); osc(o, { type: 'tri', freq: 420, dur: 0.05, amp: (t) => 0.3 * Math.exp(-t * 50) }); return biquad(o, 'lp', 1200, 0.7); } },
   ...[84, 88, 91].map((n, i): Recipe => ({ id: `ui.star.${i + 1}`, count: 1, bus: 'ui', db: -18, render: () => { const o = buf(0.7); bell(o, n, 0, 1); bell(o, n + 12, 0.03, 0.3); return reverb(o, 0.2, 0.8, 0.4); } })),
   { id: 'ui.gift', count: 1, bus: 'ui', db: -18, render: () => phrase('glock', [[12, 0, 0.7], [16, 0.07, 0.8], [19, 0.14, 0.9], [24, 0.21, 1], [28, 0.3, 0.5]], 1.0, 0.3) },
+  // The Playroom's newer things (owner, 2026-11-28: "proper sounds for the new toys").
+  // The wind-up mouse batted: a rubber squeaker, a reedy chirp that swoops up and falls, air hissing through the reed.
+  { id: 'sfx.mouse.squeak', count: 3, bus: 'sfx', db: -24, gapMs: 120, render: (v) => {
+    const len = 0.19 + v * 0.03;
+    const o = buf(len + 0.03);
+    const f0 = 1500 + v * 170;
+    const freq = curve([[0, f0 * 0.78], [0.028, f0 * 1.36], [0.08, f0 * 1.26], [len, f0 * 0.88]], 1.4);
+    osc(o, { type: 'pulse', duty: 0.3, freq, dur: len, amp: curve([[0, 0], [0.01, 0.9], [len * 0.6, 0.7], [len, 0]], 1.5) });
+    const air = buf(len + 0.03);
+    noise(air, { dur: len, amp: curve([[0, 0], [0.01, 0.5], [len, 0]]), seed: 70 + v });
+    mix(o, biquad(air, 'bp', freq, 4), 0.35);
+    // the rubber: a nasal ring and no harsh top
+    return biquad(biquad(o, 'peak', 2600, 1.2, 6), 'lp', 5200, 0.7);
+  } },
+  // Winding it: a ratchet, click by click, a little quicker as the spring tightens, over a faint rising whine.
+  { id: 'sfx.mouse.wind', count: 2, bus: 'sfx', db: -26, render: (v) => {
+    const o = buf(0.64);
+    const r = rng(80 + v);
+    let t = 0;
+    for (let k = 0; k < 8; k++) {
+      const c = buf(0.03);
+      noise(c, { dur: 0.004, amp: (x) => Math.exp(-x * 900), seed: 81 + v * 13 + k });
+      mix(o, biquad(c, 'bp', 3200 + r() * 600, 4), 1, t);
+      modal(o, 4200 + r() * 300, [[1, 0.12, 0.012], [2.3, 0.05, 0.008]], t, 1);
+      t += 0.075 - k * 0.004;
+    }
+    osc(o, { freq: curve([[0, 520], [0.56, 760]]), dur: 0.58, amp: curve([[0, 0], [0.1, 0.05], [0.5, 0.06], [0.58, 0]]) });
+    return o;
+  } },
+  // The bell collar: a little jingle bell, two or three quick taps of a thin brass shell and the pellet inside.
+  { id: 'sfx.bell.jingle', count: 4, bus: 'sfx', db: -27, gapMs: 90, render: (v) => {
+    const o = buf(0.46);
+    const r = rng(90 + v);
+    const f = 2900 + v * 160;
+    const taps = 2 + (v % 2);
+    let at = 0;
+    for (let k = 0; k < taps; k++) {
+      modal(o, f * (1 + (r() - 0.5) * 0.04), [[1, 1, 0.09], [1.47, 0.6, 0.07], [2.09, 0.4, 0.05], [2.95, 0.25, 0.035]], at, k ? 0.6 : 1, 0.001);
+      const c = buf(0.02);
+      noise(c, { dur: 0.006, amp: (x) => Math.exp(-x * 600), seed: 91 + v * 7 + k });
+      mix(o, biquad(c, 'hp', 5000, 0.7), 0.4, at);
+      at += 0.035 + r() * 0.03;
+    }
+    return o;
+  } },
 ];
 
 export { gain };

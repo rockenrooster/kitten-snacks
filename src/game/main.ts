@@ -1021,7 +1021,7 @@ class App {
           break;
         case 'wind':
           // a ratchet: the key wound, click by click
-          for (let i = 0; i < 6; i++) this.audio.play('ui.slider', { delay: i * 0.075 });
+          play('sfx.mouse.wind', 0.3);
           this.stage.fxAt('fx.sparkle', e.x, 0.3, e.z, 0xfff1a6, 0.6);
           this.haptics.pulse(8);
           break;
@@ -1062,6 +1062,7 @@ class App {
         case 'dress':
           // ta-da: a twinkle on its head, a shimmer, now and then a trill
           this.stage.fxAt('fx.sparkle', e.x, kh * 1.15, e.z, e.kind ? 0xfff1a6 : 0xffffff, 0.75);
+          if (e.kind === 10) play('sfx.bell.jingle', 0.1); // the bell collar: a jingle as it goes on
           if (e.kind) {
             play('sfx.shimmer', 0.12);
             if (Math.random() < 0.35) play('vox.trill', 0.4, 0.1);

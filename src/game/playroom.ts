@@ -189,6 +189,8 @@ export interface Ball {
   /** when it appeared (the stage grows it in) */
   at: number;
 }
+/** the bell collar (dress.ts DRESS.bell): it jingles when its kitten hops, pounces or zooms */
+const DRESS_BELL = 10;
 /** how many things to wear there are (dress.ts DRESS_KINDS; the sim does not draw, so it keeps its own count) */
 export const DRESS_COUNT = 12;
 export const BALL_YARN = 0;
@@ -2070,6 +2072,10 @@ export class Room {
     p.stillAt = this.time;
     p.until = this.time + dur;
     p.face = NaN;
+    // a bell collar jingles as its kitten springs about
+    if (p.dress === DRESS_BELL && clip !== p.clip && (clip === 'hop_joy' || clip === 'pounce' || clip === 'zoomies' || clip === 'hop_in') && this.random() < 0.8) {
+      this.events.push({ type: 'sound', id: 'sfx.bell.jingle' });
+    }
     this.clipTo(p, clip);
   }
 
@@ -2538,7 +2544,7 @@ export class Room {
         this.events.push({ type: 'bat', x: b.x, z: b.z });
         if (b.kind === BALL_MOUSE) {
           b.head = a;
-          if (this.time - b.batAt > 0.5) this.events.push({ type: 'sound', id: 'vox.squeak' });
+          if (this.time - b.batAt > 0.5) this.events.push({ type: 'sound', id: 'sfx.mouse.squeak' });
           b.batAt = this.time;
         }
         return;

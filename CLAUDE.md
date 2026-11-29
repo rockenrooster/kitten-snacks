@@ -77,8 +77,8 @@ imports with the `.ts` extension.
 - `src/sim` imports nothing outside itself and uses no clock and no `Math.random`. `src/assets` imports three.js and
   never `src/game`. `src/game` imports both.
 - Asset ids (`src/assets/registry.ts`) are never renamed. `src/lab/beauty.ts` shows how to stage a level with the kit.
-- 500 levels in 25 chapters (five worlds taking turns), built by `src/assets/levels/campaign.ts` from the 100 hand-drawn
-  pictures in `pictures.ts`; the game reads only `levels.json`. The last five must keep exactly one winning order
+- 500 levels in 25 chapters (five worlds taking turns), built by `src/assets/levels/campaign.ts` from the 140 hand-drawn
+  pictures in `pictures.ts` (100) and `pictures_more.ts` (40, shown from chapter 6 on); the game reads only `levels.json`. The last five must keep exactly one winning order
   (`unique: true`; `npm test` proves it).
 - A change in the behaviour of `src/sim/rules.ts` needs `npm run levels -- --all` and a note in `docs/PROGRESS.md`.
 - Shaders: GLSL ES 3.00; no variable-indexed arrays in fragment shaders; no loops with non-constant bounds.
