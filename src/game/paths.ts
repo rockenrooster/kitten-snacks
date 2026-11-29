@@ -186,6 +186,64 @@ export class PathGrid {
     return { pts, cells };
   }
 
+  /** Padded cell of index i (as `region` gives them). */
+  cellOf(i: number): [number, number] {
+    return [i % this.pw, (i / this.pw) | 0];
+  }
+
+  /**
+   * The padded cells (as indices) a kitten at (x, z) can walk to, an inner cell open when `popAt <= limit`. On a closed
+   * cell: `nudge` starts from its nearest open neighbour (a kitten over a block's border), otherwise it is just that
+   * cell (a snack a kitten leaps onto).
+   */
+  region(x: number, z: number, popAt: Float64Array, limit: number, nudge: boolean): number[] {
+    const { pw, ph, prev, queue, pass, m, w } = this;
+    pass.fill(1);
+    for (let y = 0; y < this.h; y++) {
+      const row = (y + m) * pw + m;
+      for (let i = 0; i < w; i++) pass[row + i] = popAt[y * w + i] <= limit ? 1 : 0;
+    }
+    const [sx, sy] = this.nearest(x, z);
+    let s = sy * pw + sx;
+    if (!pass[s] && nudge) {
+      let bestD = Infinity;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = sx + dx;
+        const ny = sy + dy;
+        if (nx < 0 || ny < 0 || nx >= pw || ny >= ph || !pass[ny * pw + nx]) continue;
+        const d = Math.hypot(this.ox + nx * this.cell - x, this.oz + ny * this.cell - z);
+        if (d < bestD) {
+          bestD = d;
+          s = ny * pw + nx;
+        }
+      }
+    }
+    if (!pass[s]) return [s];
+    prev.fill(-2);
+    let head = 0;
+    let tail = 0;
+    prev[s] = -1;
+    queue[tail++] = s;
+    while (head < tail) {
+      const i = queue[head++];
+      const cx = i % pw;
+      const cy = (i - cx) / pw;
+      for (let k = 0; k < 8; k++) {
+        const dx = DX[k];
+        const dy = DY[k];
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= pw || ny >= ph) continue;
+        const n = ny * pw + nx;
+        if (!pass[n] || prev[n] !== -2) continue;
+        if (dx && dy && (!pass[i + dx] || !pass[i + dy * pw])) continue;
+        prev[n] = i;
+        queue[tail++] = n;
+      }
+    }
+    return Array.from(queue.subarray(0, tail));
+  }
+
   /** Can a kitten walk straight from a to b, keeping `clear` away from every closed cell (of the last `route`)? */
   sees(ax: number, az: number, bx: number, bz: number, clear: number): boolean {
     const { pw, ph, pass, cell, ox, oz } = this;

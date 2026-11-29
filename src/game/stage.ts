@@ -1523,6 +1523,7 @@ export class Stage {
     s.eyes = undefined;
     s.clipB = undefined;
     s.blend = 0;
+    this.leapNow = 0;
     // the segment playing now
     let seg = null;
     let before = null;
@@ -1639,6 +1640,7 @@ export class Stage {
           if (k > 0) y = bp.y + wallJump(Math.min(1, k), ka, kb, homeY - bp.y, this.kh, 0);
         }
         s.y = y + this.leapY(seg, pts);
+        this.leapPose(s);
         // the scamper cycle advances with the distance covered, so the feet never slide (milestone 2, acceptance 3)
         s.clip = 'scamper';
         s.time = ((len * u) / (TUNING.stride * this.kh)) * (this.beans.clips.scamper?.duration ?? 0.32) + i * 0.13;
@@ -1702,6 +1704,7 @@ export class Stage {
         s.yaw = this.pt[2];
         const len = pathLength(pts);
         s.y = this.leapY(seg, pts);
+        this.leapPose(s);
         clip('waddle');
         s.time = ((len * u) / (TUNING.stride * 0.6 * this.kh)) * (this.beans.clips.waddle?.duration ?? 0.6) + i * 0.2;
         s.eyes = b.full ? 2 : undefined;
@@ -1733,8 +1736,13 @@ export class Stage {
       const sd = this.slideDx(b);
       if (sd !== 0) s.x += sd * Math.max(0, Math.min(1, s.z - CORRIDOR_Z + 1));
     }
-    // in a tight gap between blocks a kitten squeezes smaller rather than overlap the food
+    // in a tight gap between blocks a kitten squeezes smaller rather than overlap the food; in a leap over food it eases
+    // from its full size high up to that size on landing (no pop)
     if (s.y < 0.05) s.scale = this.squeeze(s.x, s.z);
+    else if (this.leapNow > 0) {
+      const q = this.squeeze(s.x, s.z);
+      s.scale = q + (this.kh - q) * Math.min(1, this.leapNow / (0.5 * this.kh));
+    }
     return true;
   }
 
@@ -1756,7 +1764,21 @@ export class Stage {
     const i = seg.leap * 2;
     const leg = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
     const v = leg > 1e-6 ? Math.hypot(this.pt[0] - pts[i], this.pt[1] - pts[i + 1]) / leg : 1;
-    return Math.sin(Math.PI * Math.min(1, v)) * (LAYOUT.blockH * this.blocks.cell + 0.5 * this.kh);
+    // a long leap (Treat Whistle) goes higher: about a quarter of its length
+    const top = Math.max(LAYOUT.blockH * this.blocks.cell + 0.5 * this.kh, 0.25 * leg);
+    const y = Math.sin(Math.PI * Math.min(1, v)) * top;
+    this.leapNow = y;
+    return y;
+  }
+  /** the height of the leap over food the kitten being drawn is in (0: none) */
+  private leapNow = 0;
+
+  /** In a leap over food the kitten stretches into a pounce (more of it the higher it is). */
+  private leapPose(s: { clipB?: string; timeB?: number; blend?: number }): void {
+    if (this.leapNow <= 0) return;
+    s.clipB = 'pounce';
+    s.timeB = 0.1;
+    s.blend = Math.min(1, this.leapNow / (0.3 * this.kh));
   }
 
   private headingOf(g: Seg): number {

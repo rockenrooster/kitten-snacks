@@ -567,6 +567,9 @@ export class Director {
       let leap = -1;
       let hold = 0;
       let st = this.standPoint(grid, b.x, b.y, 0)!;
+      // a Treat Whistle bite: its kitten leaps over the food in the way, never waits for it (owner, 2026-11-28)
+      const magic = !!b.magic;
+      const sp = (n: number) => this.standPoint(grid, b.x, b.y, n, magic ? start0 : undefined);
       let pts: number[] = [];
       let run = 0;
       let arrive = 0;
@@ -577,15 +580,15 @@ export class Director {
       notBefore = -Infinity;
       shut = 0;
       for (let tries = 0; ; tries++) {
-        st = this.standPoint(grid, b.x, b.y, side) ?? this.standPoint(grid, b.x, b.y, 0)!;
+        st = sp(side) ?? sp(0)!;
         start = Math.max(start0, notBefore);
         // the way to the block: around food, never through it; the stand cell itself may still be the block that
         // hides this one (the pounce waits for it)
-        const way = this.routeAt(fx, fz, st.cell, st.x, st.z, start, st.inner >= 0 ? st.inner : -1);
-        if ((!way.ok || way.leap >= 0) && tries < 6) {
+        const way = this.routeAt(fx, fz, st.cell, st.x, st.z, start, st.inner >= 0 ? st.inner : -1, magic);
+        if ((!way.ok || (way.leap >= 0 && !magic)) && tries < 6) {
           shut |= 1 << side;
           let n = 0;
-          while (n < 4 && ((shut & (1 << n)) || !this.standPoint(grid, b.x, b.y, n))) n++;
+          while (n < 4 && ((shut & (1 << n)) || !sp(n))) n++;
           if (n < 4) {
             side = n;
             continue;
@@ -606,7 +609,8 @@ export class Director {
           if (standPop - edge > start) start = standPop - edge;
         }
         arrive = start + run;
-        pounce = Math.max(arrive + (first ? T.wiggle : 0), cause);
+        // a leap onto the snack is the pounce itself (no wiggle first)
+        pounce = Math.max(arrive + (first && !st.dive ? T.wiggle : 0), cause);
         pop = pounce + T.pounce + T.nibble;
         if (tries >= 6) break;
         // a kitten's last bite of a basket that fills: it sits back on its spot afterwards, so it keeps the spot that long
@@ -616,7 +620,7 @@ export class Director {
         let alt = -1;
         for (let n = side + 1; n < 4; n++) {
           if (shut & (1 << n)) continue;
-          const o = this.standPoint(grid, b.x, b.y, n);
+          const o = sp(n);
           if (!o) break;
           if (this.clash(o.x, o.z, arrive, hold, kitten.k) === -Infinity) {
             alt = n;
@@ -674,9 +678,11 @@ export class Director {
       const tx = st.x;
       const tz = st.z;
       const bite = pounce + T.pounce;
+      // leapt onto (Treat Whistle): the snack bursts as the kitten lands, then it nibbles the crumbs
+      const gone = st.dive ? pounce : pop;
       this.standAt(kitten.k, tx, tz, start, arrive, hold);
-      pops.set(b.gid, pop);
-      cp[b.y * W + b.x] = pop;
+      pops.set(b.gid, gone);
+      cp[b.y * W + b.x] = gone;
       kitten.free = pop;
       kitten.out = true;
       kitten.x = tx;
@@ -692,10 +698,10 @@ export class Director {
         k.segs.push(this.seg('pounce', pounce, bite, tx, tz, tx, tz, b.x, b.y));
         k.segs.push(this.seg('nibble', bite, pop, tx, tz, tx, tz, b.x, b.y));
         if (first) this.push({ t: pounce, type: 'pounce', basket, kitten: ki, x: b.x, y: b.y });
-        this.push({ t: bite, type: 'bite', basket, kitten: ki, gid: b.gid, x: b.x, y: b.y, color: b.color });
-        this.push({ t: pop, type: 'pop', basket, kitten: ki, gid: b.gid, x: b.x, y: b.y, color: b.color, streak: streak++, last: b.last, magic: !!b.magic, kittenDone: false });
-        for (let i = 0, r = revealOf.get(b.gid) ?? []; i < r.length; i += 2) this.push({ t: pop, type: 'reveal', x: r[i], y: r[i + 1] });
-        if (this.record) this.log.push({ gid: b.gid, gcause: b.gcause, run: start, bite: pounce, pop, settle: this.settleId });
+        this.push({ t: st.dive ? gone : bite, type: 'bite', basket, kitten: ki, gid: b.gid, x: b.x, y: b.y, color: b.color });
+        this.push({ t: gone, type: 'pop', basket, kitten: ki, gid: b.gid, x: b.x, y: b.y, color: b.color, streak: streak++, last: b.last, magic: !!b.magic, kittenDone: false });
+        for (let i = 0, r = revealOf.get(b.gid) ?? []; i < r.length; i += 2) this.push({ t: gone, type: 'reveal', x: r[i], y: r[i + 1] });
+        if (this.record) this.log.push({ gid: b.gid, gcause: b.gcause, run: start, bite: pounce, pop: gone, settle: this.settleId });
         if (b.last) basket.full = true;
       }
     }
@@ -721,7 +727,7 @@ export class Director {
           // home round the food: to the corridor above its seat, down to the foot of the basket's wall, then a jump in
           const goal = this.pg.nearest(seat.x, CORRIDOR_Z);
           const [gx, gz] = this.pg.centre(goal[0], goal[1]);
-          let way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1);
+          let way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1, basket.whistleAt >= 0);
           if (way.t > k.free + 0.05) {
             // it waits until the way is clear: off to one side if another kitten was sent to this place meanwhile
             const q = this.stepAside(k, k.x, k.z, k.free, way.t);
@@ -729,7 +735,7 @@ export class Director {
               k.x = q[0];
               k.z = q[1];
               k.free = q[2];
-              way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1);
+              way = this.routeAt(k.x, k.z, goal, gx, gz, k.free, -1, basket.whistleAt >= 0);
             }
           }
           if (way.t > k.free) k.free = way.t; // waits where it is until the way is clear
@@ -975,9 +981,11 @@ export class Director {
 
   /**
    * A route through cells already empty at time t; failing that, through cells that will be empty, and then the
-   * kitten waits until the last of them has popped. Returns the route and the time it may set off.
+   * kitten waits until the last of them has popped. Returns the route and the time it may set off. `magic` (Treat
+   * Whistle): it never waits, it leaps (leapRoute).
    */
-  private routeAt(fx: number, fz: number, goal: [number, number], ex: number, ez: number, t: number, skip: number): { pts: number[]; t: number; ok: boolean; leap: number } {
+  private routeAt(fx: number, fz: number, goal: [number, number], ex: number, ez: number, t: number, skip: number, magic = false): { pts: number[]; t: number; ok: boolean; leap: number } {
+    if (magic) return this.leapRoute(fx, fz, goal, ex, ez, t);
     const cp = this.cellPop;
     const now1 = this.pg.route(fx, fz, goal, ex, ez, cp, t, this.clearance);
     if (now1) return { pts: now1.pts, t, ok: true, leap: -1 };
@@ -1022,6 +1030,48 @@ export class Director {
       }
     }
     return { pts: [fx, fz, ex, ez], t, ok: false, leap: -1 };
+  }
+
+  /**
+   * The Treat Whistle's way (owner, 2026-11-28: kittens "jump over wrong color snacks to get the ones they want"): to
+   * (ex, ez) in padded cell `goal` through cells empty at t; with food in the way, a walk to the place nearest the goal
+   * it can reach, one leap over the food to the nearest place on the goal's side (the goal itself when it is the snack),
+   * and on from there. It never waits for food to be eaten.
+   */
+  private leapRoute(fx: number, fz: number, goal: [number, number], ex: number, ez: number, t: number): { pts: number[]; t: number; ok: boolean; leap: number } {
+    const cp = this.cellPop;
+    const pg = this.pg;
+    const direct = pg.route(fx, fz, goal, ex, ez, cp, t, this.clearance);
+    if (direct) return { pts: direct.pts, t, ok: true, leap: -1 };
+    const nearest = (cells: number[], x: number, z: number): [number, number] => {
+      let best = cells[0];
+      let bestD = Infinity;
+      for (const i of cells) {
+        const [px, py] = pg.cellOf(i);
+        const [cx, cz] = pg.centre(px, py);
+        const d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return pg.cellOf(best);
+    };
+    const k = nearest(pg.region(fx, fz, cp, t, true), ex, ez);
+    const [kx, kz] = pg.centre(k[0], k[1]);
+    const g = nearest(pg.region(ex, ez, cp, t, false), kx, kz);
+    const onGoal = g[0] === goal[0] && g[1] === goal[1];
+    const [gx, gz] = onGoal ? [ex, ez] : pg.centre(g[0], g[1]);
+    const walk = pg.route(fx, fz, k, kx, kz, cp, t, this.clearance);
+    const pts = walk ? walk.pts.slice() : [fx, fz, kx, kz];
+    const leap = pts.length / 2 - 1;
+    pts.push(gx, gz);
+    if (!onGoal) {
+      const on = pg.route(gx, gz, goal, ex, ez, cp, t, this.clearance);
+      if (on) for (let j = 2; j < on.pts.length; j++) pts.push(on.pts[j]);
+      else pts.push(ex, ez);
+    }
+    return { pts, t, ok: true, leap };
   }
 
   /** When a route through cells that are still food may set off: once the last of them has popped. */
@@ -1077,7 +1127,7 @@ export class Director {
         last.tz = fz = p[1];
         last.t1 = t = now;
       }
-      const way = this.routeAt(fx, fz, goal, gx, CORRIDOR_Z, t, -1);
+      const way = this.routeAt(fx, fz, goal, gx, CORRIDOR_Z, t, -1, b.whistleAt >= 0);
       this.leaveSpot(k, way.t);
       this.lastSpot.delete(k);
       const pts = [...way.pts, b.exitX, CORRIDOR_Z];
@@ -1136,7 +1186,7 @@ export class Director {
   private tripHome(b: VBasket, x: number, z: number, from: number, seat: { x: number; z: number }, foot: number[]): { segs: Seg[]; home: number } | null {
     const goal = this.pg.nearest(seat.x, CORRIDOR_Z);
     const [gx, gz] = this.pg.centre(goal[0], goal[1]);
-    const way = this.routeAt(x, z, goal, gx, gz, from, -1);
+    const way = this.routeAt(x, z, goal, gx, gz, from, -1, b.whistleAt >= 0);
     if (!way.ok || way.t > from + 0.05) return null;
     const pts = [...way.pts, seat.x, CORRIDOR_Z];
     wallFoot(this.cushionX(b), LAYOUT.trayZ, seat.x, CORRIDOR_Z, this.kittenH, foot);
@@ -1298,12 +1348,13 @@ export class Director {
    * Where a kitten stands to eat cell (x, y): in an open neighbouring cell, the player's side first (`nth` picks a
    * later open side; null when there is none). Inside the picture it stands in the middle of that cell; outside, far
    * enough out that it does not touch the block. A buried block (Treat Whistle) is eaten from the nearest open cell.
-   * `cell` is the padded cell, `inner` its index or -1 outside.
+   * With `t` (a Treat Whistle bite): a side is open only when it is empty by then, and with no side open the kitten
+   * leaps onto the block itself (`dive`). `cell` is the padded cell, `inner` its index or -1 outside.
    */
-  private standPoint(grid: Uint8Array, x: number, y: number, nth: number): { x: number; z: number; cell: [number, number]; inner: number } | null {
+  private standPoint(grid: Uint8Array, x: number, y: number, nth: number, t?: number): { x: number; z: number; cell: [number, number]; inner: number; dive?: boolean } | null {
     const { w, h, cell } = this;
     const outside = (cx: number, cy: number) => cx < 0 || cy < 0 || cx >= w || cy >= h;
-    const open = (cx: number, cy: number) => outside(cx, cy) || !grid[cy * w + cx];
+    const open = (cx: number, cy: number) => outside(cx, cy) || (t === undefined ? !grid[cy * w + cx] : this.cellPop[cy * w + cx] <= t);
     const sides: [number, number][] = x * 2 < w - 1 ? [[0, 1], [-1, 0], [1, 0], [0, -1]] : [[0, 1], [1, 0], [-1, 0], [0, -1]];
     const side = sides.filter(([sx, sy]) => open(x + sx, y + sy))[nth];
     if (!side && nth > 0) return null;
@@ -1317,6 +1368,7 @@ export class Director {
       const sz = wz + side[1] * d;
       return { x: sx, z: sz, cell: this.pg.nearest(sx, sz), inner: outside(nx, ny) ? -1 : ny * w + nx };
     }
+    if (t !== undefined) return { x: wx, z: wz, cell: [px, py], inner: y * w + x, dive: true };
     for (let r = 1; r < w + h; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {

@@ -147,7 +147,7 @@ Rewind, Spare Cushion, Treat Whistle, 2x. Minimum touch target 12 mm.
 |---|---|---|
 | **Yarn Rewind** | Undo the last tap (restore the state before it). Can be chained, one charge per tap undone. | any time, also on the fail card |
 | **Spare Cushion** | `addSlot`: one more cushion for the rest of this level. Once per level. | any time, also on the fail card |
-| **Treat Whistle** | `whistle(slot)`: the chosen waiting basket eats its remaining blocks anywhere, buried or not, in eating order, then leaves; the rest settle. | when a basket is waiting, also on the fail card |
+| **Treat Whistle** | `whistle(slot)`: the chosen waiting basket eats its remaining blocks anywhere, buried or not, in eating order, then leaves; the rest settle. Its kittens leap over the food in their way (never wait for it); its icon is a kitten leaping over a snack (owner, 2026-11-28). | when a basket is waiting, also on the fail card |
 
 All three keep the level winnable by the facts in 2.7.
 

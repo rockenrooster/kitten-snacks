@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { Controller, type Move } from '../src/game/controller.ts';
 import { LAYOUT, basketFit, basketSeat } from '../src/assets/art/layout.ts';
-import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type DirEvent, Director, WALL_BAND, hopAhead, hopAheadAt, hopTime, wallCross, wallFoot, wallJump, wallOut } from '../src/game/director.ts';
+import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type DirEvent, Director, type VBasket, WALL_BAND, hopAhead, hopAheadAt, hopTime, wallCross, wallFoot, wallJump, wallOut } from '../src/game/director.ts';
 import { alongPath, pathLength } from '../src/game/paths.ts';
 import type { LevelData } from '../src/game/levels.ts';
 import { TUNING } from '../src/game/tuning.ts';
@@ -420,6 +420,77 @@ test('Mama\'s hint: tapping only what she points at wins; a win with a hint is w
     c.hintsUsed = 1;
     assert.equal(c.stars(), Math.min(2, three), lv.id);
   }
+});
+
+test('Treat Whistle: its kittens leap over the food in their way, never walk through it or wait for it', () => {
+  let whistles = 0;
+  let leaps = 0;
+  for (const i of [130, 210, 260, 310, 360, 410]) {
+    const lv = LEVELS[i];
+    const c = new Controller(lv);
+    const d = new Director(lv.w, lv.h, c.def.cells, c.slots, lv.lanes.length);
+    const n = lv.w * lv.h;
+    const initial = Uint8Array.from({ length: n }, (_, k) => (c.def.cells[k] ? 1 : 0));
+    const gone = new Float64Array(n).map((_, k) => (initial[k] ? Infinity : -Infinity));
+    let basket: VBasket | undefined;
+    let at = 0;
+    let lastPop = 0;
+    const ev: DirEvent[] = [];
+    const step = () => {
+      ev.length = 0;
+      d.update(1 / 60, ev);
+      for (const e of ev) {
+        if (e.type !== 'pop') continue;
+        gone[e.y * lv.w + e.x] = e.t;
+        if (e.basket === basket) lastPop = e.t;
+      }
+    };
+    let next = 0;
+    let last = -1;
+    let t = 0;
+    for (let k = 0; k < 200000 && next < lv.solution.length && !basket; k++) {
+      t += 1 / 60;
+      if (t - last >= 0.5 && d.freeCushions() > 0) {
+        d.play(c.tap(lv.solution[next])!);
+        next++;
+        last = t;
+      }
+      step();
+      for (const slot of c.waitingSlots()) {
+        const b = d.basketOn(d.cushionOf(slot));
+        if ((c.state.slots[slot]?.left ?? 0) < 4 || !b || b.homeAt > d.now) continue;
+        basket = b;
+        at = d.now;
+        d.play(c.whistle(slot)!);
+        break;
+      }
+    }
+    if (!basket) continue;
+    whistles++;
+    for (let k = 0; k < 100000 && d.busy; k++) step();
+    assert.ok(lastPop - at < 16, `${lv.id}: the whistled basket took ${(lastPop - at).toFixed(1)} s`);
+    const pt = [0, 0, 0, 0];
+    for (const k of basket.kittens) {
+      for (const g of k.segs) {
+        if ((g.k !== 'run' && g.k !== 'back' && g.k !== 'off') || g.t1 <= at || !g.path) continue;
+        if (g.leap !== undefined) leaps++;
+        for (let q = 0; q <= 40; q++) {
+          const u = q / 40;
+          alongPath(g.path, u, pt);
+          if (g.leap !== undefined && pt[3] === g.leap) continue;
+          if (u === 1 && g.k === 'run') continue;
+          const [px, py] = d.pg.cellAt(pt[0], pt[1]);
+          const x = px - d.pg.m;
+          const y = py - d.pg.m;
+          if (x < 0 || y < 0 || x >= lv.w || y >= lv.h || !initial[y * lv.w + x]) continue;
+          const tt = g.t0 + (g.t1 - g.t0) * u;
+          assert.ok(gone[y * lv.w + x] <= tt + 1e-6, `${lv.id}: a whistled kitten walks over block ${x},${y} at ${tt.toFixed(3)} (${g.k}) before it pops at ${gone[y * lv.w + x].toFixed(3)}`);
+        }
+      }
+    }
+  }
+  assert.ok(whistles >= 4, `only ${whistles} whistles`);
+  assert.ok(leaps > 0, 'no whistled kitten leapt');
 });
 
 function cellsOf(r: ReturnType<typeof rig>): Uint8Array {

@@ -729,6 +729,33 @@ and "I'm not seeing an update button now" (it showed after a restart).
   at two). On the emulator: a hint shown (paw, Mama turned to the bowl), three then "No more this try", a win on hints
   alone with two stars, the daily's two kept over a retry, both frets, the title check once a minute.
 
+## Kittens eating at once, the Treat Whistle's leaps (2026-11-28, build 37)
+
+Owner: "let's make sure that as many parallel kittens are out as possible as pathing allows. Are out and eating", and
+"change the icon to allow kittens to jump over wrong color snacks to get the ones they want to a icon of a kitten
+jumping".
+
+- Measured first (scratchpad probes, a tap every 0.5 s, levels 11, 61, 121, 201, 281, also 380 and 450). A bite waits
+  for its kitten 2.6 s on average after it could be eaten: 1.25 s because food is still in the way (the way opens as
+  other blocks are eaten: pathing), 1.1 s because its kitten is finishing an earlier bite, 0.2 s for the place to
+  stand. Tried: a kitten for every bite (one per bite, extra kittens out of the bowl), bites given to kittens that
+  have none yet, bites dealt in the order they can be eaten, kittens walking up close to wait. None put more kittens
+  eating at once (1.2 to 1.5 on average, as now); one kitten per bite made levels 9 to 26% slower (the way, not the
+  kittens, is the limit, and a bowl waits for all its kittens to come home). So the game already sends a kitten as
+  soon as the way opens; nothing changed there.
+- **Treat Whistle**: its kittens waited for other baskets to eat the food in their way, 14 to 38 s from the whistle to
+  the basket's last bite (27 s on average over six levels), 4 to 8 kittens out at once. Now they never wait: a
+  whistled kitten walks to the place nearest its snack it can reach (`PathGrid.region`), leaps over the food in
+  between (`Director.leapRoute`) and on from where it lands; a snack with food all round, it leaps onto (`dive`), and
+  the snack bursts as it lands, then it nibbles the crumbs. Its walk home leaps out the same way. Now 5.6 to 10.1 s
+  (8.3 s on average), 5 to 12 kittens out at once. A long leap's arc is about a quarter of its length; in the air the
+  kitten stretches into the pounce pose and eases into its squeezed size as it lands.
+- The Treat Whistle's icon is a kitten leaping over a snack (the booster keeps its name).
+- Checked: `npm test` 67 of 67 (new: whistled kittens walk through no food, only leap over it, and the basket eats
+  everything within 16 s, in six levels). Headless stage probe with a whistle in eight levels: nothing vanished or
+  jumped, all won. On the emulator: a whistle in level 131 filmed (kittens leap into the food and eat), the icon in
+  the bar and large.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

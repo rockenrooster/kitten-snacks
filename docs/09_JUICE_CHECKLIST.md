@@ -71,7 +71,7 @@ part (what is missing is named), [ ] not built. Second pass the same day finishe
 |---|---|---|---|---|---|
 | 42 | Yarn Rewind | the last basket's bites un-pop in reverse order under a lilac sparkle trail; kittens out on the board vanish in a puff where they stood and pop back up on their seats (beat: "Yarn Rewind" below); the basket hops back | `sfx.booster.rewind`, sometimes `vox.squeak` | light | [x] blocks return in reverse bite order while a lilac ball of yarn rolls across the board (`toys.ts`, 2026-11-28) with its sparkle trail; the kittens puff away (beat: "Yarn Rewind") |
 | 43 | Spare Cushion | a cushion drops in with `fx.poof`; the row slides to make room | `sfx.booster.cushion` | medium | [x] |
-| 44 | Treat Whistle | `fx.whistle` rings; the chosen kittens perk up and dive in; buried blocks they eat pop with sparkles | `sfx.booster.whistle`, `vox.trill` | medium | [x] |
+| 44 | Treat Whistle | `fx.whistle` rings; the chosen kittens perk up and dive in; buried blocks they eat pop with sparkles. Since 2026-11-28 they never wait for other food: with food in the way they leap over it (arc about a quarter of the leap's length, stretched into the pounce pose, easing into their squeezed size as they land); a snack with food all round they leap onto, and it bursts as they land. Icon: a kitten leaping over a snack | `sfx.booster.whistle`, `vox.trill` | medium | [x] |
 | 45 | Booster button with none left | shakes, shows the Treat Jar's fill | `ui.locked` | - | [x] |
 
 ## Menus
