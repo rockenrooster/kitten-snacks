@@ -117,6 +117,7 @@ export function parseSave(text: string | null | undefined): Save | null {
 export interface KV {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
+  removeItem?(k: string): void;
 }
 
 /** The save, from the main copy, else the backup, else fresh. Never throws. */
@@ -128,15 +129,29 @@ export function loadSave(store: KV | null): Save {
   }
 }
 
-/** Writes the save; the copy it replaces becomes the backup (only if that copy was readable). */
+/**
+ * Writes the save; the copy it replaces becomes the backup (only if that copy was readable). A full storage never
+ * keeps the save itself from being written: no room for the backup, the save still goes; no room for the save, the
+ * backup makes way for it.
+ */
 export function writeSave(store: KV | null, s: Save): void {
   if (!store) return;
+  const json = JSON.stringify(s);
   try {
     const prev = store.getItem(SAVE_KEY);
-    if (prev && parseSave(prev)) store.setItem(BAK_KEY, prev);
-    store.setItem(SAVE_KEY, JSON.stringify(s));
+    if (prev && prev !== json && parseSave(prev)) store.setItem(BAK_KEY, prev);
   } catch {
-    /* storage full or blocked: the game goes on */
+    /* no room for the backup */
+  }
+  try {
+    store.setItem(SAVE_KEY, json);
+  } catch {
+    try {
+      store.removeItem?.(BAK_KEY);
+      store.setItem(SAVE_KEY, json);
+    } catch {
+      /* storage full or blocked: the game goes on */
+    }
   }
 }
 

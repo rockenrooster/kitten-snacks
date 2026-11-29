@@ -658,6 +658,29 @@ the left edge (`#top` in game.css: `justify-content: flex-start`), so it ends ab
 right, is in the clear in all five worlds, her head turned or not. The Playroom's bar (the same element) moves left
 too; Mama lies lower on screen there and was never under it. Checked on the emulator in each world and the Playroom.
 
+## Review and audit (2026-11-28, build 34)
+
+Owner: "Do a few review and audit loops and fix critical and high issues". Two passes over builds 28 to 33 (read by
+hand, no subagents), then the tests, the stage probe on 20 levels with wins, and the emulator.
+
+- **Critical: photos could stop the save being written.** The twelve photos (and, since build 31, each decorated
+  photo's first self) were kept inside the save, and the save is stored twice (it and its backup). Measured on the
+  emulator: a save with twelve photos is 3.5 MB and its backup no longer fits the WebView's storage; the old
+  `writeSave` gave up on the save itself when the backup failed, so progress silently stopped being kept (and once,
+  after a forced stop near the limit, the storage came back empty). Now photos live under their own key
+  (`crumbkins.photos.v1`, one copy, at most 2.4 MB: past it the oldest decorated photo lets go of its first self, then
+  the oldest photo goes); an old save's photos move there at start; `writeSave` writes the save even when there is no
+  room for the backup, and lets the backup go when the save itself does not fit. Checked on the emulator with an old
+  3.5 MB save: after the update the save is 314 characters, the backup too, ten photos kept, the save written again.
+- **High: a basket or a box could be put down over a milk bowl or the music box**; taking it away cleared the bowl's
+  cells and kittens walked into it. Now refused (a test). A box's footprint on the table is square, as drawn.
+- Medium and small: a new level makes the butterfly leave the last board's spot; a win card with several reward lines
+  scrolls on small screens; leaving the Playroom stops the music box too, and one stopped and wound again at once
+  plays again; sets completed later bring their basket colours (now ones the Playroom did not have) to a room already
+  open; a decorated photo is saved at the photos' own quality.
+- Checked: `npm test` (65, two new), `bonk_probe` every 25th level with wins (no kitten vanishing, hidden, stale or
+  jumping; all won), the emulator (the move of an old save's photos; every world and the Playroom).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

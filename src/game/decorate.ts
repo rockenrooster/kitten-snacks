@@ -763,7 +763,7 @@ export class Decorator {
   /** The photo as it is now, a JPEG data URL. */
   bake(): string {
     this.draw();
-    return this.canvas.toDataURL('image/jpeg', 0.86);
+    return this.canvas.toDataURL('image/jpeg', 0.82);
   }
 
   private at(e: PointerEvent): [number, number] {

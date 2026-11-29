@@ -52,6 +52,27 @@ test('a broken save falls back to the backup, then to a fresh game, without an e
   assert.deepEqual(loadSave(null), freshSave());
 });
 
+// Review, 2026-11-28: a full storage must never keep the save itself from being written (photos once filled it).
+test('a full storage: no room for the backup, the save is still written; no room for the save, the backup makes way', () => {
+  const s = freshSave();
+  s.jar = 3;
+  // the backup cannot be written: the save still is
+  const data = new Map<string, string>([[SAVE_KEY, JSON.stringify(freshSave())]]);
+  const noBak = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { if (k === BAK_KEY) throw new Error('quota'); data.set(k, v); } };
+  writeSave(noBak, s);
+  assert.equal(parseSave(data.get(SAVE_KEY))?.jar, 3);
+  // only room for one of the two: the backup is let go and the save written
+  const full = new Map<string, string>([[SAVE_KEY, JSON.stringify(freshSave())], [BAK_KEY, 'x'.repeat(10)]]);
+  const tight = {
+    getItem: (k: string) => full.get(k) ?? null,
+    setItem: (k: string, v: string) => { if (k === SAVE_KEY && full.has(BAK_KEY)) throw new Error('quota'); if (k !== BAK_KEY) full.set(k, v); },
+    removeItem: (k: string) => full.delete(k),
+  };
+  s.jar = 4;
+  writeSave(tight, s);
+  assert.equal(parseSave(full.get(SAVE_KEY))?.jar, 4);
+});
+
 test('stars pay treats once; a full jar pays boosters in the cycle Rewind, Cushion, Whistle', () => {
   const s = freshSave();
   let r = recordWin(s, 1, 2, 1, 500);

@@ -56,6 +56,11 @@ const KITTEN_NAMES = ['Mochi', 'Biscuit', 'Pudding', 'Peaches', 'Bean', 'Muffin'
   'Truffle', 'Mittens', 'Socks', 'Whiskers', 'Toffee', 'Bubbles', 'Sugar', 'Cinnamon', 'Gumdrop', 'Peanut', 'Snowball', 'Sunny', 'Bramble'];
 /** the most photos kept */
 const PHOTOS = 12;
+/** the photos' own key (not in the save: they are large), and the most room they may take, in characters */
+const PHOTO_KEY = 'crumbkins.photos.v1';
+const PHOTO_ROOM = 2_400_000;
+/** a photo of the album: when, the JPEG; a decorated one keeps its first self and its decoration */
+type Photo = { at: number; data: string; orig?: string; deco?: Deco };
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 /** dress-up kinds 1..12 (src/assets/art/dress.ts) */
 const DRESSES: { kind: number; icon: IconName; label: string }[] = [
@@ -181,6 +186,8 @@ class App {
   }
 
   constructor() {
+    // photos kept in an old save move to their own key now, before the save is written again
+    this.photos();
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
     const forced = params.get('tier') as Tier | null;
     const setting = this.save.settings.tier;
@@ -354,11 +361,14 @@ class App {
       this.room.cap = cap;
       if (this.room.count > cap) this.room.setCount(cap);
     }
+    // the worlds' sets complete: their basket colours and bowl glazes join the room's (docs/13 phase 5)
+    const sets = worldsDone(this.save);
+    const setColours = { basketColours: sets.map((w) => [12, 4, 2, 1, 9][w - 1]), bowlColours: sets.map((w) => 3 + w) };
+    this.room?.setColours(setColours.basketColours, setColours.bowlColours);
     if (!this.room) {
       const saved = (this.save.room as { count?: number } | undefined)?.count;
       // kittens bigger than in a level's big pictures (0.5 kh there): this is where they are looked at
-      const sets = worldsDone(this.save);
-      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0, favourites: FAVS.length, basketColours: sets.map((w) => [2, 4, 6, 7, 1][w - 1]), bowlColours: sets.map((w) => 3 + w) });
+      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0, favourites: FAVS.length, ...setColours });
       // the baskets and bowls where they were left (before the kittens, who then come in round them)
       const things = (this.save.room as { things?: unknown } | undefined)?.things;
       if (things) this.room.thingsFrom(things);
@@ -389,6 +399,7 @@ class App {
     this.rp = null;
     clearInterval(this.roomRepeat);
     this.audio.stop('sfx.musicbox');
+    if (this.room?.music) this.room.music.playAt = -Infinity;
     this.stage.hideRoom();
     html($('screen'), '');
     this.saveRoom(true);
@@ -810,10 +821,74 @@ class App {
     for (let i = n; i < box.children.length; i++) (box.children[i] as HTMLElement).style.display = 'none';
   }
 
-  /** The photos kept in the game (newest last), as JPEG data URLs; a decorated one keeps its first self and its decoration. */
-  photos(): { at: number; data: string; orig?: string; deco?: Deco }[] {
-    const p = this.save.photos as { at: number; data: string; orig?: string; deco?: Deco }[] | undefined;
-    return Array.isArray(p) ? p : [];
+  private photoList: Photo[] | null = null;
+
+  /**
+   * The photos kept in the game (newest last). They live under their own key, not in the save (which is written
+   * twice, the save and its backup): the save must never fail to be written because of them. Photos from before are
+   * moved out of the save the first time.
+   */
+  photos(): Photo[] {
+    if (this.photoList) return this.photoList;
+    const ok = (p: unknown): p is Photo => !!p && typeof (p as Photo).data === 'string' && Number.isFinite((p as Photo).at);
+    let list: Photo[] = [];
+    try {
+      const raw = JSON.parse(this.store?.getItem(PHOTO_KEY) ?? '[]') as unknown;
+      if (Array.isArray(raw)) list = raw.filter(ok);
+    } catch {
+      list = [];
+    }
+    const old = this.save.photos;
+    if (Array.isArray(old)) {
+      for (const p of old) if (ok(p) && !list.some((q) => q.at === p.at)) list.push(p);
+      list.sort((a, b) => a.at - b.at);
+      list = list.slice(-PHOTOS);
+      // the save without them, over the backup too (it held them as well), then the photos under their own key
+      delete this.save.photos;
+      try {
+        const json = JSON.stringify(this.save);
+        this.store?.setItem(SAVE_KEY, json);
+        this.store?.setItem(BAK_KEY, json);
+      } catch {
+        /* written again at the next persist */
+      }
+      this.photoList = list;
+      this.keepPhotos();
+    }
+    this.photoList = list;
+    return list;
+  }
+
+  /** The photos changed: kept under their own key, in their room (see keepPhotos). */
+  setPhotos(list: Photo[]): void {
+    this.photoList = list;
+    this.keepPhotos();
+  }
+
+  /**
+   * Writes the photos. Past their room (or when the storage is full): first the oldest decorated photo lets go of its
+   * first self (it stays as decorated), then the oldest photo goes, until they fit.
+   */
+  private keepPhotos(): void {
+    const list = this.photoList;
+    if (!list || !this.store) return;
+    for (;;) {
+      const json = JSON.stringify(list);
+      if (json.length <= PHOTO_ROOM) {
+        try {
+          this.store.setItem(PHOTO_KEY, json);
+          return;
+        } catch {
+          /* the storage is full: make room as below */
+        }
+      }
+      const old = list.find((p) => p.orig);
+      if (old) {
+        delete old.orig;
+        delete old.deco;
+      } else if (list.length) list.shift();
+      else return;
+    }
   }
 
   /** Click: a flash, a shutter, the picture into the album (the oldest goes past twelve). */
@@ -825,9 +900,7 @@ class App {
     this.audio.play('sfx.reveal');
     this.haptics.pulse(12);
     this.stage.snapshot((data) => {
-      const list = this.photos().concat([{ at: Date.now(), data }]).slice(-PHOTOS);
-      this.save.photos = list;
-      this.persist();
+      this.setPhotos(this.photos().concat([{ at: Date.now(), data }]).slice(-PHOTOS));
       if (this.screen === 'room' && (this.roomTool === 'hand' || !this.roomTrayOpen)) this.photoThumb();
     });
   }
@@ -863,8 +936,7 @@ class App {
       else if (a === 'grid') this.albumCard();
       else if (a === 'deco') this.decorateCard(show);
       else if (a === 'del') {
-        this.save.photos = list.filter((_, i) => i !== show);
-        this.persist();
+        this.setPhotos(list.filter((_, i) => i !== show));
         this.albumCard();
         if (this.screen === 'room') this.roomTray();
       } else if (a === 'close') this.closeCard();
@@ -922,8 +994,7 @@ class App {
               p.data = ed.bake();
               p.deco = ed.deco;
             }
-            this.save.photos = list;
-            this.persist();
+            this.setPhotos(list);
           }
           this.audio.play('sfx.shimmer');
           this.albumCard(show);

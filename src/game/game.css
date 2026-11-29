@@ -60,7 +60,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 #cards .ck-scrim { position: absolute; inset: 0; pointer-events: auto; }
 .card-wrap { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 0 12px calc(var(--ck-unit) * 1.2 + env(safe-area-inset-bottom)); transform: translateY(110%); transition: transform 0.26s var(--ck-ease); pointer-events: none; }
 .card-wrap.is-open { transform: translateY(0); }
-.card-wrap .ck-card { width: min(100%, 420px); text-align: center; pointer-events: auto; box-sizing: border-box; }
+.card-wrap .ck-card { width: min(100%, 420px); text-align: center; pointer-events: auto; box-sizing: border-box; max-height: 88vh; overflow-y: auto; overflow-x: hidden; }
 .card-wrap .ck-sheet { width: min(100%, 460px); pointer-events: auto; box-sizing: border-box; max-height: 82vh; overflow-y: auto; overflow-x: hidden; touch-action: pan-y; }
 .card-title { margin: 0 0 calc(var(--ck-unit) * 0.5); font-size: calc(var(--ck-unit) * 1.25); }
 .row { display: flex; gap: calc(var(--ck-unit) * 0.6); justify-content: center; align-items: center; flex-wrap: wrap; margin: calc(var(--ck-unit) * 0.6) 0; }

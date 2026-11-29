@@ -481,6 +481,10 @@ test('music box: a tap winds it and kittens near by come to listen; it runs down
   assert.equal(r.toggleMusic(0, -2), 'off');
   assert.equal(r.toggleMusic(3, 1), 'placed');
   assert.ok(Math.abs(r.music!.x - 3) < 0.01, 'it did not move');
+  // review: a basket never goes down over the music box or a milk bowl (taking it away would clear their cells)
+  assert.equal(r.toggleBasket(3.4, 1), false, 'a basket over the music box');
+  assert.equal(r.toggleBowl(-3, 1), 'placed');
+  assert.equal(r.toggleBasket(-2.6, 1.2, true), false, 'a box over a milk bowl');
   const r2 = room(4);
   r2.thingsFrom(JSON.parse(JSON.stringify(r.things())));
   assert.ok(r2.music && Math.abs(r2.music.x - r.music!.x) < 0.01 && !r2.musicOn, 'not back from the save, silent');

@@ -935,6 +935,12 @@ export class Room {
     this.events.length = quiet; // they were there already: no landing
   }
 
+  /** The worlds' sets complete: their basket colours and bowl glazes join the rotation (for the next ones put down). */
+  setColours(baskets: number[], bowls: number[]): void {
+    this.basketColours = [...BASKET_COLOURS, ...baskets];
+    this.bowlColours = [0, 1, 2, 3, ...bowls];
+  }
+
   /** The snack p loves (an index into main.ts FAVS; -1: none), fixed by its place in the pool. */
   favourite(p: Pet): number {
     return this.favCount ? (p.slot * 7 + 3) % this.favCount : -1;
@@ -1058,10 +1064,14 @@ export class Room {
     for (let i = 0; i < this.grid.length; i++) {
       const cx = this.cellX(i % this.w);
       const cz = this.cellZ(Math.floor(i / this.w));
-      if (Math.abs(cx - x) > R || Math.abs(cz - z) > R || Math.hypot(cx - x, cz - z) > R) continue;
+      // a basket is round; a box is square (its corners are table it stands on too)
+      if (Math.abs(cx - x) > R || Math.abs(cz - z) > R || (!box && Math.hypot(cx - x, cz - z) > R)) continue;
       if (this.grid[i] && this.grid[i] !== '#') return false; // on food
       cells.push(i);
     }
+    // never over a milk bowl or the music box (their cells are '#' too: taking the basket away would clear them)
+    for (const w of this.bowls) if (Math.hypot(w.x - x, w.z - z) < BASKET_R + BOWL_R) return false;
+    if (this.music && Math.hypot(this.music.x - x, this.music.z - z) < BASKET_R + MUSIC_R) return false;
     // on another basket: that one goes first (a basket moved by tapping beside it)
     for (const o of this.baskets.slice()) if (Math.hypot(o.x - x, o.z - z) < BASKET_R * 2) this.removeBasket(o);
     if (this.baskets.length >= 3) this.removeBasket(this.baskets[0]);

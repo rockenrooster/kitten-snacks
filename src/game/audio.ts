@@ -158,6 +158,7 @@ export class AudioEngine {
     }
     this.lastSrc.delete(id);
     this.playing.set(id, []);
+    this.lastStart.delete(id); // wound again at once: it plays again
   }
 
   /** Play a sound id. Respects its voice limits; returns false when skipped. */

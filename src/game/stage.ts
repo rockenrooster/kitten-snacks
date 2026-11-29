@@ -527,6 +527,8 @@ export class Stage {
     this.levelBlocks = Math.max(1, level.rows.join('').replace(/\./g, '').length);
     this.tagAt = new WeakMap();
     this.cushionKey.length = 0;
+    // the butterfly lets go of the last board's spot
+    this.fly.startle(this.time);
     this.peekLane = -1;
     this.sad = -1;
     this.dim = 0;
