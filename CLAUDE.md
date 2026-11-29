@@ -23,7 +23,8 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | Dev server, port 8094, all interfaces | `npm run dev` |
 | The finished web app on port 8094 (what `run.cmd` starts; the owner plays this) | `npm run serve` |
 | The game / the asset lab | `http://<PC LAN address>:8094/` and `/lab.html` |
-| Regenerate levels (`--only L137`, `--all`, `--check`; `--all` takes about 8 minutes on 4 workers) | `npm run levels` |
+| Regenerate levels (`--only L137`, `--all`, `--check`; `--all` takes about 19 minutes on 4 workers) | `npm run levels` |
+| The sixty daily treats (`campaign.ts buildDaily` into `daily.json` and `docs/img/daily_sheet.png`, about 70 s) | `node tools/levelgen.ts --daily --all` |
 | Bake audio into `public/audio` (needs ffmpeg, which is installed; about 35 s) | `npm run audio` |
 | Type check | `npm run typecheck` |
 | Production build | `npm run build` |
@@ -77,8 +78,8 @@ imports with the `.ts` extension.
 - `src/sim` imports nothing outside itself and uses no clock and no `Math.random`. `src/assets` imports three.js and
   never `src/game`. `src/game` imports both.
 - Asset ids (`src/assets/registry.ts`) are never renamed. `src/lab/beauty.ts` shows how to stage a level with the kit.
-- 500 levels in 25 chapters (five worlds taking turns), built by `src/assets/levels/campaign.ts` from the 140 hand-drawn
-  pictures in `pictures.ts` (100) and `pictures_more.ts` (40, shown from chapter 6 on); the game reads only `levels.json`. The last five must keep exactly one winning order
+- 500 levels in 25 chapters (five worlds taking turns), plus 60 daily treats (`daily.json`, numbers 10001..), built by `src/assets/levels/campaign.ts` from the 140 hand-drawn
+  pictures in `pictures.ts` (100) and `pictures_more.ts` (40, shown from chapter 6 on); the game reads only `levels.json` and `daily.json`. The last five must keep exactly one winning order
   (`unique: true`; `npm test` proves it).
 - A change in the behaviour of `src/sim/rules.ts` needs `npm run levels -- --all` and a note in `docs/PROGRESS.md`.
 - Shaders: GLSL ES 3.00; no variable-indexed arrays in fragment shaders; no loops with non-constant bounds.

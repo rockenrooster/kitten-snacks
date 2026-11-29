@@ -6,7 +6,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 #ui button, #ui input, #ui .hit { pointer-events: auto; }
 
 /* ---- level HUD ---- */
-#top { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: center; align-items: center; gap: calc(var(--ck-unit) * 0.5); padding: calc(var(--ck-unit) * 0.6 + env(safe-area-inset-top)) calc(var(--ck-unit) * 0.8) 0; }
+#top { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: flex-start; align-items: center; gap: calc(var(--ck-unit) * 0.5); padding: calc(var(--ck-unit) * 0.6 + env(safe-area-inset-top)) calc(var(--ck-unit) * 0.8) 0; }
 #top .ck-pill { font-size: calc(var(--ck-unit) * 0.95); }
 #top .ck-pill.hard { background: linear-gradient(180deg, #ffe0ec, #ffc8dc); }
 #top .lent { color: var(--ck-mint-deep); }

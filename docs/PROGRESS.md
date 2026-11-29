@@ -650,6 +650,14 @@ Phase 5 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`; the rules in `src/game/collection
   daily levels win, day and streak), `node tools/levelgen.ts --check` (the campaign unchanged by the refactor: all 500
   pass), the emulator (title, map chips, album 20/28 with silhouettes, a daily win card, the tray with earned stickers).
 
+## The top bar moves left (2026-11-28, build 33)
+
+Owner: "We may need to move UI elements so that we can see Mama better". A level's top bar (pause, the level's
+number, the cushions) sat in the middle and covered Mama's head whenever she turned to the board. It now starts at
+the left edge (`#top` in game.css: `justify-content: flex-start`), so it ends about halfway across and Mama, top
+right, is in the clear in all five worlds, her head turned or not. The Playroom's bar (the same element) moves left
+too; Mama lies lower on screen there and was never under it. Checked on the emulator in each world and the Playroom.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
