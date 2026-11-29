@@ -162,6 +162,38 @@ export const SFX: Recipe[] = [
     }
     return o;
   } },
+  // The music box's lullaby (docs/13 phase 3): an original little waltz plucked on a steel comb, eight bars in C at 104,
+  // the bass on the first beat and a soft inner note on the second, slowing as the spring runs down in the last two
+  // bars, a last twinkle on top; about 15 s with its ring.
+  { id: 'sfx.musicbox', count: 1, bus: 'sfx', db: -21, poly: 1, gapMs: 500, render: () => {
+    const beat = 60 / 104;
+    const tine = (o: Buf, n: number, at: number, a: number) => {
+      modal(o, midi(n), [[1, 1, 1.1], [2, 0.1, 0.3], [5.95, 0.2, 0.1], [9.1, 0.06, 0.05]], at, a, 0.0015);
+      const c = buf(0.01);
+      noise(c, { dur: 0.003, amp: (x) => Math.exp(-x * 900), seed: n * 7 + Math.round(at * 100) });
+      mix(o, biquad(c, 'hp', 6000, 0.7), 0.05 * a, at);
+    };
+    const MEL = [[79, 84, 88], [86, 0, 84], [81, 84, 89], [88, 0, 0], [88, 86, 84], [83, 0, 79], [81, 83, 86], [84, 0, 0]];
+    const BASS = [72, 67, 65, 72, 69, 64, 65, 60];
+    const MID = [76, 74, 72, 79, 76, 71, 69, 76];
+    const o = buf(18);
+    const r = rng(77);
+    let t = 0.05;
+    for (let bar = 0; bar < 8; bar++) {
+      const slow = bar === 6 ? 1.1 : bar === 7 ? 1.3 : 1;
+      for (let b = 0; b < 3; b++) {
+        const at = t + (r() - 0.5) * 0.012;
+        const m = MEL[bar][b];
+        if (m) tine(o, m, at, 0.85 + r() * 0.15);
+        if (b === 0) tine(o, BASS[bar], at + 0.004, 0.6);
+        if (b === 1) tine(o, MID[bar], at + 0.006, 0.32);
+        if (bar === 6 && b === 2) tine(o, 67, at + 0.004, 0.45);
+        t += beat * slow;
+      }
+    }
+    tine(o, 96, t - beat * 1.2, 0.3);
+    return reverb(o, 0.22, 0.8, 0.5);
+  } },
 ];
 
 export { gain };

@@ -23,7 +23,7 @@ import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, ZOOM_SPIN, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
 import type { LevelData } from './levels.ts';
-import { BALL_MOUSE, BOWL_R, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
+import { BALL_MOUSE, BOWL_R, LULLABY, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
 
 /** the milk bowls' glazes: pink, mint, sky, butter */
 const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c];
@@ -207,6 +207,10 @@ export class Stage {
   private camFx = 0;
   private camFz = LAYOUT.pictureZ + 0.9;
   private wandFxAt = 0;
+  /** the music box: its crank's and its dancer's turn, when the last note rose */
+  private musicCrank = 0;
+  private musicSpin = 0;
+  private noteAt = 0;
   private badges!: Badges;
   vfx!: Vfx;
 
@@ -2407,6 +2411,8 @@ export class Stage {
     this.toys.bubbles = 0;
     this.toys.bowls = 0;
     this.toys.mouse = false;
+    this.toys.boxes = 0;
+    this.toys.music = false;
 
     if (lv && ctrl && dir && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam')) {
       const lanes = lv.lanes.length;
@@ -2582,11 +2588,32 @@ export class Stage {
       nk = this.roomScene(nk);
       // the room's baskets: a bounce when one lands, a little one when a kitten lands in it
       const rt = this.playroom.time;
+      let nx = 0;
       for (const b of this.playroom.baskets) {
         const u = rt - b.at;
         const w = rt - b.bumpAt;
         const squash = 1 + (u < 1.5 ? 0.2 * Math.exp(-6 * u) * Math.cos(14 * u) : 0) + (w < 1 ? 0.07 * Math.exp(-8 * w) * Math.cos(16 * w) : 0);
-        this.baskets.set(nb++, b.x, 0, b.z, b.color, squash);
+        // a cardboard box (docs/13 phase 3): drops in with a pop, a wobble when a kitten lands in it
+        if (b.box) this.toys.setBox(nx++, b.x, b.z, 0, squash, backOut(u / 0.3));
+        else this.baskets.set(nb++, b.x, 0, b.z, b.color, squash);
+      }
+      this.toys.boxes = nx;
+      const m = this.playroom.music;
+      if (m) {
+        // the music box: while it plays the crank turns and the dancer spins, both slowing as the spring runs down at
+        // the end; notes rise from it
+        const u = rt - m.at;
+        const on = this.playroom.musicOn;
+        const left = on ? Math.min(1, (LULLABY - (rt - m.playAt)) / 3) : 0;
+        this.musicCrank += dt * 3.2 * left;
+        this.musicSpin += dt * 1.9 * left;
+        const squash = 1 + (u < 1.2 ? 0.16 * Math.exp(-6 * u) * Math.cos(15 * u) : 0) + (on ? 0.012 * Math.sin(rt * 10.7) : 0);
+        this.toys.setMusic(m.x, m.z, 0, squash, 1.35 * backOut(u / 0.3), this.musicCrank, this.musicSpin);
+        this.toys.music = true;
+        if (on && !this.reducedMotion && this.time - this.noteAt > 0.62) {
+          this.noteAt = this.time;
+          this.fxAt('fx.note', m.x + (Math.random() - 0.5) * 0.5, 0.75, m.z, [0xff8fbd, 0xffd27a, 0x9fd8ff, 0xc4a6ff][Math.floor(this.time * 1.6) % 4], 0.7);
+        }
       }
     } else if (this.mode === 'title' || this.mode === 'album') {
       if (this.mode === 'title') this.baskets.set(nb++, 0, 0, TITLE_Z, 10, 1 + 0.02 * Math.sin(this.time * 1.3), 2.6);
@@ -3583,6 +3610,8 @@ export class Stage {
       cs.y = p.y;
       cs.z = p.z;
       cs.yaw = p.yaw;
+      // listening to the music box: a slow sway, side to side (a dozer is still)
+      if (p.act === 'listen' && p.clip !== 'doze' && !this.reducedMotion) cs.yaw += 0.17 * Math.sin(room.time * 2.35 + p.id * 1.3);
       cs.scale = kh;
       cs.color = p.color;
       cs.dress = p.dress;

@@ -428,6 +428,65 @@ test('baskets and bowls come back from the save where they were, in their colour
   r2.thingsFrom(null);
 });
 
+// docs/13_PLAN_ALIVE_AND_EXTRAS.md, phase 3: two new toys.
+test('cardboard box: kittens hop in and sit low (heads over the walls), and now and then one pounces out at a kitten going by', () => {
+  const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 6 });
+  r.setCount(14, true);
+  run(r, 2, false);
+  assert.equal(r.toggleBasket(0, -2, true), 'placed');
+  const b = r.baskets[0];
+  assert.ok(b.box && b.seats.length === 4, 'not a box of four');
+  let most = 0;
+  let pounces = 0;
+  const was = new Map<number, string>();
+  for (let s = 0; s < 90; s++) {
+    for (let i = 0; i < 60; i++) {
+      r.update(1 / 60);
+      r.events.length = 0;
+      for (const p of r.kittens) {
+        if (p.act === 'hopout' && p.clip === 'pounce' && was.get(p.id) === 'inbasket') pounces++;
+        was.set(p.id, p.act);
+      }
+    }
+    const inIt = r.kittens.filter((p) => p.act === 'inbasket');
+    most = Math.max(most, inIt.length);
+    for (const p of inIt) assert.ok(Math.abs(p.x - b.x) < 0.5 && Math.abs(p.z - b.z) < 0.5 && p.y < 0.1, 'a kitten in the box is not sitting low on a seat');
+  }
+  assert.ok(most >= 2, `only ${most} kittens hopped in`);
+  assert.ok(pounces >= 1, 'nobody pounced out of the box');
+  const r2 = room(4);
+  r2.thingsFrom(JSON.parse(JSON.stringify(r.things())));
+  assert.ok(r2.baskets.length === 1 && r2.baskets[0].box, 'the box did not come back from the save as a box');
+});
+
+test('music box: a tap winds it and kittens near by come to listen; it runs down by itself, a tap stops it, a tap elsewhere moves it', () => {
+  const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 9 });
+  r.setCount(16, true);
+  run(r, 2, false);
+  assert.equal(r.toggleMusic(0, -2), 'placed');
+  assert.equal(r.toggleMusic(0, -2), 'on');
+  assert.ok(r.musicOn);
+  let most = 0;
+  for (let s = 0; s < 10; s++) {
+    const a = run(r, 1);
+    assert.equal(a.inside, 0, 'a kitten stood in the music box');
+    const ls = r.kittens.filter((p) => p.act === 'listen');
+    most = Math.max(most, ls.length);
+    for (const p of ls) assert.ok(Math.hypot(p.x, p.z + 2) < 4.6, 'a listener far from the music box');
+  }
+  assert.ok(most >= 3, `only ${most} came to listen`);
+  run(r, 6, false);
+  assert.ok(!r.musicOn, 'still playing after its lullaby');
+  assert.equal(r.toggleMusic(0, -2), 'on');
+  assert.equal(r.toggleMusic(0, -2), 'off');
+  assert.equal(r.toggleMusic(3, 1), 'placed');
+  assert.ok(Math.abs(r.music!.x - 3) < 0.01, 'it did not move');
+  const r2 = room(4);
+  r2.thingsFrom(JSON.parse(JSON.stringify(r.things())));
+  assert.ok(r2.music && Math.abs(r2.music.x - r.music!.x) < 0.01 && !r2.musicOn, 'not back from the save, silent');
+  assert.equal(r2.events.filter((e) => e.type === 'music').length, 0, 'a landing on load');
+});
+
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {
   const r = room(300);
   r.dropSnack(food('Birthday cake').rows, food('Birthday cake').materials, 0, -2);

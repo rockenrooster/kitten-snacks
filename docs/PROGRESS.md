@@ -591,6 +591,25 @@ level (1.8 s, fading; names on top of one another go up a line). The win's kitte
 run in from the sides are pool kittens too. With no Playroom save nobody is dressed or named. Checked:
 `tests/yourkittens.test.ts` (new), the emulator (outfits in the lanes and the heap, names stacking as three come out).
 
+## Two Playroom toys: a cardboard box and a music box (2026-11-28, build 30)
+
+Phase 3 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`. Both in the Toys tray, both saved with the room.
+
+- **Cardboard box** (a kind of basket: `RoomBasket.box`; toys.ts `buildBox`): 1.6 across, 0.4 high, four flaps
+  leaning out by different amounts, tape on two, a pink paw print on the front. Four kittens sit two by two on its
+  floor (`BOX_FLOOR`), only their heads over the walls: they knead, look up wide-eyed, sit, now and then doze. A
+  kitten in it looks out every 1.2 to 2.4 s; one going by (within 2.2) is pounced on 40% of the time: out in one
+  `pounce`, the other hops, wide-eyed, a heart and a chirp. A tap on the box takes it away, as with a basket.
+- **Music box** (`Room.music`, `toggleMusic`; toys.ts `buildMusicBox`): wood with a gold band and feet, the lid open
+  (pink velvet), a gold crank on its right, and on a post a little white kitten in a pink tutu. A tap on it winds it
+  (the ratchet, then the lullaby `sfx.musicbox`: an original eight-bar waltz on a steel comb, slowing as the spring
+  runs down, 15 s); the crank turns and the dancer spins, notes rise; every half second an idle kitten within 4.2
+  comes to listen (faces it and sways, kneads, or dozes off with a Z). A tap while it plays stops it (the sound fades
+  out: `AudioEngine.stop`); a tap elsewhere moves it.
+- Checked: two new tests in `tests/playroom.test.ts` (kittens sit low in the box and one pounces out; listeners come,
+  it runs down, stops, moves, comes back from the save), the emulator (both toys at the room camera and up close).
+  Not heard: the lullaby (baked and measured only).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

@@ -142,6 +142,24 @@ export class AudioEngine {
     for (const f of s.files) void this.fetchBuffer(f);
   }
 
+  /** the last start of each id: its source and gain (for stop) */
+  private lastSrc = new Map<string, { src: AudioBufferSourceNode; g: GainNode }>();
+
+  /** Stop the last start of a sound id (the music box's lullaby), fading over `fade` seconds. */
+  stop(id: string, fade = 0.12): void {
+    const n = this.lastSrc.get(id);
+    if (!n || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    n.g.gain.setTargetAtTime(0, t, fade / 3);
+    try {
+      n.src.stop(t + fade);
+    } catch {
+      /* already stopped */
+    }
+    this.lastSrc.delete(id);
+    this.playing.set(id, []);
+  }
+
   /** Play a sound id. Respects its voice limits; returns false when skipped. */
   play(id: string, o: PlayOpts = {}): boolean {
     const ctx = this.ctx;
@@ -188,6 +206,7 @@ export class AudioEngine {
     g.gain.value = gain;
     src.connect(g).connect(this.bus[s.bus]);
     src.start(now);
+    this.lastSrc.set(id, { src, g });
     const end = now + buf.duration / (2 ** (semi / 12));
     live.push(end);
     this.playing.set(id, live);

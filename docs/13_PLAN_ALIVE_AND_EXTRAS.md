@@ -57,7 +57,7 @@ clip, the butterfly's landing on her nose.
 - Kittens in the win's zoomies and heap keep their outfits.
 - Check: a headless level run counting dressed kittens drawn; emulator shots.
 
-## Phase 3 — Two Playroom toys
+## Phase 3 — Two Playroom toys (done 2026-11-28, build 30; see PROGRESS.md)
 
 - **Cardboard box** (toy tray): like a basket, square, with open flaps; kittens hop in, sit with only their heads
   showing, peek over the edge, and now and then one pounces out at a kitten walking by. Saved with the room.

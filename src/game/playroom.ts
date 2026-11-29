@@ -23,7 +23,8 @@ export const TUMMY = 8;
 export type Act =
   | 'enter' | 'wander' | 'rest' | 'sleep' | 'notice' | 'seek' | 'eat' | 'queue' | 'full' | 'pet' | 'want' | 'hop'
   | 'zoom' | 'held' | 'drop' | 'bonk' | 'cuddle' | 'chase' | 'flee' | 'bat' | 'wand' | 'puzzled' | 'napgo' | 'nap'
-  | 'wake' | 'leave' | 'bubble' | 'tobasket' | 'hopin' | 'inbasket' | 'hopout' | 'tomilk' | 'drink' | 'naphop' | 'hopoff';
+  | 'wake' | 'leave' | 'bubble' | 'tobasket' | 'hopin' | 'inbasket' | 'hopout' | 'tomilk' | 'drink' | 'naphop' | 'hopoff'
+  | 'listen';
 
 /** A kitten of the room. */
 export interface Pet {
@@ -78,6 +79,8 @@ export interface Pet {
   stillZ: number;
   stillAt: number;
   waitAt: number;
+  /** in a box: when it next looks for someone going by to pounce at */
+  peekAt: number;
   /** the clip it is leaving (cross-fading from, its start time) and when and how long the fade (the stage draws it) */
   fromClip: string;
   fromAt: number;
@@ -111,9 +114,14 @@ export interface Pet {
   gone: boolean;
 }
 
-/** A basket on the table (the game's own): up to five kittens hop in for a snooze. Seats hold kitten ids, -1 free. */
+/**
+ * A basket on the table (the game's own): up to five kittens hop in for a snooze. Seats hold kitten ids, -1 free. Or
+ * a cardboard box (`box`): four sit low inside, only their heads over the walls, peeking, and pounce out at a kitten
+ * going by.
+ */
 export interface RoomBasket {
   id: number;
+  box: boolean;
   x: number;
   z: number;
   /** a FLAVOURS colour id */
@@ -128,6 +136,22 @@ export interface RoomBasket {
 export const BASKET_R = 0.9;
 const BASKET_FLOOR = 0.3;
 const BASKET_SEATS = 5;
+/** the cardboard box: its floor (kittens sit on it, their heads over its 0.4 walls; toys.ts draws it 1.6 across), seats */
+export const BOX_FLOOR = 0.04;
+const BOX_SEATS = 4;
+/** the music box: how long one winding plays (the lullaby, sfx.musicbox), its radius on the table, how far it is heard */
+export const LULLABY = 15;
+export const MUSIC_R = 0.75;
+const MUSIC_HEARD = 4.2;
+
+/** The music box on the table (one): where, when it landed, when its lullaby began (-Infinity: silent). */
+export interface RoomMusic {
+  x: number;
+  z: number;
+  at: number;
+  playAt: number;
+  cells: number[];
+}
 const BASKET_COLOURS = [8, 5, 3, 6, 7, 10];
 
 /** A bowl of milk on the table: up to five kittens lap round it; milk 1 full .. 0 empty. Seats hold kitten ids. */
@@ -225,7 +249,9 @@ export type RoomEvent =
   /** a bubble popped (by a kitten: `batted`) */
   | { type: 'bubble'; x: number; y: number; z: number; batted: boolean }
   /** a kitten put something on (kind 0: took it off) */
-  | { type: 'dress'; x: number; z: number; kind: number };
+  | { type: 'dress'; x: number; z: number; kind: number }
+  /** the music box: put down (placed), wound and playing (on), stopped (off: a tap, or it ran down) */
+  | { type: 'music'; x: number; z: number; what: 'placed' | 'on' | 'off' };
 
 /** A seeded generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -302,6 +328,8 @@ export class Room {
   /** reduced motion: no stampede (they come at a trot), no zoomies (a hop instead) */
   calm = false;
   wand: { x: number; z: number } | null = null;
+  music: RoomMusic | null = null;
+  private musicAt = 0;
   napping = false;
   /** where the nap pile lies and when nap time began (the camera eases in on it) */
   napX = 0;
@@ -729,7 +757,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, slot, color: this.colours[slot % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, peekAt: 0, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -855,21 +883,31 @@ export class Room {
   }
 
   /** The baskets and bowls, for the save (x, z and id each, so each keeps its colour); and back, quietly, bowls full. */
-  things(): { baskets: number[]; bowls: number[] } {
+  things(): { baskets: number[]; boxes: number[]; bowls: number[]; music: number[] } {
     const r = (v: number) => Math.round(v * 100) / 100;
-    return { baskets: this.baskets.flatMap((b) => [r(b.x), r(b.z), b.id]), bowls: this.bowls.flatMap((w) => [r(w.x), r(w.z), w.id]) };
+    return {
+      baskets: this.baskets.filter((b) => !b.box).flatMap((b) => [r(b.x), r(b.z), b.id]),
+      boxes: this.baskets.filter((b) => b.box).flatMap((b) => [r(b.x), r(b.z), b.id]),
+      bowls: this.bowls.flatMap((w) => [r(w.x), r(w.z), w.id]),
+      music: this.music ? [r(this.music.x), r(this.music.z)] : [],
+    };
   }
   thingsFrom(saved: unknown): void {
     if (!saved || typeof saved !== 'object') return;
-    const s = saved as { baskets?: unknown; bowls?: unknown };
+    const s = saved as { baskets?: unknown; boxes?: unknown; bowls?: unknown; music?: unknown };
     const ok = (a: unknown): number[] => (Array.isArray(a) && a.every((v) => Number.isFinite(v)) ? a.slice(0, 9) : []);
     const b = ok(s.baskets);
+    const x = ok(s.boxes);
     const w = ok(s.bowls);
+    const m = ok(s.music);
     const quiet = this.events.length;
-    for (let i = 0; i + 2 < b.length; i += 3) {
-      this.nextBasket = Math.max(1, b[i + 2] | 0);
-      if (this.toggleBasket(b[i], b[i + 1]) === 'placed') this.baskets[this.baskets.length - 1].at = -10;
+    for (const [list, box] of [[b, false], [x, true]] as const) {
+      for (let i = 0; i + 2 < list.length; i += 3) {
+        this.nextBasket = Math.max(1, list[i + 2] | 0);
+        if (this.toggleBasket(list[i], list[i + 1], box) === 'placed') this.baskets[this.baskets.length - 1].at = -10;
+      }
     }
+    if (m.length >= 2 && this.toggleMusic(m[0], m[1]) === 'placed' && this.music) this.music.at = -10;
     for (let i = 0; i + 2 < w.length; i += 3) {
       this.nextBowl = Math.max(1, w[i + 2] | 0);
       if (this.toggleBowl(w[i], w[i + 1]) === 'placed') this.bowls[this.bowls.length - 1].at = -10;
@@ -900,10 +938,90 @@ export class Room {
     return true;
   }
 
+  // ---- the music box ---------------------------------------------------------------------------------------
+
+  /** Is the lullaby playing? */
+  get musicOn(): boolean {
+    return !!this.music && this.time - this.music.playAt < LULLABY;
+  }
+
+  /**
+   * The music box: a tap on it winds it (the lullaby plays) or stops it; a tap anywhere else puts it there (one box:
+   * it moves). Off food and baskets.
+   */
+  toggleMusic(x: number, z: number): 'placed' | 'on' | 'off' | false {
+    const m = this.music;
+    if (m && Math.hypot(m.x - x, m.z - z) < MUSIC_R + 0.25) {
+      if (this.musicOn) {
+        m.playAt = -Infinity;
+        this.events.push({ type: 'music', x: m.x, z: m.z, what: 'off' });
+        return 'off';
+      }
+      m.playAt = this.time;
+      this.musicAt = this.time;
+      this.events.push({ type: 'music', x: m.x, z: m.z, what: 'on' });
+      return 'on';
+    }
+    x = Math.max(this.minX + MUSIC_R, Math.min(this.maxX - MUSIC_R, x));
+    z = Math.max(this.minZ + MUSIC_R, Math.min(this.maxZ - MUSIC_R, z));
+    const cells: number[] = [];
+    const R = MUSIC_R - this.cell * 0.2;
+    for (let i = 0; i < this.grid.length; i++) {
+      const cx = this.cellX(i % this.w);
+      const cz = this.cellZ(Math.floor(i / this.w));
+      if (Math.abs(cx - x) > R || Math.abs(cz - z) > R || Math.hypot(cx - x, cz - z) > R) continue;
+      if (this.grid[i] && !(m && m.cells.includes(i))) return false; // on food or a basket
+      cells.push(i);
+    }
+    if (m) {
+      for (const i of m.cells) if (this.grid[i] === '#') this.grid[i] = '';
+      if (this.musicOn) this.events.push({ type: 'music', x: m.x, z: m.z, what: 'off' });
+    }
+    for (const i of cells) this.grid[i] = '#';
+    this.music = { x, z, at: this.time, playAt: -Infinity, cells };
+    this.gridVersion++;
+    this.outsideStale = true;
+    for (const p of this.kittens) if (this.underfoot(p)) this.hopOff(p);
+    this.events.push({ type: 'music', x, z, what: 'placed' });
+    return 'placed';
+  }
+
+  /**
+   * While the lullaby plays, every half second one idle kitten near by comes over to listen: it faces the music box
+   * and sways (the stage), kneads, or dozes off. It ran down: a click.
+   */
+  private stepMusic(): void {
+    const m = this.music;
+    if (!m || m.playAt === -Infinity) return;
+    if (!this.musicOn) {
+      m.playAt = -Infinity;
+      this.events.push({ type: 'music', x: m.x, z: m.z, what: 'off' });
+      return;
+    }
+    if (this.time - this.musicAt < 0.5) return;
+    this.musicAt = this.time;
+    for (const p of this.kittens) {
+      if (p.gone || !this.idle(p) || p.act === 'listen') continue;
+      const d = Math.hypot(p.x - m.x, p.z - m.z);
+      if (d > MUSIC_HEARD || d < MUSIC_R + 0.2) continue;
+      const k = this.random();
+      const clip = k < 0.45 ? 'idle' : k < 0.75 ? 'peek_knead' : 'doze';
+      this.setAct(p, 'listen', clip, 4 + this.random() * 5);
+      p.face = Math.atan2(m.x - p.x, m.z - p.z);
+      p.eyes = clip === 'doze' ? 2 : 1;
+      if (clip === 'doze') this.events.push({ type: 'zzz', x: p.x, z: p.z });
+      else if (this.random() < 0.3) this.heart(p, false);
+      return;
+    }
+  }
+
   // ---- baskets -----------------------------------------------------------------------------------------
 
-  /** A basket where tapped (at most three: the oldest goes); a tap on a basket takes it away. Off food only. */
-  toggleBasket(x: number, z: number): 'placed' | 'removed' | false {
+  /**
+   * A basket (or a cardboard box) where tapped (at most three of them: the oldest goes); a tap on one takes it away.
+   * Off food only.
+   */
+  toggleBasket(x: number, z: number, box = false): 'placed' | 'removed' | false {
     for (const b of this.baskets) {
       if (Math.hypot(b.x - x, b.z - z) < BASKET_R) {
         this.removeBasket(b);
@@ -926,7 +1044,7 @@ export class Room {
     if (this.baskets.length >= 3) this.removeBasket(this.baskets[0]);
     for (const i of cells) this.grid[i] = '#';
     const id = this.nextBasket++;
-    this.baskets.push({ id, x, z, color: BASKET_COLOURS[id % BASKET_COLOURS.length], at: this.time, bumpAt: -10, seats: new Array<number>(BASKET_SEATS).fill(-1), cells });
+    this.baskets.push({ id, box, x, z, color: BASKET_COLOURS[id % BASKET_COLOURS.length], at: this.time, bumpAt: -10, seats: new Array<number>(box ? BOX_SEATS : BASKET_SEATS).fill(-1), cells });
     this.gridVersion++;
     this.outsideStale = true;
     for (const p of this.kittens) if (this.underfoot(p)) this.hopOff(p);
@@ -1036,8 +1154,13 @@ export class Room {
     return p.act === 'inbasket' || p.act === 'hopin' || p.act === 'hopout';
   }
 
-  /** Seat i of a basket: a ring round the middle, as in a level's basket (layout.ts basketSeat). */
+  /** Seat i of a basket: a ring round the middle, as in a level's basket (layout.ts basketSeat); in a box, two by two. */
   private seatAt(b: RoomBasket, i: number, out: number[]): void {
+    if (b.box) {
+      out[0] = b.x + (i % 2 ? 0.36 : -0.36);
+      out[1] = b.z + (i < 2 ? -0.34 : 0.34);
+      return;
+    }
     const a = (i / BASKET_SEATS) * TAU + Math.PI / 2 + Math.PI / BASKET_SEATS;
     out[0] = b.x + Math.cos(a) * 0.42;
     out[1] = b.z + Math.sin(a) * 0.42 * 0.8;
@@ -1086,6 +1209,35 @@ export class Room {
     this.setAct(p, 'hopout', 'hop_in', 0.5);
     p.eyes = -1;
     this.events.push({ type: 'sound', id: 'sfx.basket.leave' });
+  }
+
+  /** A kitten on its way past box b (within 2.2, on the move, not boxed): someone to pounce at. */
+  private goingBy(b: RoomBasket): Pet | null {
+    for (const q of this.kittens) {
+      if (q.gone || (q.act !== 'wander' && q.act !== 'enter' && q.act !== 'seek' && q.act !== 'chase')) continue;
+      const d = Math.hypot(q.x - b.x, q.z - b.z);
+      if (d > BASKET_R + 0.25 && d < 2.2) return q;
+    }
+    return null;
+  }
+
+  /** Out of the box in one pounce at q (a little short of it); q jumps, wide-eyed, and a heart. */
+  private pounceOut(p: Pet, q: Pet): void {
+    const b = this.basketById(p.basket);
+    this.leaveSeat(p);
+    p.fromX = p.x;
+    p.fromZ = p.z;
+    p.fromY = p.y;
+    const a = Math.atan2(q.z - p.z, q.x - p.x);
+    const d = Math.max(BASKET_R + 0.3 * this.kh - (b ? Math.hypot(p.x - b.x, p.z - b.z) : 0), Math.hypot(q.x - p.x, q.z - p.z) - 0.55 * this.kh);
+    this.freePoint(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, p);
+    this.setAct(p, 'hopout', 'pounce', 0.5);
+    p.eyes = 4;
+    this.release(q);
+    this.setAct(q, 'hop', 'hop_joy', 0.9);
+    q.eyes = 4;
+    this.heart(q, false);
+    this.events.push({ type: 'sound', id: 'sfx.pounce' }, { type: 'sound', id: 'vox.chirp', delay: 0.15 });
   }
 
   /** The nearest basket within r with a free seat. */
@@ -1482,6 +1634,7 @@ export class Room {
     }
     this.stepBall(dt);
     this.stepBubbles(dt);
+    this.stepMusic();
     for (const p of this.kittens) {
       if (p.act !== 'drink') continue;
       const b = this.bowlById(p.bowl);
@@ -1694,7 +1847,24 @@ export class Room {
       case 'hopin':
       case 'hopout':
         return;
+      case 'listen':
+        if (t < p.until) return;
+        if (this.musicOn && p.clip === 'doze') {
+          p.until = t + 3;
+          return;
+        }
+        this.decide(p);
+        return;
       case 'inbasket':
+        if (t >= p.peekAt && p.clip !== 'doze') {
+          p.peekAt = t + 1.2 + this.random() * 1.2;
+          const b = this.basketById(p.basket);
+          const q = b?.box && !this.napping ? this.goingBy(b) : null;
+          if (q && this.random() < 0.4) {
+            this.pounceOut(p, q);
+            return;
+          }
+        }
         if (t < p.until) return;
         if (this.napping) {
           p.until = t + 3;
@@ -2255,7 +2425,7 @@ export class Room {
       const u = Math.min(1, (this.time - p.at) / 0.5);
       p.x = p.fromX + (p.tx - p.fromX) * u;
       p.z = p.fromZ + (p.tz - p.fromZ) * u;
-      const y1 = p.act === 'hopin' ? BASKET_FLOOR : 0;
+      const y1 = p.act === 'hopin' ? (this.basketById(p.basket)?.box ? BOX_FLOOR : BASKET_FLOOR) : 0;
       p.y = p.fromY + (y1 - p.fromY) * u + Math.sin(Math.PI * u) * 0.55 * this.kh;
       if (Math.hypot(p.tx - p.fromX, p.tz - p.fromZ) > 1e-3) p.yaw = this.turnTo(p.yaw, Math.atan2(p.tx - p.fromX, p.tz - p.fromZ), 12, dt);
       if (u >= 1) this.arrive(p);
@@ -2591,14 +2761,16 @@ export class Room {
           this.hopOut(p);
           return;
         }
-        p.y = BASKET_FLOOR;
+        p.y = b.box ? BOX_FLOOR : BASKET_FLOOR;
         b.bumpAt = this.time;
         const k = this.random();
-        const clip = k < 0.55 ? 'curl_sleep' : k < 0.8 ? 'peek_knead' : 'look_up';
+        // a box is for peeking out of (and now and then a doze); a basket for a snooze
+        const clip = b.box ? (k < 0.35 ? 'peek_knead' : k < 0.65 ? 'look_up' : k < 0.85 ? 'idle' : 'doze') : k < 0.55 ? 'curl_sleep' : k < 0.8 ? 'peek_knead' : 'look_up';
         this.setAct(p, 'inbasket', clip, 7 + this.random() * 10);
-        p.eyes = clip === 'curl_sleep' ? 2 : 1;
-        this.events.push({ type: 'sound', id: 'sfx.basket.land' });
-        if (clip === 'curl_sleep') this.events.push({ type: 'zzz', x: p.x, z: p.z });
+        p.eyes = clip === 'curl_sleep' || clip === 'doze' ? 2 : clip === 'look_up' ? 4 : 1;
+        p.peekAt = this.time + 1.5 + this.random();
+        this.events.push({ type: 'sound', id: b.box ? 'sfx.pounce' : 'sfx.basket.land' });
+        if (clip === 'curl_sleep' || clip === 'doze') this.events.push({ type: 'zzz', x: p.x, z: p.z });
         return;
       }
       case 'hopout':

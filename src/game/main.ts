@@ -35,14 +35,16 @@ const html = (el: HTMLElement, s: string) => ((el.innerHTML = s), el);
 
 type Screen = 'title' | 'shelf' | 'level' | 'album' | 'room';
 type RoomTool = 'hand' | 'snack' | 'toy' | 'dress';
-type RoomToy = 'yarn' | 'mouse' | 'wand' | 'bubbles' | 'basket' | 'milk';
+type RoomToy = 'yarn' | 'mouse' | 'wand' | 'bubbles' | 'basket' | 'box' | 'milk' | 'music';
 const TOYS: { id: RoomToy; icon: IconName; label: string }[] = [
   { id: 'yarn', icon: 'yarn', label: 'Yarn ball' },
   { id: 'mouse', icon: 'mouse', label: 'Wind-up mouse' },
   { id: 'wand', icon: 'wand', label: 'Sparkle wand' },
   { id: 'bubbles', icon: 'bubbles', label: 'Bubbles' },
   { id: 'basket', icon: 'basket', label: 'Basket' },
+  { id: 'box', icon: 'box', label: 'Cardboard box' },
   { id: 'milk', icon: 'milk', label: 'Milk bowl' },
+  { id: 'music', icon: 'musicbox', label: 'Music box' },
 ];
 /** the dress-up tray's name tag (not something worn: a tap names the kitten) */
 const NAME_TAG = 99;
@@ -381,6 +383,7 @@ class App {
     $('ui').classList.remove('dusk');
     this.rp = null;
     clearInterval(this.roomRepeat);
+    this.audio.stop('sfx.musicbox');
     this.stage.hideRoom();
     html($('screen'), '');
     this.saveRoom(true);
@@ -909,8 +912,10 @@ class App {
     if (this.roomTool === 'toy') {
       if (this.roomToy === 'yarn') room.rollBall(pt.x, pt.z);
       else if (this.roomToy === 'mouse') room.rollBall(pt.x, pt.z, BALL_MOUSE);
-      else if (this.roomToy === 'basket') {
-        if (!room.toggleBasket(pt.x, pt.z)) this.audio.play('ui.locked');
+      else if (this.roomToy === 'basket' || this.roomToy === 'box') {
+        if (!room.toggleBasket(pt.x, pt.z, this.roomToy === 'box')) this.audio.play('ui.locked');
+      } else if (this.roomToy === 'music') {
+        if (!room.toggleMusic(pt.x, pt.z)) this.audio.play('ui.locked');
       } else if (this.roomToy === 'milk') {
         if (!room.toggleBowl(pt.x, pt.z)) this.audio.play('ui.locked');
       } else if (this.roomToy === 'wand') {
@@ -1112,6 +1117,24 @@ class App {
             play('ui.back', 0.1);
           }
           this.saveRoom();
+          break;
+        case 'music':
+          // the music box (docs/13 phase 3): it lands; a tap winds it (the ratchet, then the lullaby); a tap stops it
+          if (e.what === 'placed') {
+            this.stage.fxAt('fx.land', e.x, 0.05, e.z, 0xffffff, 1.1);
+            this.stage.fxAt('fx.sparkle', e.x, 0.6, e.z, 0xfff1a6, 0.8);
+            play('sfx.basket.land', 0.1);
+            this.haptics.pulse(10);
+            this.saveRoom();
+          } else if (e.what === 'on') {
+            this.audio.play('sfx.mouse.wind');
+            this.audio.play('sfx.musicbox', { delay: 0.45 });
+            this.stage.fxAt('fx.sparkle', e.x, 0.7, e.z, 0xfff1a6, 0.9);
+            this.haptics.pulse([6, 40, 6, 40, 6]);
+          } else {
+            this.audio.stop('sfx.musicbox');
+            play('ui.back', 0.1);
+          }
           break;
         case 'dress':
           // ta-da: a twinkle on its head, a shimmer, now and then a trill

@@ -5,6 +5,7 @@
  * bowls; and a wind-up toy mouse in lilac felt with pink ears and a gold key that turns while it runs.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder } from './dress.ts';
 import { GLSL_DEPTH_FS, GLSL_HEAD_FS, GLSL_HEAD_VS, GLSL_LIGHT } from './lighting.ts';
 import type { Look } from './look.ts';
@@ -121,6 +122,115 @@ void main(){
 /** the toy mouse's key: the height of its stem, about which it turns (the body's long axis) */
 const KEY_Y = 0.15;
 
+// ---- the cardboard box and the music box (docs/13 phase 3) ----------------------------------------------------------
+// Vertex-coloured, lit like the sets. Part 1 (the music box's crank) turns about the x axis through KIT_CRANK, part 2
+// (its little figure) spins about the y axis; then the squash (1 at rest), the size, the heading, the place.
+const KIT_VS = /* glsl */ `${GLSL_HEAD_VS}
+in vec3 position; in vec3 normal; in vec3 color; in float aPart;
+in vec4 iPos;   // x, z, heading, squash
+in vec4 iMore;  // size, crank angle, figure angle, -
+uniform vec3 uCrank;
+out vec3 vWorld; out vec3 vNormal; out vec3 vCol;
+vec3 rotY(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
+vec3 rotX(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
+void main(){
+  vec3 p = position, n = normal;
+  if (aPart > 0.5 && aPart < 1.5) { p = rotX(p - uCrank, iMore.y) + uCrank; n = rotX(n, iMore.y); }
+  else if (aPart > 1.5) { p = rotY(p, iMore.z); n = rotY(n, iMore.z); }
+  float sq = iPos.w;
+  p *= vec3(inversesqrt(sq), sq, inversesqrt(sq)) * iMore.x;
+  vWorld = vec3(iPos.x, 0.0, iPos.y) + rotY(p, iPos.z);
+  vNormal = rotY(n, iPos.z);
+  vCol = color;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}`;
+const KIT_FS = /* glsl */ `${GLSL_HEAD_FS}
+${GLSL_LIGHT}
+in vec3 vWorld; in vec3 vNormal; in vec3 vCol;
+void main(){
+  Surf s; s.albedo = vCol; s.n = normalize(vNormal); s.wrap = 0.45; s.shin = 36.0; s.spec = 0.16; s.refl = 0.07;
+  s.trans = 0.0; s.rim = 0.25; s.ao = 0.75 + 0.25 * smoothstep(0.0, 0.35, vWorld.y); s.transCol = vec3(0.0);
+  fragColor = finish(shade(s, vWorld), vWorld);
+}`;
+/** the music box's crank: its pivot (local, before the size), on the box's right side */
+const KIT_CRANK = new THREE.Vector3(0.5, 0.21, 0);
+
+type V3 = [number, number, number];
+/** One piece of a kit model: its colour and part, moved by `move` (a geometry's own translate/rotate calls). */
+function piece(g: THREE.BufferGeometry, color: number, part: number, move: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry {
+  g = g.index ? g.toNonIndexed() : g;
+  g.deleteAttribute('uv');
+  move(g);
+  const n = g.getAttribute('position').count;
+  const c = new THREE.Color(color);
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1));
+  return g;
+}
+
+/** A cardboard box, 1.6 across, 0.4 high, open: four flaps leaning out, tape on two, a pink paw print on the front. */
+function buildBox(): THREE.BufferGeometry {
+  const W = 1.6, H = 0.4, T = 0.045;
+  const out = 0xc9955c, inside = 0xa5733f, flapIn = 0xd8ac74, tape = 0xeadcb4, paw = 0xf08cb4;
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 4; k++) {
+    const turn = (g: THREE.BufferGeometry) => g.rotateY((k * Math.PI) / 2);
+    // the wall, its inside, and the flap on it (leaning out by a little more or less each)
+    parts.push(piece(new THREE.BoxGeometry(W, H, T), out, 0, (g) => turn(g.translate(0, H / 2, W / 2 - T / 2))));
+    parts.push(piece(new THREE.BoxGeometry(W - 2 * T, H - 0.01, 0.006), inside, 0, (g) => turn(g.translate(0, H / 2, W / 2 - T - 0.004))));
+    const lean = [0.55, 0.32, 0.7, 0.42][k];
+    const flap = (w: number, color: number, lift = 0) => piece(new THREE.BoxGeometry(w, 0.025, 0.52), color, 0, (g) => turn(g.translate(0, lift, 0.27).rotateX(-lean).translate(0, H, W / 2 - 0.01)));
+    parts.push(flap(W - 0.06, k % 2 ? flapIn : out));
+    if (k % 2 === 0) parts.push(flap(0.24, tape, 0.016));
+  }
+  parts.push(piece(new THREE.BoxGeometry(W - 2 * T, 0.02, W - 2 * T), inside, 0, (g) => g.translate(0, 0.01, 0)));
+  // a paw print on the front: a pad and three toes
+  const dot = (r: number, x: number, y: number) => piece(new THREE.CylinderGeometry(r, r, 0.008, 14), paw, 0, (g) => g.rotateX(Math.PI / 2).translate(x, y, W / 2 + 0.004));
+  parts.push(dot(0.075, 0, 0.16), dot(0.034, -0.08, 0.27), dot(0.034, 0, 0.3), dot(0.034, 0.08, 0.27));
+  return mergeGeometries(parts, false)!;
+}
+
+/**
+ * A music box about a kitten's size: a wooden box with a gold band and gold feet, its lid open at the back (pink
+ * velvet inside), a crank on the right (part 1) and on a post in the middle a little white kitten in a pink tutu
+ * (part 2).
+ */
+function buildMusicBox(): THREE.BufferGeometry {
+  const wood = 0xb4683f, dark = 0x8a4a2a, gold = 0xe8c050, velvet = 0xf2a2c2, white = 0xfdf6ee, pink = 0xff8fbd;
+  const W = 0.9, H = 0.4, D = 0.62;
+  const parts: THREE.BufferGeometry[] = [
+    piece(new THREE.BoxGeometry(W, H, D), wood, 0, (g) => g.translate(0, 0.05 + H / 2, 0)),
+    piece(new THREE.BoxGeometry(W + 0.02, 0.05, D + 0.02), gold, 0, (g) => g.translate(0, 0.05 + H * 0.55, 0)),
+    piece(new THREE.BoxGeometry(W + 0.03, 0.04, D + 0.03), dark, 0, (g) => g.translate(0, 0.05 + H, 0)),
+    piece(new THREE.BoxGeometry(W - 0.08, 0.01, D - 0.08), velvet, 0, (g) => g.translate(0, 0.05 + H + 0.022, 0)),
+    // the lid, open back past upright, velvet on its inside
+    piece(new THREE.BoxGeometry(W + 0.02, 0.04, D), dark, 0, (g) => g.translate(0, 0.02, D / 2).rotateX(-1.9).translate(0, 0.05 + H + 0.02, -D / 2)),
+    piece(new THREE.BoxGeometry(W - 0.1, 0.01, D - 0.1), velvet, 0, (g) => g.translate(0, -0.006, D / 2).rotateX(-1.9).translate(0, 0.05 + H + 0.02, -D / 2)),
+  ];
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) parts.push(piece(new THREE.SphereGeometry(0.05, 10, 6), gold, 0, (g) => g.translate(x * (W / 2 - 0.06), 0.045, z * (D / 2 - 0.06))));
+  // the crank: an axle out of the right side, an arm, a knob
+  parts.push(piece(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 8), gold, 1, (g) => g.rotateZ(Math.PI / 2).translate(KIT_CRANK.x - 0.04, KIT_CRANK.y, 0)));
+  parts.push(piece(new THREE.BoxGeometry(0.03, 0.16, 0.035), gold, 1, (g) => g.translate(KIT_CRANK.x + 0.03, KIT_CRANK.y + 0.07, 0)));
+  parts.push(piece(new THREE.SphereGeometry(0.035, 10, 6), gold, 1, (g) => g.translate(KIT_CRANK.x + 0.08, KIT_CRANK.y + 0.14, 0)));
+  // the dancer: a post, a tutu, a little white kitten on its hind legs, arms up (big enough to read from above)
+  const top = 0.05 + H + 0.03;
+  const k = 1.5;
+  parts.push(piece(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8), gold, 2, (g) => g.translate(0, top + 0.06, 0)));
+  parts.push(piece(new THREE.CylinderGeometry(0.12 * k, 0.05 * k, 0.05 * k, 16), pink, 2, (g) => g.translate(0, top + 0.12 + 0.05 * k, 0)));
+  parts.push(piece(new THREE.SphereGeometry(0.065 * k, 12, 8), white, 2, (g) => g.scale(1, 1.25, 1).translate(0, top + 0.12 + 0.09 * k, 0)));
+  parts.push(piece(new THREE.SphereGeometry(0.068 * k, 12, 8), white, 2, (g) => g.translate(0, top + 0.12 + 0.21 * k, 0.01 * k)));
+  for (const sx of [1, -1]) {
+    parts.push(piece(new THREE.ConeGeometry(0.03 * k, 0.06 * k, 6), white, 2, (g) => g.rotateZ(-0.35 * sx).translate(0.04 * k * sx, top + 0.12 + 0.28 * k, 0)));
+    parts.push(piece(new THREE.ConeGeometry(0.016 * k, 0.03 * k, 6), pink, 2, (g) => g.rotateZ(-0.35 * sx).translate(0.04 * k * sx, top + 0.12 + 0.275 * k, 0.012 * k)));
+    parts.push(piece(new THREE.CapsuleGeometry(0.014 * k, 0.08 * k, 2, 6), white, 2, (g) => g.rotateZ(0.5 * sx).translate(0.07 * k * sx, top + 0.12 + 0.17 * k, 0)));
+    // its eyes, looking out
+    parts.push(piece(new THREE.SphereGeometry(0.012 * k, 6, 4), 0x3a2a30, 2, (g) => g.translate(0.026 * k * sx, top + 0.12 + 0.225 * k, 0.07 * k)));
+  }
+  return mergeGeometries(parts, false)!;
+}
+
 const MOUSE_VS = /* glsl */ `${GLSL_HEAD_VS}
 in vec3 position; in vec3 normal; in vec3 aCol; in float aMat;
 uniform vec4 uMouse;    // world x, z; heading (the body's +x along (cos, sin) on the table); lift
@@ -203,6 +313,14 @@ export interface Toys {
   setYarn(i: number, x: number, y: number, z: number, r: number, ax: number, az: number, angle: number): void;
   /** The yarn's colour (one at a time: the Playroom's pink ball, Yarn Rewind's lilac one). */
   setColor(hex: number): void;
+  /** Cardboard boxes drawn this frame (up to three). */
+  boxes: number;
+  /** A box: its middle on the table, heading, squash (1 at rest), size (0..1 as it lands). */
+  setBox(i: number, x: number, z: number, yaw: number, squash: number, size: number): void;
+  /** The music box is drawn this frame. */
+  music: boolean;
+  /** The music box: where, heading, squash, size, the crank's turn and the dancer's. */
+  setMusic(x: number, z: number, yaw: number, squash: number, size: number, crank: number, spin: number): void;
   commit(): void;
   dispose(): void;
 }
@@ -296,15 +414,47 @@ export function createToys(look: Look, capacity = 4): Toys {
   mouseMesh.frustumCulled = false;
   mouseMesh.visible = false;
   look.addCaster(mouseMesh, mouseDepth);
+  // the box and the music box: one lit material each (the crank's pivot), drawn instanced, with shadows
+  const kit = (base: THREE.BufferGeometry, n: number) => {
+    const g = new THREE.InstancedBufferGeometry();
+    for (const k of ['position', 'normal', 'color', 'aPart']) g.setAttribute(k, base.getAttribute(k));
+    const p = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    const m = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    p.setUsage(THREE.DynamicDrawUsage);
+    m.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iPos', p);
+    g.setAttribute('iMore', m);
+    g.instanceCount = 0;
+    const u = { uCrank: { value: KIT_CRANK } };
+    const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: KIT_VS, fragmentShader: KIT_FS, uniforms: { ...look.uniforms, ...u }, defines: { ...look.defines } });
+    const dm = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: KIT_VS, fragmentShader: GLSL_DEPTH_FS, uniforms: { ...u }, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 });
+    const mm = new THREE.Mesh(g, mat);
+    mm.frustumCulled = false;
+    look.addCaster(mm, dm);
+    return { base, g, p, m, mat, dm, mm };
+  };
+  const box = kit(buildBox(), 3);
+  const musicBox = kit(buildMusicBox(), 1);
   const tint = new THREE.Color();
   const group = new THREE.Group();
-  group.add(mesh, bMesh, bowl.m, milk.m, mouseMesh);
+  group.add(mesh, bMesh, bowl.m, milk.m, mouseMesh, box.mm, musicBox.mm);
   const toys: Toys = {
     object3d: group,
     count: 0,
     bubbles: 0,
     bowls: 0,
     mouse: false,
+    boxes: 0,
+    music: false,
+    setBox(i, x, z, yaw, squash, size) {
+      if (i >= 3) return;
+      box.p.setXYZW(i, x, z, yaw, squash);
+      box.m.setXYZW(i, size, 0, 0, 0);
+    },
+    setMusic(x, z, yaw, squash, size, crank, spin) {
+      musicBox.p.setXYZW(0, x, z, yaw, squash);
+      musicBox.m.setXYZW(0, size, crank, spin, 0);
+    },
     setMouse(x, z, head, lift, roll, key, squash, size) {
       mouseU.uMouse.value.set(x, z, head, lift);
       mouseU.uMouseAt.value.set(roll, key, squash, size);
@@ -337,6 +487,10 @@ export function createToys(look: Look, capacity = 4): Toys {
       bGeo.instanceCount = Math.min(toys.bubbles, BUBBLES);
       bowl.g.instanceCount = milk.g.instanceCount = Math.min(toys.bowls, BOWLS);
       mouseMesh.visible = toys.mouse;
+      box.g.instanceCount = Math.min(toys.boxes, 3);
+      if (toys.boxes) box.p.needsUpdate = box.m.needsUpdate = true;
+      musicBox.g.instanceCount = toys.music ? 1 : 0;
+      if (toys.music) musicBox.p.needsUpdate = musicBox.m.needsUpdate = true;
       if (toys.bowls) bowl.p.needsUpdate = bowl.c.needsUpdate = milk.p.needsUpdate = milk.c.needsUpdate = true;
       if (bGeo.instanceCount) iBub.needsUpdate = iSeed.needsUpdate = true;
     },
@@ -349,6 +503,7 @@ export function createToys(look: Look, capacity = 4): Toys {
       wBase.dispose(); mBase.dispose(); bowlDepth.dispose();
       look.removeCaster(mouseMesh);
       mouseGeo.dispose(); mouseMat.dispose(); mouseDepth.dispose();
+      for (const k of [box, musicBox]) { look.removeCaster(k.mm); k.g.dispose(); k.base.dispose(); k.mat.dispose(); k.dm.dispose(); }
     },
   };
   return toys;
