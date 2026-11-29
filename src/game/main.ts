@@ -25,6 +25,7 @@ import { LAYOUT, cellSize, kittenHeight } from '../assets/art/layout.ts';
 import { LETTERS } from '../assets/palette.ts';
 import { Governor, PIXEL_CAP, gpuName, tierFor } from './tier.ts';
 import { type BoosterId, TUNING } from './tuning.ts';
+import { Decorator, FRAMES, STICKERS, decoFrom, drawFrame, drawSticker, plain, type Deco } from './decorate.ts';
 
 const icon = (name: IconName, size = 24) => ASSETS['icon.ui'].svg(name, size);
 const FLAVOURS = ASSETS['pal.flavours'];
@@ -77,6 +78,8 @@ const TREATS_PIC = ['.......', '.C...P.', '...O...', '.P...C.', '...C...', '.O..
 const SNACKS = ['Jam heart cookie', 'treats', 'Pink donut', 'Cupcake', 'Strawberry', 'Macaron', 'Cherries', 'Cake pop', 'Chocolate chip cookie', 'Ice cream cone',
   'Cream puff', 'Gummy bear', 'Soft serve', 'Cotton candy', 'Bubble tea', 'Latte heart', 'Kitten cookie', 'Star cookie', 'Gingerbread man', 'Sundae',
   'Rainbow cake', 'Kitten teapot', 'Birthday cake', '?'];
+/** the snacks a kitten can love (each kitten of the pool loves one: Room.favourite) */
+const FAVS = SNACKS.filter((n) => n !== 'treats' && n !== '?');
 /** this build's number (vite.config.ts: GitHub's builds; '' on the PC) */
 declare const __BUILD__: string;
 const BUILD = typeof __BUILD__ === 'string' && __BUILD__ ? `build ${__BUILD__}` : 'dev build';
@@ -353,7 +356,7 @@ class App {
     if (!this.room) {
       const saved = (this.save.room as { count?: number } | undefined)?.count;
       // kittens bigger than in a level's big pictures (0.5 kh there): this is where they are looked at
-      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0 });
+      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0, favourites: FAVS.length });
       // the baskets and bowls where they were left (before the kittens, who then come in round them)
       const things = (this.save.room as { things?: unknown } | undefined)?.things;
       if (things) this.room.thingsFrom(things);
@@ -660,6 +663,7 @@ class App {
     const roll = () => KITTEN_NAMES[Math.floor(Math.random() * KITTEN_NAMES.length)];
     const wrap = this.openCard(
       `<div class="ck-title">${icon('tag', 22)} Name this kitten</div>
+       ${this.favRow(k)}
        <div class="row name-row"><input id="kname" class="name-input" maxlength="12" autocomplete="off" spellcheck="false" value="${esc(k.name)}" placeholder="${esc(roll())}"><button class="ck-btn round butter" data-a="dice" aria-label="Pick a name">${icon('dice')}</button></div>
        <div class="row"><button class="ck-btn round cream" data-a="clear" aria-label="No name">${icon('close')}</button><button class="ck-btn big mint" data-a="ok">${icon('check')}</button></div>`,
       (a) => {
@@ -679,6 +683,14 @@ class App {
     input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') wrap.querySelector<HTMLElement>('[data-a="ok"]')?.click();
     });
+  }
+
+  /** The kitten's favourite snack, with its picture, for its name card (docs/13 phase 4). */
+  favRow(k: Pet): string {
+    const i = this.room?.favourite(k) ?? -1;
+    const food = i >= 0 ? LEVELS.find((l) => l.name === FAVS[i]) : undefined;
+    if (!food) return '';
+    return `<div class="fav-row">${icon('heart', 18)} Loves <img class="fav-pic" src="${this.pixelImg(food.name, food.rows)}" alt=""> <b>${esc(food.name.toLowerCase())}</b></div>`;
   }
 
   /** when each kitten was last named or petted (its name shows for a moment) */
@@ -796,9 +808,9 @@ class App {
     for (let i = n; i < box.children.length; i++) (box.children[i] as HTMLElement).style.display = 'none';
   }
 
-  /** The photos kept in the game (newest last), as JPEG data URLs. */
-  photos(): { at: number; data: string }[] {
-    const p = this.save.photos as { at: number; data: string }[] | undefined;
+  /** The photos kept in the game (newest last), as JPEG data URLs; a decorated one keeps its first self and its decoration. */
+  photos(): { at: number; data: string; orig?: string; deco?: Deco }[] {
+    const p = this.save.photos as { at: number; data: string; orig?: string; deco?: Deco }[] | undefined;
     return Array.isArray(p) ? p : [];
   }
 
@@ -840,13 +852,14 @@ class App {
     const inner =
       show >= 0 && list[show]
         ? `<img class="photo-big" src="${list[show].data}" alt="">
-           <div class="row"><button class="ck-btn round cream" data-a="grid" aria-label="All photos">${icon('back')}</button>${inApp ? '' : `<a class="ck-btn round sky" data-a="save" href="${list[show].data}" download="kitten-snacks-${list[show].at}.jpg" aria-label="Save">${icon('download')}</a>`}<button class="ck-btn round coral" data-a="del" aria-label="Delete">${icon('trash')}</button></div>`
+           <div class="row"><button class="ck-btn round cream" data-a="grid" aria-label="All photos">${icon('back')}</button>${inApp ? '' : `<a class="ck-btn round sky" data-a="save" href="${list[show].data}" download="kitten-snacks-${list[show].at}.jpg" aria-label="Save">${icon('download')}</a>`}<button class="ck-btn round butter" data-a="deco" aria-label="Decorate">${icon('sticker')}</button><button class="ck-btn round coral" data-a="del" aria-label="Delete">${icon('trash')}</button></div>`
         : `<div class="ck-title">${icon('camera', 22)} Photos</div>
            <div class="photo-grid">${list.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => `<button class="photo-cell hit" data-a="show" data-i="${i}"><img src="${p.data}" alt=""></button>`).join('')}</div>
            <div class="row"><button class="ck-btn round cream" data-a="close" aria-label="Close">${icon('close')}</button></div>`;
     this.openCard(inner, (a, el) => {
       if (a === 'show') this.albumCard(Number(el.dataset.i));
       else if (a === 'grid') this.albumCard();
+      else if (a === 'deco') this.decorateCard(show);
       else if (a === 'del') {
         this.save.photos = list.filter((_, i) => i !== show);
         this.persist();
@@ -854,6 +867,90 @@ class App {
         if (this.screen === 'room') this.roomTray();
       } else if (a === 'close') this.closeCard();
     }, true);
+  }
+
+  /**
+   * Decorate photo `show` (docs/13 phase 4): a tray of stickers (one picked: a tap on the photo puts it there, a drag
+   * moves one, a tap on one takes it off) and a tray of frames. Done: baked over the photo, its first self kept, so it
+   * can be decorated again from the start; nothing left on it: the photo as it was.
+   */
+  decorateCard(show: number): void {
+    const ph = this.photos()[show];
+    if (!ph) {
+      this.albumCard();
+      return;
+    }
+    const deco = decoFrom(ph.deco);
+    let ed: Decorator | null = null;
+    const pick = (el: HTMLElement) => el.parentElement?.querySelectorAll('.deco-pick').forEach((b) => b.classList.toggle('is-on', b === el));
+    const stickers = STICKERS.map((n, k) => `<button class="deco-pick hit${k === 0 ? ' is-on' : ''}" data-a="dsticker" data-k="${k}" aria-label="${n} sticker"><canvas width="64" height="64"></canvas></button>`).join('');
+    const frames = FRAMES.map((n, k) => `<button class="deco-pick frame hit${k === deco.frame ? ' is-on' : ''}" data-a="dframe" data-k="${k}" aria-label="${k ? n + ' frame' : 'No frame'}"><canvas width="48" height="64"></canvas></button>`).join('');
+    const wrap = this.openCard(
+      `<div class="ck-title">${icon('sticker', 22)} Decorate</div>
+       <canvas class="deco-photo"></canvas>
+       <div class="deco-tray">${stickers}</div>
+       <div class="deco-tray">${frames}</div>
+       <div class="row"><button class="ck-btn round cream" data-a="dcancel" aria-label="Cancel">${icon('close')}</button><button class="ck-btn big mint" data-a="ddone" aria-label="Done">${icon('check')}</button></div>`,
+      (a, el) => {
+        if (a === 'dcancel') {
+          this.albumCard(show);
+          return;
+        }
+        if (!ed) return;
+        if (a === 'dsticker') {
+          ed.pick = Number(el.dataset.k);
+          pick(el);
+        } else if (a === 'dframe') {
+          ed.deco.frame = Number(el.dataset.k);
+          ed.draw();
+          pick(el);
+        } else if (a === 'ddone') {
+          const list = this.photos();
+          const p = list.find((q) => q.at === ph.at);
+          if (p) {
+            const orig = p.orig ?? p.data;
+            if (plain(ed.deco)) {
+              p.data = orig;
+              delete p.orig;
+              delete p.deco;
+            } else {
+              p.orig = orig;
+              p.data = ed.bake();
+              p.deco = ed.deco;
+            }
+            this.save.photos = list;
+            this.persist();
+          }
+          this.audio.play('sfx.shimmer');
+          this.albumCard(show);
+        }
+      },
+      true,
+    );
+    // the trays' little stickers and frames
+    wrap.querySelectorAll<HTMLCanvasElement>('[data-a="dsticker"] canvas').forEach((c, k) => {
+      const g = c.getContext('2d');
+      if (g) drawSticker(g, k, 32, 33, 21, 0);
+    });
+    wrap.querySelectorAll<HTMLCanvasElement>('[data-a="dframe"] canvas').forEach((c, k) => {
+      const g = c.getContext('2d');
+      if (!g) return;
+      g.fillStyle = '#f6ead9';
+      g.fillRect(0, 0, 48, 64);
+      drawFrame(g, k, 48, 64, 2.4);
+    });
+    const img = new Image();
+    img.onload = () => {
+      const cv = wrap.querySelector<HTMLCanvasElement>('.deco-photo');
+      if (!cv) return;
+      cv.width = img.naturalWidth;
+      cv.height = img.naturalHeight;
+      ed = new Decorator(cv, img, deco, (what) => {
+        this.audio.play(what === 'off' ? 'ui.back' : what === 'put' ? 'sfx.pop' : 'ui.tap');
+        this.haptics.pulse(6);
+      });
+    };
+    img.src = ph.orig ?? ph.data;
   }
 
   /** The next dress's tint (they take turns: a room of colours). */
@@ -904,7 +1001,7 @@ class App {
       if (SNACKS[this.roomSnack] === 'treats') ok = room.scatterTreats(pt.x, pt.z);
       else {
         const food = this.roomFood();
-        ok = room.dropSnack(food.rows, food.materials, pt.x, pt.z);
+        ok = room.dropSnack(food.rows, food.materials, pt.x, pt.z, FAVS.indexOf(food.name));
       }
       if (!ok) this.audio.play('ui.locked');
       return;
@@ -1117,6 +1214,12 @@ class App {
             play('ui.back', 0.1);
           }
           this.saveRoom();
+          break;
+        case 'fav':
+          // its favourite snack: a happy dance, a trill and a twinkle
+          play('vox.trill', 0.3, 0.1);
+          play('sfx.shimmer', 0.3);
+          this.stage.fxAt('fx.sparkle', e.x, kh * 1.1, e.z, 0xfff1a6, 0.8);
           break;
         case 'music':
           // the music box (docs/13 phase 3): it lands; a tap winds it (the ratchet, then the lullaby); a tap stops it

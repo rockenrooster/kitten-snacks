@@ -66,7 +66,7 @@ clip, the butterfly's landing on her nose.
   doze. A tap on it stops it.
 - Check: tests in playroom.test.ts, emulator shots.
 
-## Phase 4 — Favourite snacks, photo stickers and frames
+## Phase 4 — Favourite snacks, photo stickers and frames (done 2026-11-28, build 31; see PROGRESS.md)
 
 - **Favourite snack** for each kitten of the pool (fixed by its place in the pool): the name card shows it with its
   picture; when a kitten eats its favourite, a happy dance (a hop and a spin) with hearts and a trill.

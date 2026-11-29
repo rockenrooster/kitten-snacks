@@ -81,6 +81,9 @@ export interface Pet {
   waitAt: number;
   /** in a box: when it next looks for someone going by to pounce at */
   peekAt: number;
+  /** its favourite: the snack it last danced for (its id, -1) and when (the stage spins it) */
+  favSnack: number;
+  favAt: number;
   /** the clip it is leaving (cross-fading from, its start time) and when and how long the fade (the stage draws it) */
   fromClip: string;
   fromAt: number;
@@ -181,6 +184,8 @@ export interface Snack {
   /** a handful of treats (a small celebration when they are gone) */
   treat?: boolean;
   born: number;
+  /** which of the snacks kittens can love it is (-1: none of them) */
+  kind: number;
 }
 
 /** A soap bubble: where it floats, its drift, its size; it pops by `until` at the latest. */
@@ -250,6 +255,8 @@ export type RoomEvent =
   | { type: 'bubble'; x: number; y: number; z: number; batted: boolean }
   /** a kitten put something on (kind 0: took it off) */
   | { type: 'dress'; x: number; z: number; kind: number }
+  /** a kitten reached its favourite snack: a happy dance */
+  | { type: 'fav'; x: number; z: number }
   /** the music box: put down (placed), wound and playing (on), stopped (off: a tap, or it ran down) */
   | { type: 'music'; x: number; z: number; what: 'placed' | 'on' | 'off' };
 
@@ -296,6 +303,8 @@ export interface RoomOptions {
   seed?: number;
   /** colours the new kittens take in turn (1..12) */
   colours?: number[];
+  /** how many snacks kittens can love (main.ts FAVS); each kitten of the pool loves one */
+  favourites?: number;
 }
 
 export class Room {
@@ -345,6 +354,7 @@ export class Room {
   private nextSnack = 1;
   private random: () => number;
   private colours: number[];
+  private favCount: number;
   /** the pool: each kitten's colour, what it wears (kind * 8 + tint) and name, and whether it is in the room now */
   private poolDress = new Uint8Array(POOL);
   private poolName: string[] = new Array<string>(POOL).fill('');
@@ -391,6 +401,7 @@ export class Room {
     this.cap = o.cap;
     this.random = rng(o.seed ?? 7);
     this.colours = o.colours ?? ROOM_COLOURS;
+    this.favCount = o.favourites ?? 0;
     this.grid = new Array<string>(this.w * this.h).fill('');
     this.owner = new Int32Array(this.w * this.h);
     this.claim = new Int32Array(this.w * this.h);
@@ -439,7 +450,7 @@ export class Room {
    * A snack (a picture's rows, '.' empty) lands with its middle at (x, z). At most six on the table: the oldest crumbles
    * away. Returns false when nothing of it fits (it fell on other snacks or off the table).
    */
-  dropSnack(rows: string[], materials: Record<string, string>, x: number, z: number): boolean {
+  dropSnack(rows: string[], materials: Record<string, string>, x: number, z: number, kind = -1): boolean {
     const ph = rows.length;
     const pw = rows[0].length;
     const c = this.cellAt(Math.max(this.minX, Math.min(this.maxX, x)), Math.max(this.minZ, Math.min(this.maxZ, z)));
@@ -473,7 +484,7 @@ export class Room {
     const mz = sz / cells.length;
     let r = 0;
     for (const i of cells) r = Math.max(r, Math.hypot(this.cellX(i % this.w) - mx, this.cellZ(Math.floor(i / this.w)) - mz));
-    this.snacks.set(id, { id, x: mx, z: mz, r: r + this.cell * 0.75, blocks: cells.length, born: this.time });
+    this.snacks.set(id, { id, x: mx, z: mz, r: r + this.cell * 0.75, blocks: cells.length, born: this.time, kind });
     this.gridVersion++;
     this.outsideStale = true;
     this.events.push({ type: 'land', x: mx, z: mz, cells });
@@ -757,7 +768,7 @@ export class Room {
     const p: Pet = {
       id: this.nextId++, slot, color: this.colours[slot % this.colours.length], x, z, y: 0, yaw: -side * Math.PI / 2,
       act: 'enter', at: this.time, until: this.time + 6, tx: 0, tz: 0, speed: 4, dist: 0, clip: 'scamper', clipAt: this.time,
-      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, peekAt: 0, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
+      eyes: -1, tummy: 0, bites: 0, fedUntil: 0, block: -1, partner: -1, lookX: 0, lookZ: 0, step: 0, heartAt: -10, bubble: -1, route: [], leg: 0, stall: 0, lastX: x, lastZ: z, stillX: x, stillZ: z, stillAt: 0, waitAt: 0, peekAt: 0, favSnack: -1, favAt: -10, fromClip: '', fromAt: 0, fadeAt: -10, fade: 0, face: NaN, dressAt: -10, dressWas: 0, dress: Math.min(DRESS_COUNT, v >> 3), tint: v & 7, name: this.poolName[slot], spot: -1, napBest: 0, hopX: 0, hopZ: 0, bowl: -1, basket: -1, seat: -1, fromX: 0, fromZ: 0, fromY: 0, gone: false,
     };
     this.freePoint(this.minX + 0.6 + this.random() * (this.maxX - this.minX - 1.2), this.minZ + 0.6 + this.random() * (this.maxZ - this.minZ - 1.2), p);
     this.kittens.push(p);
@@ -915,6 +926,11 @@ export class Room {
     this.nextBasket = Math.max(1, ...this.baskets.map((x) => x.id + 1));
     this.nextBowl = Math.max(1, ...this.bowls.map((x) => x.id + 1));
     this.events.length = quiet; // they were there already: no landing
+  }
+
+  /** The snack p loves (an index into main.ts FAVS; -1: none), fixed by its place in the pool. */
+  favourite(p: Pet): number {
+    return this.favCount ? (p.slot * 7 + 3) % this.favCount : -1;
   }
 
   /** A handful of treats scattered round (x, z): single nibbles in caramel and pink, kittens dash for them. */
@@ -2642,7 +2658,17 @@ export class Room {
     switch (p.act) {
       case 'seek':
         if (p.block >= 0 && this.grid[p.block]) {
-          this.setAct(p, 'eat', 'wiggle', 0.18);
+          // its favourite (the first time at this snack): a happy dance before the first bite
+          const s = this.snacks.get(this.owner[p.block]);
+          const fav = !!s && s.kind >= 0 && s.kind === this.favourite(p) && p.favSnack !== s.id;
+          this.setAct(p, 'eat', fav ? 'hop_joy' : 'wiggle', fav ? 0.9 : 0.18);
+          if (fav && s) {
+            p.favSnack = s.id;
+            p.favAt = this.time;
+            p.eyes = 1;
+            this.heart(p, true);
+            this.events.push({ type: 'fav', x: p.x, z: p.z });
+          }
           p.step = 0;
           p.x = p.tx;
           p.z = p.tz;

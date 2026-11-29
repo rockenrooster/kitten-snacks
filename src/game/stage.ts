@@ -3610,6 +3610,8 @@ export class Stage {
       cs.y = p.y;
       cs.z = p.z;
       cs.yaw = p.yaw;
+      // its favourite snack: the happy dance's spin, once round (docs/13 phase 4)
+      if (p.act === 'eat' && p.clip === 'hop_joy' && room.time - p.favAt < 0.9) cs.yaw += Math.PI * 2 * smooth01((room.time - p.favAt) / 0.9);
       // listening to the music box: a slow sway, side to side (a dozer is still)
       if (p.act === 'listen' && p.clip !== 'doze' && !this.reducedMotion) cs.yaw += 0.17 * Math.sin(room.time * 2.35 + p.id * 1.3);
       cs.scale = kh;

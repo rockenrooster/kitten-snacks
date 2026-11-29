@@ -610,6 +610,23 @@ Phase 3 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`. Both in the Toys tray, both saved
   it runs down, stops, moves, comes back from the save), the emulator (both toys at the room camera and up close).
   Not heard: the lullaby (baked and measured only).
 
+## Favourite snacks, decorated photos (2026-11-28, build 31)
+
+Phase 4 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`.
+
+- **Favourite snacks**: every kitten of the pool loves one of the 22 tray snacks (`Room.favourite`: fixed by its place
+  in the pool, `main.ts FAVS`). Its name card says so, with the snack's picture ("Loves [strawberry] strawberry").
+  When it reaches its favourite on the table (once per snack): a happy dance before the first bite (`hop_joy`, a spin
+  once round drawn by the stage), a big heart, a trill and a twinkle.
+- **Decorate a photo** (`src/game/decorate.ts`; the album's big view has a new sticker button): eight die-cut stickers
+  (heart, paw, star, fish, bow, crown, flower, sparkle: a tap on one in the tray picks it, a tap on the photo puts it
+  there, a drag moves one, a tap on one takes it off) and six frames (gingham, hearts, polaroid, snowflakes, candy
+  stripes, gold). Done bakes it over the photo; the photo as taken and the decoration are kept, so it can be changed
+  again; with nothing on it, it is the photo as taken again.
+- Checked: `tests/playroom.test.ts` (a kitten dances once at its favourite, nobody at another's), `tests/decorate.test.ts`
+  (a saved decoration is checked), the emulator (stickers placed by taps, gingham and gold frames, the album after,
+  the name card with the favourite).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

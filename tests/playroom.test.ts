@@ -487,6 +487,30 @@ test('music box: a tap winds it and kittens near by come to listen; it runs down
   assert.equal(r2.events.filter((e) => e.type === 'music').length, 0, 'a landing on load');
 });
 
+// docs/13_PLAN_ALIVE_AND_EXTRAS.md, phase 4.
+test('favourite snacks: each kitten loves one (fixed by its place in the pool); at it, a happy dance, once', () => {
+  const r = new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300, seed: 3, favourites: 22 });
+  r.setCount(8, true);
+  run(r, 2, false);
+  const p = r.kittens[0];
+  const fav = r.favourite(p);
+  assert.ok(fav >= 0 && fav < 22, 'no favourite');
+  const f = food('Pink donut');
+  assert.ok(r.dropSnack(f.rows, f.materials, 0, -2, fav));
+  let favs = 0;
+  const dancers = new Set<number>();
+  for (let i = 0; i < 60 * 30; i++) {
+    r.update(1 / 60);
+    for (const e of r.events) if (e.type === 'fav') favs++;
+    r.events.length = 0;
+    for (const q of r.kittens) if (q.act === 'eat' && q.clip === 'hop_joy') dancers.add(q.id);
+  }
+  assert.ok(favs >= 1, 'nobody danced at its favourite');
+  for (const id of dancers) assert.equal(r.favourite(r.kittens.find((k) => k.id === id)!), fav, 'a kitten danced at a snack it does not love');
+  assert.equal(favs, dancers.size, 'a kitten danced more than once at one snack');
+  assert.equal(new Room({ cz: -2, cell: 0.275, kh: 0.75, cap: 300 }).favourite(p), -1, 'a favourite without the list');
+});
+
 test('300 kittens step in under 3 ms on average (the phone draws them; this is the thinking)', () => {
   const r = room(300);
   r.dropSnack(food('Birthday cake').rows, food('Birthday cake').materials, 0, -2);
