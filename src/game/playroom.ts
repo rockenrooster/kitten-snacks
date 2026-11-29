@@ -14,6 +14,8 @@ import { KITTEN_CLIPS } from '../assets/art/kittenClips.ts';
 export const ROOM_W = 40;
 /** the Playroom's kittens all come from one pool this big, each always the same kitten (colour, dress, name) */
 export const POOL = 300;
+/** the pool's colours: kitten slot s has colour ROOM_COLOURS[s % 12] (the levels pick their kittens by it too) */
+export const ROOM_COLOURS = [1, 8, 3, 5, 9, 2, 6, 10, 4, 7, 11, 12];
 export const ROOM_H = 40;
 /** blocks a kitten eats to be full (its belly is round at 8) */
 export const TUMMY = 8;
@@ -360,7 +362,7 @@ export class Room {
     this.cz = o.cz;
     this.cap = o.cap;
     this.random = rng(o.seed ?? 7);
-    this.colours = o.colours ?? [1, 8, 3, 5, 9, 2, 6, 10, 4, 7, 11, 12];
+    this.colours = o.colours ?? ROOM_COLOURS;
     this.grid = new Array<string>(this.w * this.h).fill('');
     this.owner = new Int32Array(this.w * this.h);
     this.claim = new Int32Array(this.w * this.h);

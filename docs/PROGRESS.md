@@ -580,6 +580,17 @@ did something every 6 to 11 s, and only her head moved.
   wake), the emulator (each clip up close, the five worlds, the butterfly's visit on video, the heart, the doze).
   Not checked: on the owner's phone; the butterfly's flight over a long session by eye.
 
+## Your kittens in the levels (2026-11-28, build 29)
+
+Phase 2 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`. A level kitten is one of the Playroom's pool of 300: the pool's kitten
+of its colour (`ROOM_COLOURS`, 25 of each) picked by its basket's lane and place in the lane and its seat in the pile
+(`Stage.poolSlot`), so it is the same kitten in the lane, on the cushion, out on the board and at the win, and wears
+what that kitten wears in the Playroom. A basket rebuilt on its cushion by a rewind keeps its kittens (each cushion
+remembers its basket). A kitten the owner named shows its name over it as it first comes over its bowl's wall in a
+level (1.8 s, fading; names on top of one another go up a line). The win's kittens keep their outfits, the ones that
+run in from the sides are pool kittens too. With no Playroom save nobody is dressed or named. Checked:
+`tests/yourkittens.test.ts` (new), the emulator (outfits in the lanes and the heap, names stacking as three come out).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

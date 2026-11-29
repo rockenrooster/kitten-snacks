@@ -47,6 +47,8 @@ export interface Celebrant {
    * units a second). It takes one of the outer spots, the one nearest where it comes from, and D is when it is there.
    */
   late?: { x: number; z: number; t: number; pace: number };
+  /** what it wears (your kittens in the levels: dress * 8 + tint of its Playroom kitten) */
+  dress?: number;
 }
 
 export function celebrant(color: number, a: number, r: number, i: number): Celebrant {

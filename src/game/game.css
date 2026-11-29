@@ -158,7 +158,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 body.reduced .room-tray.rise { animation: none; }
 .room-tray.many .room-snack { width: calc(var(--ck-unit) * 2.45); height: calc(var(--ck-unit) * 2.45); }
 /* names over the kittens; the name card; the camera's flash, thumbnail and album */
-#rnames { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#rnames, #lnames { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .room-name { position: absolute; left: 0; top: 0; padding: 0.15em 0.6em; border-radius: 999px; background: rgba(255, 249, 238, 0.92); color: var(--ck-cocoa); font-weight: 800; font-size: calc(var(--ck-unit) * 0.8); box-shadow: 0 2px 6px var(--ck-shadow); white-space: nowrap; }
 .name-row { gap: calc(var(--ck-unit) * 0.5); align-items: center; }
 .name-input { flex: 1; min-width: 0; font: inherit; font-size: calc(var(--ck-unit) * 1.2); font-weight: 800; color: var(--ck-cocoa); padding: 0.45em 0.7em; border-radius: calc(var(--ck-unit) * 0.8); border: 3px solid #f1dfc4; background: #fff; outline: none; }

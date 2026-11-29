@@ -23,7 +23,7 @@ import { alongPath, pathLength } from './paths.ts';
 import { type SeatLike, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_END, ZOOM_SPIN, angleTo, celebrant, enterTime, planPile, windAt } from './pile.ts';
 import type { LevelData } from './levels.ts';
-import { BALL_MOUSE, BOWL_R, type Pet, type Room, TUMMY } from './playroom.ts';
+import { BALL_MOUSE, BOWL_R, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
 
 /** the milk bowls' glazes: pink, mint, sky, butter */
 const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c];
@@ -349,6 +349,17 @@ export class Stage {
   private bonkHeart = { at: Infinity, x: 0, y: 0, z: 0 };
   /** a head bonk happened (main plays its sound and buzz) */
   onBonk: (() => void) | null = null;
+  /**
+   * Your kittens in the levels (docs/13 phase 2): the Playroom's pool as saved (outfit = dress * 8 + tint, and name,
+   * per slot), each cushion's basket key (a basket rebuilt on its cushion by a rewind keeps its kittens), the named
+   * kittens already shown this level, and the names to show this frame (main.ts draws them).
+   */
+  private poolDress: ArrayLike<number> = [];
+  private poolNames: readonly string[] = [];
+  private cushionKey: number[] = [];
+  private tagAt = new WeakMap<VKitten, number>();
+  readonly nameTags: { id: number; name: string; x: number; y: number; z: number; alpha: number }[] = [];
+  nameCount = 0;
   /** Mama sneezes (the butterfly on her nose): the sound */
   onMamaSneeze: (() => void) | null = null;
   /** a bowl kitten jumps out to join the win (main.ts plays it); `first`: the first of this win */
@@ -509,6 +520,8 @@ export class Stage {
       this.levelAt = this.time;
     }
     this.levelBlocks = Math.max(1, level.rows.join('').replace(/\./g, '').length);
+    this.tagAt = new WeakMap();
+    this.cushionKey.length = 0;
     this.peekLane = -1;
     this.sad = -1;
     this.dim = 0;
@@ -726,6 +739,64 @@ export class Stage {
   mamaNotice(): void {
     this.actAt = this.time;
     if (this.mamaClip === 'doze' || this.mamaPending === 'doze') this.mamaSays('perk');
+  }
+
+  /** The Playroom's kittens, for the levels: outfit (dress * 8 + tint) and name per pool slot. */
+  setPool(dress: ArrayLike<number>, names: readonly string[]): void {
+    this.poolDress = dress;
+    this.poolNames = names;
+  }
+
+  /** Which basket it is, for its kittens: its lane and place in the lane, as in the lanes before the tap. */
+  private basketKey(b: VBasket): number {
+    if (b.lane >= 0 && b.qi >= 0) return b.lane * 64 + b.qi;
+    return this.cushionKey[b.slot] ?? 4096 + b.id;
+  }
+
+  /** The pool slot of a level kitten: one of the pool's 25 kittens of its colour, picked by its basket and seat. */
+  private poolSlot(color: number, key: number, seat: number): number {
+    const c = ROOM_COLOURS.indexOf(color);
+    return c < 0 ? -1 : c + 12 * ((key * 7 + seat * 3) % 25);
+  }
+
+  /** What that kitten wears (dress * 8 + tint; 0: nothing). */
+  private outfit(color: number, key: number, seat: number): number {
+    const s = this.poolSlot(color, key, seat);
+    return s >= 0 ? this.poolDress[s] ?? 0 : 0;
+  }
+
+  /** A level kitten wears what its Playroom kitten wears. */
+  private wear(cs: CritterState, d: number): void {
+    cs.dress = d >> 3;
+    cs.tint = d & 7;
+    cs.grow = 1;
+  }
+
+  /**
+   * A named kitten over its bowl's wall for the first time this level (its bowl at bx, bz): its name over it for 1.8 s,
+   * fading at the end.
+   */
+  private nameTag(k: VKitten, b: VBasket, i: number, c: CritterState, bx: number, bz: number): void {
+    let at = this.tagAt.get(k);
+    if (at === undefined) {
+      if (Math.hypot(c.x - bx, c.z - bz) <= BASKET_WALL) return;
+      const e = b.kittens.length;
+      const name = this.poolNames[this.poolSlot(b.color, this.basketKey(b), Math.max(e, pileShown(b.cap, this.kh)) - e + i)];
+      at = name ? this.time : -1;
+      this.tagAt.set(k, at);
+    }
+    const u = this.time - at;
+    if (at < 0 || u > 1.8 || this.mode !== 'play') return;
+    const e = b.kittens.length;
+    const name = this.poolNames[this.poolSlot(b.color, this.basketKey(b), Math.max(e, pileShown(b.cap, this.kh)) - e + i)];
+    const g = this.nameTags[this.nameCount] ?? (this.nameTags[this.nameCount] = { id: 0, name: '', x: 0, y: 0, z: 0, alpha: 0 });
+    g.id = b.id * 16 + i;
+    g.name = name;
+    g.x = c.x;
+    g.y = c.y + this.kh * 1.3;
+    g.z = c.z;
+    g.alpha = Math.min(1, u / 0.15, (1.8 - u) / 0.4);
+    this.nameCount++;
   }
 
   /** Three full baskets running: Mama purrs a few breaths, a heart over her. */
@@ -1391,6 +1462,7 @@ export class Stage {
       cs.yaw = ps.yaw;
       cs.scale = this.kh;
       cs.color = b.color;
+      this.wear(cs, this.outfit(b.color, this.basketKey(b), i));
       cs.clip = jam ? 'droop' : this.mode === 'win' ? 'curl_sleep' : pileClip(i, n, e);
       cs.time = jam ? this.time - this.modeAt : this.time + ps.phase + b.id * 0.21;
       cs.full = b.full ? 1 : 0;
@@ -1416,6 +1488,7 @@ export class Stage {
     const homeY = bp.y + this.seat.y * bp.squash;
     s.scale = this.kh;
     s.color = b.color;
+    this.wear(s, this.outfit(b.color, this.basketKey(b), pn - e + i));
     s.full = Math.min(1, k.eaten / Math.max(1, k.share));
     s.eyes = undefined;
     s.clipB = undefined;
@@ -2315,6 +2388,7 @@ export class Stage {
 
   frame(time: number, dt: number): void {
     this.time = time;
+    this.nameCount = 0;
     // basket piles settle once a frame (settlePile)
     this.pileFrame++;
     this.pileDt = dt;
@@ -2377,6 +2451,7 @@ export class Stage {
           else this.badges.basket(p.x, p.y + 0.5, p.z + 0.95, 0, b.color, size, 1, 'tick');
         }
         if (waiting && this.mode !== 'win') this.badges.waiting(p.x + 0.55, 1.5 + BASKET_FLOOR, p.z - 0.9, b.color, 0.34);
+        if (b.lane >= 0 && b.qi >= 0) this.cushionKey[b.slot] = this.basketKey(b);
         if (p.on) nk = this.drawDozers(b, p, nk, nc);
         b.kittens.forEach((k, i) => {
           // gone off to the win's zoomies (startCelebration)
@@ -2384,6 +2459,7 @@ export class Stage {
           const cs = this.crowd[nc] ?? (this.crowd[nc] = { x: 0, y: 0, z: 0, yaw: 0, scale: 1, color: 1, clip: 'idle', time: 0 });
           if (nk + nc < this.beans.capacity && this.sampleKitten(b, i, k, now, cs) && this.poppedIn(k, cs)) {
             this.crowdK[nc] = k;
+            this.nameTag(k, b, i, cs, p.x, p.z);
             if (nc >= this.crowdMob.length) this.growCrowd();
             this.crowdMove[nc] = this.moving ? 1 : 0;
             this.crowdKey[nc] = b.id * 16 + i;
@@ -2474,6 +2550,7 @@ export class Stage {
             cs.yaw = peeked && k >= n - eaters ? Math.PI : ps.yaw;
             cs.scale = this.kh;
             cs.color = bk.color;
+            this.wear(cs, this.outfit(bk.color, lane * 64 + head + r, k));
             // a new chapter: the kittens wave (hop) from their baskets while the camera glides in (juice 51)
             const waving = this.time - this.introAt < 2.2;
             cs.clip = this.mode === 'win' || waving ? 'hop_joy' : peeked && k >= n - eaters ? 'idle' : pileClip(k, n, eaters);
@@ -2500,6 +2577,7 @@ export class Stage {
       this.rewindYarn();
       // ---- the win: zoomies, then a cuddle pile ----
       if (this.mode === 'win') nk = this.celebrate(nk);
+      this.cs.dress = 0;
     } else if (this.mode === 'playroom' && this.playroom) {
       nk = this.roomScene(nk);
       // the room's baskets: a bounce when one lands, a little one when a kitten lands in it
@@ -2639,7 +2717,7 @@ export class Stage {
     // where it is to the nearest point of the circle. Then kittens from the bowls that stay, evenly from the bowls, from
     // the top of each pile down (owner: "any cat still in a bowl can jump out and join the circle and cuddle pile").
     // The rest of the level's kittens run in from the sides, in the level's own colours.
-    const out: { color: number; x: number; z: number }[] = [];
+    const out: { color: number; x: number; z: number; dress: number }[] = [];
     const bowls: { b: VBasket; x: number; n: number; seats: { seat: number; k?: VKitten; ki: number; asleep: boolean; land: number }[] }[] = [];
     if (dir) {
       const s = this.cs;
@@ -2665,7 +2743,7 @@ export class Stage {
             if (this.staysAtWin(b) && this.atHome(k, dir.now)) home.push({ seat: n - e + ki, k, ki, asleep: s.clip === 'curl_sleep', land: 0 });
             return;
           }
-          out.push({ color: b.color, x: s.x, z: s.z });
+          out.push({ color: b.color, x: s.x, z: s.z, dress: this.outfit(b.color, this.basketKey(b), n - e + ki) });
           this.joined.add(k);
         });
         if (!on || !this.staysAtWin(b)) continue;
@@ -2694,6 +2772,7 @@ export class Stage {
       const col = all.length ? all[Math.floor(((i * 0.618034) % 1) * all.length)] : list[i % list.length];
       const phase = (i / n) * Math.PI * 2;
       const c = celebrant(col, phase, ringAt(i), i);
+      c.dress = this.outfit(col, 8192 + i, 0);
       // in from the nearer side along the corridor (celebrate) at a kitten's pace, on the ring by 2 s at the latest; it
       // aims for its place on the turning ring when it gets there, so all laps go round in step, evenly spaced (twice:
       // where it aims moves with how long it takes)
@@ -2708,6 +2787,7 @@ export class Stage {
       const r = ringAt(this.celebrants.length);
       const a = Math.atan2((o.z - cz0) / 0.8, o.x);
       const c = celebrant(o.color, a, r, this.celebrants.length);
+      c.dress = o.dress;
       c.sx = o.x;
       c.sz = o.z;
       c.enter = Math.min(2, Math.max(0.4, Math.hypot(Math.cos(a) * r - o.x, cz0 + Math.sin(a) * r * 0.8 - o.z) / pace));
@@ -2737,6 +2817,7 @@ export class Stage {
         const rx = Math.cos(a) * r;
         const rz = cz0 + Math.sin(a) * r * 0.8;
         const c = celebrant(bw.b.color, a, r, this.celebrants.length);
+        c.dress = this.outfit(bw.b.color, this.basketKey(bw.b), pk.seat);
         this.footToward(bx, bz, rx, rz, foot);
         let pts = [sx, sz, foot[0], foot[1], rx, rz];
         const arrive = go + pathLength(pts) / pace;
@@ -2805,6 +2886,7 @@ export class Stage {
       const k = this.hoppers.get(c);
       this.winPart[i] = k && (rm ? t < 2.8 : t < k.go + k.len / (WIN_RUN * TUNING.runPace * kh)) ? 0 : k && k.late && t < ZOOM_END + c.D ? 1 : t < enterTime(c) ? 2 : t < (rm ? 2.8 : ZOOM_END) ? 3 : t < ZOOM_END + c.D ? 4 : t < ZOOM_END + c.D + WALK ? 5 : 6;
       cs.color = c.color;
+      this.wear(cs, c.dress ?? 0);
       cs.scale = kh;
       cs.full = 1;
       cs.eyes = undefined;

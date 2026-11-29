@@ -686,6 +686,58 @@ class App {
   roomNameH = 20;
   roomNameLift = new Map<number, number>();
 
+  levelNameLift = new Map<number, number>();
+
+  /**
+   * A named kitten out of its bowl in a level: its name over it a moment (Stage.nameTags; none: all hidden). A name on
+   * top of another goes up a line, easing there (as in the Playroom).
+   */
+  levelNames(): void {
+    const n = this.stage.nameCount;
+    let box = document.getElementById('lnames');
+    if (!box) {
+      if (!n) return;
+      box = document.createElement('div');
+      box.id = 'lnames';
+      $('ui').prepend(box);
+    }
+    if (!n) this.levelNameLift.clear();
+    const boxes = this.roomNameBox;
+    boxes.length = 0;
+    for (let i = 0; i < n; i++) {
+      const g = this.stage.nameTags[i];
+      const s = this.stage.project(g.x, g.y, g.z, innerWidth, innerHeight);
+      let el = box.children[i] as HTMLElement | undefined;
+      if (!el) {
+        el = document.createElement('span');
+        el.className = 'room-name';
+        box.appendChild(el);
+      }
+      if (el.textContent !== g.name) el.textContent = g.name;
+      el.style.display = '';
+      let w = this.roomNameW.get(g.name);
+      if (w === undefined) {
+        w = el.offsetWidth;
+        this.roomNameH = el.offsetHeight + 2;
+        this.roomNameW.set(g.name, w);
+      }
+      let y = s.y;
+      for (let tries = 0; tries < 4; tries++) {
+        let hit = false;
+        for (let j = 0; j < boxes.length && !hit; j += 3) hit = Math.abs(boxes[j] - s.x) < boxes[j + 2] + w / 2 && Math.abs(boxes[j + 1] - y) < this.roomNameH;
+        if (!hit) break;
+        y -= this.roomNameH;
+      }
+      boxes.push(s.x, y, w / 2);
+      const was = this.levelNameLift.get(g.id);
+      const lift = was === undefined ? y - s.y : was + (y - s.y - was) * 0.25;
+      this.levelNameLift.set(g.id, lift);
+      el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y + lift)}px) translate(-50%, -100%)`;
+      el.style.opacity = g.alpha >= 0.99 ? '' : g.alpha.toFixed(2);
+    }
+    for (let i = n; i < box.children.length; i++) (box.children[i] as HTMLElement).style.display = 'none';
+  }
+
   /** Names over the kittens: all of them up close (zoom 1.6 and more), else a moment after a pet or a naming. */
   roomNames(): void {
     const room = this.room!;
@@ -1203,6 +1255,7 @@ class App {
       this.updateAuto();
       if (this.dir.freeCushions() !== this.ctrl.slots - this.cushUsed) this.updateHud();
     }
+    this.levelNames();
     if (this.screen === 'room' && this.room && !this.paused) {
       this.roomHold();
       this.roomFollow(dt);
@@ -1252,6 +1305,9 @@ class App {
     this.dir.speed = this.speed2x ? 2 : 1;
     resetJuice();
     this.audio.setJam(false);
+    // your kittens in the levels: the Playroom's outfits and names (docs/13 phase 2)
+    const pool = this.save.room as { dress?: number[]; names?: string[] } | undefined;
+    this.stage.setPool(this.room?.wardrobe() ?? (Array.isArray(pool?.dress) ? pool.dress : []), this.room?.naming() ?? (Array.isArray(pool?.names) ? pool.names : []));
     this.stage.load(lv, this.ctrl, this.dir, true, !!opts.retry);
     this.moveBites = [];
     if (firstOfChapter && n > 1 && !opts.retry) {

@@ -152,6 +152,8 @@ export interface VBasket {
   color: number;
   cap: number;
   lane: number;
+  /** its place in its lane (-1: not known, a basket rebuilt on its cushion) */
+  qi: number;
   slot: number;
   tapAt: number;
   landAt: number;
@@ -421,7 +423,7 @@ export class Director {
       const c = this.pickCushion(move.slot, move.lane);
       for (const b of this.baskets) if (b.slot === c && b.goneAt > now) this.forceLeave(b, now);
       const land = now + T.hop;
-      tapped = this.newBasket(move.color, move.cap, move.lane, c, now, land);
+      tapped = this.newBasket(move.color, move.cap, move.lane, c, now, land, move.index ?? -1);
       for (const k of tapped.kittens) {
         k.free = land + T.tumble;
         k.segs.push(this.seg('tumble', land, land + T.tumble, 0, 0, 0, 0));
@@ -1232,7 +1234,7 @@ export class Director {
     return true;
   }
 
-  private newBasket(color: number, cap: number, lane: number, slot: number, tapAt: number, landAt: number): VBasket {
+  private newBasket(color: number, cap: number, lane: number, slot: number, tapAt: number, landAt: number, qi = -1): VBasket {
     // the kittens that go out to eat (Fable: the same as before); the rest of the pile dozes at home (stage only)
     const n = Math.max(1, pileEaters(cap, this.kittenH));
     const kittens: VKitten[] = [];
@@ -1241,7 +1243,7 @@ export class Director {
       kittens.push({ segs: [], eaten: 0, share: Math.max(1, share), free: landAt, out: false, x: 0, z: 0 });
     }
     const b: VBasket = {
-      id: this.nextId++, color, cap, lane, slot, tapAt, landAt, kittens, dealt: 0, popped: 0, full: false,
+      id: this.nextId++, color, cap, lane, qi, slot, tapAt, landAt, kittens, dealt: 0, popped: 0, full: false,
       homeAt: Infinity, leaveAt: Infinity, goneAt: Infinity, exitX: 0, whistleAt: -1, offAt: -Infinity,
     };
     b.exitX = slot < (this.slots - 1) / 2 ? -(LAYOUT.boardW / 2 + 4) : LAYOUT.boardW / 2 + 4;

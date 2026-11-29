@@ -16,6 +16,8 @@ export interface GBite extends Bite {
 export interface Move {
   kind: 'tap' | 'whistle';
   lane: number;
+  /** a tap: the basket's place in its lane (0 = the first); the stage picks its kittens by it */
+  index?: number;
   slot: number;
   color: number;
   cap: number;
@@ -75,12 +77,13 @@ export class Controller {
     if (!this.canTap(lane)) return null;
     const before = clone(this.state);
     const b = frontBasket(this.state, lane)!;
+    const index = this.state.head[lane];
     const slot = this.state.slots.indexOf(null);
     const out: Bite[] = [];
     const base = this.state.bites;
     const st = tap(this.state, lane, out);
     this.history.push(before);
-    return { kind: 'tap', lane, slot, color: b.color, cap: b.cap, bites: this.globalize(out, base), status: st, waiting: this.waiting };
+    return { kind: 'tap', lane, index, slot, color: b.color, cap: b.cap, bites: this.globalize(out, base), status: st, waiting: this.waiting };
   }
 
   /** Treat Whistle on a waiting basket. */

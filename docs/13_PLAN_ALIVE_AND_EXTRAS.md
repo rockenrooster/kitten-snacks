@@ -49,7 +49,7 @@ synthesises everything itself, at the level of detail of `09_JUICE_CHECKLIST.md`
 Check: the stage played headless (Mama's clip changes per minute, no pops), screenshots on the emulator of each new
 clip, the butterfly's landing on her nose.
 
-## Phase 2 — Your kittens in the levels
+## Phase 2 — Your kittens in the levels (done 2026-11-28, build 29; see PROGRESS.md)
 
 - The level's kittens come from the Playroom's pool of 300: a kitten of flavour c (basket colour) is the pool's kitten
   of the same colour picked by its basket and seat, so it wears what that kitten wears.
