@@ -13,19 +13,20 @@ import { mulberry32 } from '../sim/rng.ts';
 import { hashState } from '../sim/rules.ts';
 import { solve } from '../sim/solver.ts';
 import { AudioEngine, Haptics } from './audio.ts';
-import { CHAPTERS, LEVEL_COUNT, LEVELS, levelByNumber } from './catalog.ts';
+import { CHAPTERS, DAILY, LEVEL_COUNT, LEVELS, levelByNumber } from './catalog.ts';
 import { Controller, type Move } from './controller.ts';
 import { type DirEvent, Director } from './director.ts';
 import { juice, juiceJam, juiceWin, resetJuice } from './juice.ts';
 import { type LevelData, PER_CHAPTER, worldOfChapter } from './levels.ts';
-import { BAK_KEY, SAVE_KEY, type Save, type Settings, boosterKnown, freshSave, introduce, kindness, levelNumber, loadSave, recordFail, recordWin, spend, totalStars, unlockedUpTo, writeSave } from './save.ts';
+import { BAK_KEY, SAVE_KEY, type Save, type Settings, addTreats, boosterKnown, freshSave, introduce, kindness, levelNumber, loadSave, recordFail, recordWin, spend, totalStars, unlockedUpTo, writeSave } from './save.ts';
 import { Stage } from './stage.ts';
 import { type Pet, BALL_MOUSE, Room } from './playroom.ts';
 import { LAYOUT, cellSize, kittenHeight } from '../assets/art/layout.ts';
 import { LETTERS } from '../assets/palette.ts';
 import { Governor, PIXEL_CAP, gpuName, tierFor } from './tier.ts';
 import { type BoosterId, TUNING } from './tuning.ts';
-import { Decorator, FRAMES, STICKERS, decoFrom, drawFrame, drawSticker, plain, type Deco } from './decorate.ts';
+import { Decorator, FRAMES, STICKERS, EXTRAS, decoFrom, drawFrame, drawSticker, plain, type Deco } from './decorate.ts';
+import { DAILY_BASE, PER_WORLD, SUBJECTS, collected, dailyFor, dayOf, giveSticker, goalProgress, goalsOf, isDaily, newGoals, newWorldSets, stickersHad, streakToday, subjectsOf, winDaily, worldCount, worldsDone } from './collection.ts';
 
 const icon = (name: IconName, size = 24) => ASSETS['icon.ui'].svg(name, size);
 const FLAVOURS = ASSETS['pal.flavours'];
@@ -356,7 +357,8 @@ class App {
     if (!this.room) {
       const saved = (this.save.room as { count?: number } | undefined)?.count;
       // kittens bigger than in a level's big pictures (0.5 kh there): this is where they are looked at
-      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0, favourites: FAVS.length });
+      const sets = worldsDone(this.save);
+      this.room = new Room({ cz: LAYOUT.pictureZ, cell, kh: Math.max(0.75, kittenHeight(cell)), cap, seed: (Math.random() * 1e9) | 0, favourites: FAVS.length, basketColours: sets.map((w) => [2, 4, 6, 7, 1][w - 1]), bowlColours: sets.map((w) => 3 + w) });
       // the baskets and bowls where they were left (before the kittens, who then come in round them)
       const things = (this.save.room as { things?: unknown } | undefined)?.things;
       if (things) this.room.thingsFrom(things);
@@ -883,7 +885,9 @@ class App {
     const deco = decoFrom(ph.deco);
     let ed: Decorator | null = null;
     const pick = (el: HTMLElement) => el.parentElement?.querySelectorAll('.deco-pick').forEach((b) => b.classList.toggle('is-on', b === el));
-    const stickers = STICKERS.map((n, k) => `<button class="deco-pick hit${k === 0 ? ' is-on' : ''}" data-a="dsticker" data-k="${k}" aria-label="${n} sticker"><canvas width="64" height="64"></canvas></button>`).join('');
+    const kinds = [...STICKERS.map((_, k) => k), ...stickersHad(this.save).map((k) => STICKERS.length + k)];
+    const nameOf = (k: number) => (k < STICKERS.length ? STICKERS[k] : EXTRAS[k - STICKERS.length]);
+    const stickers = kinds.map((k, i) => `<button class="deco-pick hit${i === 0 ? ' is-on' : ''}" data-a="dsticker" data-k="${k}" aria-label="${nameOf(k)} sticker"><canvas width="64" height="64"></canvas></button>`).join('');
     const frames = FRAMES.map((n, k) => `<button class="deco-pick frame hit${k === deco.frame ? ' is-on' : ''}" data-a="dframe" data-k="${k}" aria-label="${k ? n + ' frame' : 'No frame'}"><canvas width="48" height="64"></canvas></button>`).join('');
     const wrap = this.openCard(
       `<div class="ck-title">${icon('sticker', 22)} Decorate</div>
@@ -928,9 +932,9 @@ class App {
       true,
     );
     // the trays' little stickers and frames
-    wrap.querySelectorAll<HTMLCanvasElement>('[data-a="dsticker"] canvas').forEach((c, k) => {
+    wrap.querySelectorAll<HTMLCanvasElement>('[data-a="dsticker"] canvas').forEach((c, i) => {
       const g = c.getContext('2d');
-      if (g) drawSticker(g, k, 32, 33, 21, 0);
+      if (g) drawSticker(g, kinds[i], 32, 33, 21, 0);
     });
     wrap.querySelectorAll<HTMLCanvasElement>('[data-a="dframe"] canvas').forEach((c, k) => {
       const g = c.getContext('2d');
@@ -1413,10 +1417,12 @@ class App {
   // ---- levels --------------------------------------------------------------------------------------
 
   startLevel(n: number, opts: { retry?: boolean } = {}): void {
-    n = Math.max(1, Math.min(LEVEL_COUNT, n));
-    const lv = levelByNumber(n);
-    const lent = kindness(this.save, n);
-    const firstOfChapter = (n - 1) % PER_CHAPTER === 0 && !opts.retry;
+    // a daily treat (docs/13 phase 5): a level of its own, no kindness, no lessons, no chapter opening
+    const daily = isDaily(n) && DAILY.length >= n - DAILY_BASE;
+    if (!daily) n = Math.max(1, Math.min(LEVEL_COUNT, n));
+    const lv = daily ? DAILY[n - DAILY_BASE - 1] : levelByNumber(n);
+    const lent = daily ? false : kindness(this.save, n);
+    const firstOfChapter = !daily && (n - 1) % PER_CHAPTER === 0 && !opts.retry;
     this.level = lv;
     this.ctrl = new Controller(lv, { lent });
     this.dir = new Director(lv.w, lv.h, this.ctrl.def.cells, this.ctrl.slots, lv.lanes.length);
@@ -1447,8 +1453,8 @@ class App {
     if (!opts.retry && Math.random() < 0.4) this.audio.play('vox.mew.short', { delay: 0.6 });
     if (!opts.retry && Math.random() < 0.3) this.audio.play('vox.mama.mrow', { delay: 0.9 });
     // tutorial and booster introductions
-    const intro = introduce(this.save, n);
-    this.tut = { on: n <= 3 && !this.save.levels[lv.id], step: 0, peekShown: false, booster: intro };
+    const intro = daily ? null : introduce(this.save, n);
+    this.tut = { on: !daily && n <= 3 && !this.save.levels[lv.id], step: 0, peekShown: false, booster: intro };
     if (intro) this.persist();
     this.idleAt = this.time;
     html($('screen'), '');
@@ -1508,11 +1514,13 @@ class App {
     this.stage.setMode('win');
     juiceWin({ stage: this.stage, audio: this.audio, haptics: this.haptics, reducedMotion: this.reducedMotion });
     const stars = this.ctrl.stars();
-    const res = recordWin(this.save, this.level.n, stars, this.ctrl.state.peak, LEVEL_COUNT);
+    const daily = isDaily(this.level.n);
+    const res = daily ? { stars, treats: [] as number[], payouts: [] as BoosterId[] } : recordWin(this.save, this.level.n, stars, this.ctrl.state.peak, LEVEL_COUNT, this.ctrl.boostersUsed === 0);
+    const extra = daily ? this.dailyRewards() : this.winRewards(this.level.chapter);
     this.persist();
     this.hideHud();
     if (this.fast) {
-      this.winCard(res.stars, res.treats, res.payouts);
+      this.winCard(res.stars, res.treats, res.payouts, extra);
       return;
     }
     // the card waits for the cuddle pile to form (5.3 s, or until the last kitten has curled up, 6 s at most; Fable's
@@ -1521,10 +1529,38 @@ class App {
     const open = () => {
       if (this.winOpen !== open || this.screen !== 'level' || this.result !== 'win') return;
       this.winOpen = null;
-      this.winCard(res.stars, res.treats, res.payouts);
+      this.winCard(res.stars, res.treats, res.payouts, extra);
     };
     this.winOpen = open;
     setTimeout(open, this.reducedMotion ? 1500 : 1000 * Math.min(6, Math.max(5.3, this.stage.pileDone)));
+  }
+
+  /**
+   * What a campaign win earned besides its stars (docs/13 phase 5): a world's set of pictures complete (its three
+   * stickers, its basket and bowl in the Playroom), Mama's goals of the chapter met (two treats and a sticker each).
+   * Lines for the win card.
+   */
+  winRewards(chapter: number): string[] {
+    const out: string[] = [];
+    for (const w of newWorldSets(this.save, collected(LEVELS, this.save.levels))) out.push(`${icon('album', 20)} The ${RIGS[w - 1].name} set is complete! Its basket, bowl and three stickers are yours`);
+    const goals = goalsOf(chapter);
+    for (const k of newGoals(this.save, chapter)) {
+      addTreats(this.save, 2);
+      const st = giveSticker(this.save);
+      out.push(`${icon('heart', 20)} Mama's goal: ${goals[k].text}. +2 treats${st >= 0 ? ', a new sticker' : ''}`);
+    }
+    if (out.length) setTimeout(() => this.stage.mamaPurr(), 3200);
+    return out;
+  }
+
+  /** Today's daily treat won: the first time today, three treats, a sticker, the streak; a line for the win card. */
+  dailyRewards(): string[] {
+    const day = dayOf(new Date());
+    if (this.level?.n !== dailyFor(day) || !winDaily(this.save, day)) return [`${icon('gift', 20)} Back tomorrow for a new treat`];
+    addTreats(this.save, 3);
+    const st = giveSticker(this.save);
+    const streak = streakToday(this.save, day);
+    return [`${icon('gift', 20)} Today's treat! +3 treats${st >= 0 ? ', a new sticker' : ''}${streak > 1 ? `. ${streak} days in a row` : ''}`];
   }
 
   /** this win's card, until it opens (onWin), and when the win began */
@@ -1538,7 +1574,7 @@ class App {
     this.stage.setMode('jam');
     juiceJam({ stage: this.stage, audio: this.audio, haptics: this.haptics });
     $('ui').classList.add('dim');
-    recordFail(this.save, this.level.n);
+    if (!isDaily(this.level.n)) recordFail(this.save, this.level.n);
     this.persist();
     setTimeout(() => this.screen === 'level' && this.result === 'jam' && this.failCard(), 1300);
   }
@@ -1836,7 +1872,7 @@ class App {
   buildHud(): void {
     const lv = this.level!;
     const hard = lv.difficulty.score >= 70;
-    html($('top'), `<button class="ck-btn round cream small hit" data-a="pause" aria-label="Pause">${icon('pause')}</button><span class="ck-pill ${hard ? 'hard' : ''}">${lv.n}${hard ? ` ${icon('star', 16)}` : ''}</span><span class="ck-pill" id="cush">${icon('cushion', 18)}<b>0/${this.ctrl!.slots}</b></span>`);
+    html($('top'), `<button class="ck-btn round cream small hit" data-a="pause" aria-label="Pause">${icon('pause')}</button><span class="ck-pill ${hard ? 'hard' : ''}">${isDaily(lv.n) ? icon('gift', 18) : lv.n}${hard ? ` ${icon('star', 16)}` : ''}</span><span class="ck-pill" id="cush">${icon('cushion', 18)}<b>0/${this.ctrl!.slots}</b></span>`);
     const bar = $('bar');
     const b = (id: BoosterId, ic: IconName, col: string) =>
       boosterKnown(this.save, id) ? `<button class="ck-btn round ${col} hit${this.tut.booster === id ? ' is-breathing' : ''}" data-b="${id}" aria-label="${id}">${icon(ic)}<span class="ck-count">${this.save.boosters[id]}</span></button>` : '';
@@ -1947,21 +1983,22 @@ class App {
     );
   }
 
-  winCard(stars: number, treats: number[], payouts: BoosterId[]): void {
+  winCard(stars: number, treats: number[], payouts: BoosterId[], extra: string[] = []): void {
     const lv = this.level!;
-    const next = lv.n < LEVEL_COUNT;
+    const next = !isDaily(lv.n) && lv.n < LEVEL_COUNT;
     const jarDots = (fill: number) => Array.from({ length: TUNING.jarSize }, (_, i) => `<i class="${i < fill ? 'on' : ''}"></i>`).join('');
     const startJar = treats.length ? (treats[0] - 1) % TUNING.jarSize : this.save.jar;
     const wrap = this.openCard(
       `<div class="big-stars">${icon('star')}${icon('star')}${icon('star')}</div>
        <div class="row"><span class="ck-pill jar">${icon('jar', 20)}<span class="dots">${jarDots(startJar)}</span></span></div>
-       <div class="row">${next ? `<button class="ck-btn big mint" data-a="next" aria-label="Next">${icon('next')}</button>` : `<button class="ck-btn big pink" data-a="album" aria-label="Album">${icon('album')}</button>`}</div>
+       ${extra.map((x) => `<div class="reward">${x}</div>`).join('')}
+       <div class="row">${next ? `<button class="ck-btn big mint" data-a="next" aria-label="Next">${icon('next')}</button>` : isDaily(lv.n) ? `<button class="ck-btn big mint" data-a="home" aria-label="Home">${icon('home')}</button>` : `<button class="ck-btn big pink" data-a="album" aria-label="Album">${icon('album')}</button>`}</div>
        <div class="row"><button class="ck-btn round coral" data-a="retry" aria-label="Retry">${icon('retry')}</button><button class="ck-btn round cream" data-a="home" aria-label="Home">${icon('home')}</button></div>`,
       (a) => {
         if (a === 'next') this.startLevel(lv.n + 1);
         else if (a === 'retry') this.startLevel(lv.n, { retry: true });
-        else if (a === 'home') this.showShelf();
-        else if (a === 'album') this.showAlbum();
+        else if (a === 'home') (isDaily(lv.n) ? this.showTitle() : this.showShelf());
+        else if (a === 'album') (isDaily(lv.n) ? this.showTitle() : this.showAlbum());
       },
     );
     const svgs = wrap.querySelectorAll('.big-stars svg');
@@ -2130,7 +2167,7 @@ class App {
     const lastDone = Math.max(1, Math.min(LEVEL_COUNT, upto - 1));
     this.stage.showPicture(null, 'title');
     this.stage.applyWorld(levelByNumber(lastDone).world);
-    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><div class="title-go"><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button><button class="ck-btn mint hit room-go" data-a="room" aria-label="Playroom">${icon('paw', 22)}<span>Playroom</span></button><div id="upd">${this.updateButton()}</div>${this.homeScreenHint()}</div></div>`);
+    html($('screen'), `<div class="title"><h1 class="logo">Kitten<br>Snacks<small>kittens love snacks</small></h1><div class="title-go"><button class="ck-btn big hit" data-a="play" aria-label="Play">${icon('play')}</button><button class="ck-btn mint hit room-go" data-a="room" aria-label="Playroom">${icon('paw', 22)}<span>Playroom</span></button>${this.dailyButton()}<div id="upd">${this.updateButton()}</div>${this.homeScreenHint()}</div></div>`);
     this.checkForUpdate();
     $('screen').onclick = (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
@@ -2149,6 +2186,10 @@ class App {
         this.showRoom();
         return;
       }
+      if (t.dataset.a === 'daily') {
+        this.startLevel(dailyFor(dayOf(new Date())));
+        return;
+      }
       if (t.dataset.a === 'update') {
         // the download's progress comes back as events (checkForUpdate); a second tap while it runs does nothing
         if (this.upd.progress < 0) {
@@ -2162,6 +2203,16 @@ class App {
     };
     this.audio.startMusic(levelByNumber(lastDone).world);
     this.audio.setStems({ bed: 1, lead: 1, counter: 0, sparkle: 0 });
+  }
+
+  /** The title's daily treat: today's picture, a tick once won today, the streak. */
+  dailyButton(): string {
+    if (!DAILY.length) return '';
+    const day = dayOf(new Date());
+    const lv = DAILY[dailyFor(day) - DAILY_BASE - 1];
+    const done = (this.save.daily as { last?: number } | undefined)?.last === day;
+    const streak = streakToday(this.save, day);
+    return `<button class="ck-btn butter hit room-go daily-go" data-a="daily" aria-label="Daily treat">${icon('gift', 22)}<span>Daily treat</span><img alt="" src="${thumb(lv, false)}">${done ? icon('check', 18) : ''}${streak > 1 ? `<small>${streak}</small>` : ''}</button>`;
   }
 
   showShelf(chapter?: number): void {
@@ -2199,6 +2250,11 @@ class App {
         <div class="shelf-head"><button class="ck-btn round small cream" data-a="prev" aria-label="Previous" ${ch <= 1 ? 'disabled' : ''}>${icon('back')}</button>
           <h2>${RIGS[world - 1].name}<small>${ch} / ${CHAPTERS}</small></h2>
           <button class="ck-btn round small cream" data-a="next" aria-label="Next" ${ch >= CHAPTERS ? 'disabled' : ''}>${icon('next')}</button></div>
+        <div class="goals">${goalsOf(ch).map((g, k) => {
+          const p = goalProgress(g, ch, this.save.levels);
+          const done = !!this.save.flags[`goal.${ch}.${k}`] || p >= g.need;
+          return `<button class="goal hit ${done ? 'on' : ''}" data-goal="${k}" aria-label="${esc(g.text)}">${icon((['star', 'paw', 'crown'] as const)[k], 16)}<b>${done ? icon('check', 14) : `${p}/${g.need}`}</b></button>`;
+        }).join('')}</div>
         <div class="grid">${medals.join('')}</div>
         <div class="shelf-foot"><button class="ck-btn round small cream" data-a="home" aria-label="Home">${icon('home')}</button>
           <span class="ck-pill">${icon('star', 18)} ${totalStars(this.save)}</span>
@@ -2209,10 +2265,16 @@ class App {
       </div>`,
     );
     $('screen').onclick = (e) => {
-      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-n]');
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-n],[data-goal]');
       if (!t) return;
       this.audio.unlock();
       this.haptics.pulse(8);
+      if (t.dataset.goal) {
+        // one of Mama's goals: what it asks
+        this.audio.play('ui.tap');
+        this.toast('heart', goalsOf(ch)[Number(t.dataset.goal)].text);
+        return;
+      }
       if (t.dataset.n) {
         const n = Number(t.dataset.n);
         if (n > upto) {
@@ -2238,30 +2300,56 @@ class App {
     this.audio.setStems({ bed: 1, lead: 1, counter: 0, sparkle: 0 });
   }
 
+  /**
+   * The album (docs/13 phase 5): a world's 28 pictures, each a silhouette until a level that shows it is cleared; a
+   * world's tab ticks when its set is complete (its reward: three stickers, its basket and bowl in the Playroom). A
+   * collected picture opens the turning sculpture of a cleared level that shows it.
+   */
   showAlbum(page = 0): void {
     this.leaveLevel();
     this.screen = 'shelf';
-    const done = LEVELS.filter((l) => this.save.levels[l.id]);
-    const per = 12;
-    const pages = Math.max(1, Math.ceil(done.length / per));
-    page = Math.max(0, Math.min(pages - 1, page));
-    const items = done.slice(page * per, page * per + per);
+    const world = Math.max(1, Math.min(5, page || 1));
+    const got = collected(LEVELS, this.save.levels);
+    const subs = SUBJECTS.filter((s) => s.world === world);
+    const tabs = [1, 2, 3, 4, 5].map((w) => {
+      const n = worldCount(got, w);
+      return `<button class="ck-btn small ${w === world ? 'pink' : 'cream'} hit album-tab" data-w="${w}" aria-label="${RIGS[w - 1].name}">${n >= PER_WORLD ? icon('check', 14) : `${n}`}</button>`;
+    }).join('');
+    const cells = subs.map((s, i) => {
+      const have = got.has(s.name);
+      return `<button class="medal hit ${have ? '' : 'locked'}" data-s="${i}" aria-label="${have ? esc(s.name) : 'Not found yet'}"><img alt="" src="${this.pixelImg(have ? s.name : `?${s.name}`, have ? s.rows : s.rows.map((r) => r.replace(/[^.]/g, 'K')))}" /></button>`;
+    }).join('');
+    const n = worldCount(got, world);
     html(
       $('screen'),
       `<div class="shelf">
-        <div class="shelf-head"><button class="ck-btn round small cream" data-a="prev" ${page <= 0 ? 'disabled' : ''} aria-label="Previous">${icon('back')}</button><h2>${icon('album')}<small>${done.length}</small></h2><button class="ck-btn round small cream" data-a="next" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Next">${icon('next')}</button></div>
-        <div class="grid album-grid">${items.map((lv) => `<button class="medal hit" data-n="${lv.n}"><img alt="" src="${thumb(lv, false)}" /><span class="n">${lv.n}</span></button>`).join('') || `<span style="grid-column:1/-1;text-align:center">${icon('album', 64)}</span>`}</div>
+        <div class="shelf-head"><span></span><h2>${RIGS[world - 1].name}<small>${n} / ${PER_WORLD}${n >= PER_WORLD ? ` ${icon('check', 14)}` : ''}</small></h2><span></span></div>
+        <div class="album-tabs">${tabs}</div>
+        <div class="grid album-grid">${cells}</div>
         <div class="shelf-foot"><button class="ck-btn round small cream" data-a="back" aria-label="Back">${icon('back')}</button></div>
       </div>`,
     );
     $('screen').onclick = (e) => {
-      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-n]');
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-s],[data-w]');
       if (!t) return;
-      this.audio.play('ui.tap');
-      if (t.dataset.n) this.sculpture(Number(t.dataset.n), page);
-      else if (t.dataset.a === 'prev') this.showAlbum(page - 1);
-      else if (t.dataset.a === 'next') this.showAlbum(page + 1);
-      else this.showShelf();
+      if (t.dataset.w) {
+        this.audio.play('ui.tap');
+        this.showAlbum(Number(t.dataset.w));
+        return;
+      }
+      if (t.dataset.s) {
+        const s = subs[Number(t.dataset.s)];
+        const lv = got.has(s.name) ? LEVELS.find((l) => this.save.levels[l.id] && l.world === world && subjectsOf(l.name, l.world).includes(s.name)) : undefined;
+        if (!lv) {
+          this.audio.play('ui.locked');
+          return;
+        }
+        this.audio.play('ui.tap');
+        this.sculpture(lv.n, world);
+        return;
+      }
+      this.audio.play('ui.back');
+      this.showShelf();
     };
   }
 

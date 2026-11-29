@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { CAMPAIGN, MAX_SIZE, PER_CHAPTER } from '../src/assets/levels/campaign.ts';
+import { CAMPAIGN as CAMPAIGN_ALL, MAX_SIZE, PER_CHAPTER, buildDaily } from '../src/assets/levels/campaign.ts';
 import type { PictureDef } from '../src/assets/levels/pictures.ts';
 import { FLAVOURS, LETTERS } from '../src/assets/palette.ts';
 import { generate, toLevel, tune, tuneUnique } from '../src/sim/generator.ts';
@@ -36,7 +36,10 @@ export function aimInBand(target: number): number {
 }
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'src/assets/levels/levels.json');
+/** --daily: the sixty daily treats (campaign.ts buildDaily) into daily.json instead of the campaign */
+const DAILY = process.argv.includes('--daily');
+const CAMPAIGN = DAILY ? buildDaily() : CAMPAIGN_ALL;
+const OUT = path.join(ROOT, DAILY ? 'src/assets/levels/daily.json' : 'src/assets/levels/levels.json');
 const REPORT = path.join(ROOT, 'docs/LEVEL_REPORT.md');
 const SHEET = path.join(ROOT, 'docs/img/level_sheet.png');
 
@@ -115,7 +118,8 @@ function checkPicture(d: PictureDef): string[] {
   return errs;
 }
 
-const numberOf = (id: string): number => Number(id.slice(1));
+/** A level's number: L001.. 1..500; a daily treat D01.. 10001.. (the game's DAILY_BASE + k) */
+const numberOf = (id: string): number => (id[0] === 'D' ? 10000 : 0) + Number(id.slice(1));
 
 /** The first twenty levels: whatever the player taps first, the level can still be won. */
 function firstTapSafe(level: LevelDef): boolean {
@@ -384,7 +388,7 @@ async function main(): Promise<void> {
     queues.filter((q) => q.length).map(
       (q) =>
         new Promise<void>((resolve) => {
-          const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--child', q.join(',')], { stdio: ['ignore', 'pipe', 'inherit'] });
+          const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--child', q.join(','), ...(DAILY ? ['--daily'] : [])], { stdio: ['ignore', 'pipe', 'inherit'] });
           let pending = '';
           child.stdout.on('data', (b: Buffer) => {
             pending += b.toString();
@@ -409,8 +413,11 @@ async function main(): Promise<void> {
 
   const levels = CAMPAIGN.map((d) => old.get(d.id)).filter((l): l is LevelFile => !!l);
   writeLevels(levels);
-  writeReport(levels);
-  writeSheet(levels, SHEET, 20, 110);
+  if (DAILY) writeSheet(levels, path.join(ROOT, 'docs/img/daily_sheet.png'), 10, 110);
+  else {
+    writeReport(levels);
+    writeSheet(levels, SHEET, 20, 110);
+  }
   console.log(`wrote ${levels.length} levels in ${((Date.now() - t0) / 1000).toFixed(0)} s${failed ? `, ${failed} FAILED` : ''}`);
   if (failed || levels.length !== CAMPAIGN.length) process.exit(1);
 }

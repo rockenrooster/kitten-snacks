@@ -25,8 +25,9 @@ import { type Celebrant, WALK, WALK_FROM, ZOOM_END, ZOOM_SPIN, angleTo, celebran
 import type { LevelData } from './levels.ts';
 import { BALL_MOUSE, BOWL_R, LULLABY, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
 
-/** the milk bowls' glazes: pink, mint, sky, butter */
-const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c];
+/** the milk bowls' glazes: pink, mint, sky, butter; then the five worlds' (a set of pictures complete: caramel, apple
+ * green, tea blue, candy lilac, cocoa red) */
+const BOWL_TINTS = [0xff8fba, 0x5fd3b0, 0x7cb8f2, 0xffcf5c, 0xe8a55a, 0x7cc46a, 0x7fa8e8, 0xb98ce8, 0xe85a5a];
 import type { Toys } from '../assets/art/toys.ts';
 import { TUNING } from './tuning.ts';
 import { Butterfly } from './butterfly.ts';

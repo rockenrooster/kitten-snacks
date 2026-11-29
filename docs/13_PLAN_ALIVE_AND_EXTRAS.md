@@ -74,7 +74,7 @@ clip, the butterfly's landing on her nose.
   to move, tap again to remove) and frames (gingham, hearts, polaroid, snowflakes, candy stripes, gold); saved over
   the photo.
 
-## Phase 5 — Collections, Mama's goals, the daily treat
+## Phase 5 — Collections, Mama's goals, the daily treat (done 2026-11-28, build 32; see PROGRESS.md)
 
 - **Picture collection:** the album shows each world's 28 subjects (a silhouette until a level with it is finished);
   a full world gives a reward: its own basket and bowl in the Playroom (the world's colours) and three stickers.

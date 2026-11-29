@@ -627,6 +627,29 @@ Phase 4 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`.
   (a saved decoration is checked), the emulator (stickers placed by taps, gingham and gold frames, the album after,
   the name card with the favourite).
 
+## Collections, Mama's goals, the daily treat (2026-11-28, build 32)
+
+Phase 5 of `docs/13_PLAN_ALIVE_AND_EXTRAS.md`; the rules in `src/game/collection.ts` (pure, tested).
+
+- **The album is a collection**: a world at a time (five tabs with counts), its 28 hand-drawn subjects, each a grey
+  silhouette until a level that shows it is cleared (a level's name tells which: "Giant baguette", "Churros and
+  Bagel", longest names first, so "Lemon jelly" is not also "Lemon"). A collected one opens the turning sculpture of a
+  cleared level that shows it. A world's set complete: its three stickers, and its basket colour and bowl glaze join
+  the Playroom's (shown in the win card).
+- **Mama's goals**: three a chapter on the map, as chips with their progress (a tap says what each asks): three stars
+  on 6, 8 or 10 levels; 8 or 12 levels won without boosters (`LevelRecord.clean`, new); three stars on the chapter's
+  last level. Each met: two treats into the jar and a sticker (in the win card), and Mama purrs.
+- **Stickers to earn** (decorate.ts `EXTRAS`): fifteen, three a world (croissant, cupcake, donut; apple, cherries,
+  daisy; teacup, umbrella, raindrop; lollipop, wrapped sweet, moon; snowflake, mitten, cocoa), drawn like the eight;
+  the decorator's tray shows the ones had.
+- **The daily treat**: sixty extra levels (`campaign.ts buildDaily`, `node tools/levelgen.ts --daily --all`, 70 s:
+  `daily.json`, `docs/img/daily_sheet.png`), remixes of the 140 pictures, the worlds in turn, medium difficulty. The
+  title's button shows today's picture (a tick once won, the streak); a daily level has no lessons, no kindness, its
+  own number (10001..); the first win of the day: three treats, a sticker, the streak goes on.
+- Checked: `tests/collection.test.ts` (new: every subject shown by a level, a set rewarded once, goals, stickers,
+  daily levels win, day and streak), `node tools/levelgen.ts --check` (the campaign unchanged by the refactor: all 500
+  pass), the emulator (title, map chips, album 20/28 with silhouettes, a daily win card, the tray with earned stickers).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

@@ -5,6 +5,12 @@
  */
 
 export const STICKERS = ['heart', 'paw', 'star', 'fish', 'bow', 'crown', 'flower', 'sparkle'] as const;
+/**
+ * Stickers to earn (collection.ts: three a world for its set of pictures, one for a goal or a daily treat), drawn
+ * after the eight: sticker kind STICKERS.length + i.
+ */
+export const EXTRAS = ['croissant', 'cupcake', 'donut', 'apple', 'cherries', 'daisy', 'teacup', 'umbrella', 'raindrop', 'lollipop', 'candy', 'moon', 'snowflake', 'mitten', 'cocoa'] as const;
+export const KINDS = STICKERS.length + EXTRAS.length;
 export const FRAMES = ['none', 'gingham', 'hearts', 'polaroid', 'snow', 'candy', 'gold'] as const;
 
 /** A photo's decoration: its frame (an index into FRAMES), and stickers as [kind, x, y, turn] (x, y: 0..1 of the photo). */
@@ -150,8 +156,413 @@ const LOOK: { path: (g: G, s: number) => void; fill: string; line: string; detai
     },
     fill: '#fff3a8', line: '#e0c040',
   },
+  // ---- to earn: the bakery ----
+  {
+    // croissant: a fat middle, two side lobes, two tips
+    path: (g, s) => {
+      g.beginPath();
+      g.ellipse(0, -s * 0.08, s * 0.4, s * 0.5, 0, 0, TAU);
+      for (const k of [-1, 1]) {
+        g.moveTo(k * s * 0.55 + s * 0.34, s * 0.16);
+        g.ellipse(k * s * 0.55, s * 0.16, s * 0.34, s * 0.4, k * 0.5, 0, TAU);
+        g.moveTo(k * s * 0.9 + s * 0.18, s * 0.46);
+        g.ellipse(k * s * 0.9, s * 0.46, s * 0.18, s * 0.14, k * 0.9, 0, TAU);
+      }
+    },
+    fill: '#f2b35c', line: '#c27a2a',
+    detail: (g, s) => {
+      g.strokeStyle = '#c27a2a';
+      g.lineWidth = s * 0.06;
+      g.beginPath();
+      for (const k of [-1, 1]) {
+        g.moveTo(k * s * 0.32, -s * 0.35);
+        g.quadraticCurveTo(k * s * 0.42, s * 0.05, k * s * 0.3, s * 0.38);
+      }
+      g.stroke();
+    },
+  },
+  {
+    // cupcake: a pink cup, cream on top, a cherry
+    path: (g, s) => {
+      g.beginPath();
+      g.moveTo(-s * 0.62, s * 0.02);
+      g.lineTo(s * 0.62, s * 0.02);
+      g.lineTo(s * 0.42, s * 0.88);
+      g.lineTo(-s * 0.42, s * 0.88);
+      g.closePath();
+      g.moveTo(s * 0.72, -s * 0.08);
+      g.ellipse(0, -s * 0.08, s * 0.72, s * 0.3, 0, 0, TAU);
+      g.moveTo(s * 0.48, -s * 0.4);
+      g.ellipse(0, -s * 0.4, s * 0.48, s * 0.26, 0, 0, TAU);
+      g.moveTo(s * 0.17, -s * 0.76);
+      g.arc(0, -s * 0.76, s * 0.17, 0, TAU);
+    },
+    fill: '#fff1f6', line: '#d9a0b8',
+    detail: (g, s) => {
+      g.beginPath();
+      g.moveTo(-s * 0.6, s * 0.12);
+      g.lineTo(s * 0.6, s * 0.12);
+      g.lineTo(s * 0.42, s * 0.88);
+      g.lineTo(-s * 0.42, s * 0.88);
+      g.closePath();
+      g.fillStyle = '#ff9ec4';
+      g.fill();
+      g.strokeStyle = '#e8709c';
+      g.lineWidth = s * 0.05;
+      g.beginPath();
+      for (const x of [-0.25, 0, 0.25]) {
+        g.moveTo(x * s * 1.3, s * 0.16);
+        g.lineTo(x * s, s * 0.84);
+      }
+      g.stroke();
+      g.beginPath();
+      g.arc(0, -s * 0.76, s * 0.16, 0, TAU);
+      g.fillStyle = '#e8364a';
+      g.fill();
+    },
+  },
+  {
+    // donut: a ring, pink icing, sprinkles
+    path: (g, s) => {
+      g.beginPath();
+      g.arc(0, 0, s * 0.9, 0, TAU);
+      g.moveTo(s * 0.3, 0);
+      g.arc(0, 0, s * 0.3, 0, TAU, true);
+    },
+    fill: '#e0a060', line: '#b47634',
+    detail: (g, s) => {
+      g.beginPath();
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * TAU;
+        const r = s * (0.78 + 0.07 * Math.sin(i * 2.7));
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      g.moveTo(s * 0.4, 0);
+      g.arc(0, 0, s * 0.4, 0, TAU, true);
+      g.fillStyle = '#ff9ec4';
+      g.fill();
+      const cols = ['#ffffff', '#ffd24d', '#6ec6ff', '#7fe0a8'];
+      for (let i = 0; i < 12; i++) {
+        const a = i * 0.53 + 0.2, r = s * (0.5 + 0.2 * ((i * 7) % 3) / 2);
+        g.save();
+        g.translate(Math.cos(a) * r, Math.sin(a) * r);
+        g.rotate(i * 1.1);
+        g.fillStyle = cols[i % 4];
+        g.fillRect(-s * 0.07, -s * 0.025, s * 0.14, s * 0.05);
+        g.restore();
+      }
+    },
+  },
+  // ---- the orchard ----
+  {
+    // apple, its stem and a leaf
+    path: (g, s) => {
+      g.beginPath();
+      g.ellipse(-s * 0.28, s * 0.12, s * 0.55, s * 0.66, 0.15, 0, TAU);
+      g.moveTo(s * 0.83, s * 0.12);
+      g.ellipse(s * 0.28, s * 0.12, s * 0.55, s * 0.66, -0.15, 0, TAU);
+    },
+    fill: '#ff5f5f', line: '#d43c3c',
+    detail: (g, s) => {
+      g.strokeStyle = '#7a4a2a';
+      g.lineWidth = s * 0.09;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(0, -s * 0.42);
+      g.quadraticCurveTo(s * 0.04, -s * 0.72, s * 0.14, -s * 0.85);
+      g.stroke();
+      g.beginPath();
+      g.ellipse(s * 0.36, -s * 0.66, s * 0.24, s * 0.11, -0.5, 0, TAU);
+      g.fillStyle = '#5fc25a';
+      g.fill();
+    },
+  },
+  {
+    // cherries: two, on stems that meet, a leaf
+    path: (g, s) => {
+      g.beginPath();
+      g.arc(-s * 0.42, s * 0.42, s * 0.4, 0, TAU);
+      g.moveTo(s * 0.84, s * 0.5);
+      g.arc(s * 0.44, s * 0.5, s * 0.4, 0, TAU);
+      g.moveTo(s * 0.32, -s * 0.72);
+      g.ellipse(s * 0.1, -s * 0.72, s * 0.24, s * 0.13, -0.3, 0, TAU);
+    },
+    fill: '#e8364a', line: '#b81f33',
+    detail: (g, s) => {
+      g.strokeStyle = '#5a8a3a';
+      g.lineWidth = s * 0.08;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(-s * 0.4, s * 0.05);
+      g.quadraticCurveTo(-s * 0.2, -s * 0.55, s * 0.0, -s * 0.7);
+      g.moveTo(s * 0.42, s * 0.12);
+      g.quadraticCurveTo(s * 0.3, -s * 0.4, s * 0.0, -s * 0.7);
+      g.stroke();
+      g.beginPath();
+      g.ellipse(s * 0.1, -s * 0.72, s * 0.22, s * 0.11, -0.3, 0, TAU);
+      g.fillStyle = '#5fc25a';
+      g.fill();
+    },
+  },
+  {
+    // daisy: eight petals round a yellow middle
+    path: (g, s) => {
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * TAU) / 8;
+        g.moveTo(Math.cos(a) * s * 0.55 + Math.cos(a) * s * 0.4, Math.sin(a) * s * 0.55 + Math.sin(a) * s * 0.4);
+        g.ellipse(Math.cos(a) * s * 0.55, Math.sin(a) * s * 0.55, s * 0.4, s * 0.2, a, 0, TAU);
+      }
+    },
+    fill: '#f6efff', line: '#b9a3e0',
+    detail: (g, s) => {
+      g.beginPath();
+      g.arc(0, 0, s * 0.32, 0, TAU);
+      g.fillStyle = '#ffd24d';
+      g.fill();
+      g.strokeStyle = '#e0a520';
+      g.lineWidth = s * 0.05;
+      g.stroke();
+    },
+  },
+  // ---- the tea room ----
+  {
+    // teacup on its saucer, a handle, steam
+    path: (g, s) => {
+      g.beginPath();
+      g.moveTo(-s * 0.72, -s * 0.28);
+      g.lineTo(s * 0.52, -s * 0.28);
+      g.quadraticCurveTo(s * 0.48, s * 0.52, -s * 0.1, s * 0.52);
+      g.quadraticCurveTo(-s * 0.68, s * 0.52, -s * 0.72, -s * 0.28);
+      g.closePath();
+      g.moveTo(s * 0.86, s * 0.62);
+      g.ellipse(-s * 0.1, s * 0.62, s * 0.96, s * 0.16, 0, 0, TAU);
+      g.moveTo(s * 0.86, -s * 0.02);
+      g.arc(s * 0.62, -s * 0.02, s * 0.24, 0, TAU);
+    },
+    fill: '#9fd3ff', line: '#5a9ad6',
+    detail: (g, s) => {
+      g.beginPath();
+      g.arc(s * 0.62, -s * 0.02, s * 0.12, 0, TAU);
+      g.fillStyle = '#fff';
+      g.fill();
+      g.strokeStyle = '#ff8fbd';
+      g.lineWidth = s * 0.07;
+      g.beginPath();
+      g.moveTo(-s * 0.62, -s * 0.12);
+      g.lineTo(s * 0.44, -s * 0.12);
+      g.stroke();
+      g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      g.lineWidth = s * 0.08;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (const x of [-0.35, 0.05]) {
+        g.moveTo(x * s, -s * 0.42);
+        g.bezierCurveTo((x - 0.15) * s, -s * 0.6, (x + 0.15) * s, -s * 0.72, x * s, -s * 0.92);
+      }
+      g.stroke();
+    },
+  },
+  {
+    // umbrella: a dome, scallops, a hooked handle
+    path: (g, s) => {
+      g.beginPath();
+      g.arc(0, s * 0.05, s * 0.95, Math.PI, 0);
+      for (let i = 3; i >= 0; i--) g.arc(-s * 0.71 + i * s * 0.475, s * 0.05, s * 0.2375, 0, Math.PI, true);
+      g.closePath();
+    },
+    fill: '#ff8fd0', line: '#d965a8',
+    detail: (g, s) => {
+      g.strokeStyle = '#8a5a3a';
+      g.lineWidth = s * 0.09;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(0, s * 0.1);
+      g.lineTo(0, s * 0.78);
+      g.arc(-s * 0.16, s * 0.78, s * 0.16, 0, Math.PI);
+      g.stroke();
+      g.strokeStyle = '#ffd1ea';
+      g.lineWidth = s * 0.06;
+      g.beginPath();
+      for (const x of [-0.45, 0.45]) {
+        g.moveTo(0, -s * 0.88);
+        g.quadraticCurveTo(x * s * 0.9, -s * 0.5, x * s, s * 0.02);
+      }
+      g.stroke();
+    },
+  },
+  {
+    // raindrop
+    path: (g, s) => {
+      g.beginPath();
+      g.moveTo(0, -s);
+      g.quadraticCurveTo(s * 0.78, s * 0.02, s * 0.64, s * 0.36);
+      g.arc(0, s * 0.36, s * 0.64, 0, Math.PI);
+      g.quadraticCurveTo(-s * 0.78, s * 0.02, 0, -s);
+      g.closePath();
+    },
+    fill: '#6ec6ff', line: '#3f97d6',
+  },
+  // ---- the sweet shop ----
+  {
+    // lollipop: a swirl on a stick
+    path: (g, s) => {
+      g.beginPath();
+      g.arc(0, -s * 0.25, s * 0.62, 0, TAU);
+      g.rect(-s * 0.07, s * 0.3, s * 0.14, s * 0.7);
+    },
+    fill: '#ff6fa5', line: '#d94f86',
+    detail: (g, s) => {
+      g.fillStyle = '#fff6ea';
+      g.fillRect(-s * 0.06, s * 0.36, s * 0.12, s * 0.62);
+      g.strokeStyle = '#fff';
+      g.lineWidth = s * 0.1;
+      g.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const a = i * 0.42;
+        const r = s * 0.04 + (i / 40) * s * 0.5;
+        g.lineTo(Math.cos(a) * r, -s * 0.25 + Math.sin(a) * r);
+      }
+      g.stroke();
+    },
+  },
+  {
+    // a wrapped sweet
+    path: (g, s) => {
+      g.beginPath();
+      g.ellipse(0, 0, s * 0.52, s * 0.38, 0, 0, TAU);
+      for (const k of [-1, 1]) {
+        g.moveTo(k * s * 0.42, 0);
+        g.lineTo(k * s, -s * 0.42);
+        g.lineTo(k * s * 0.92, 0);
+        g.lineTo(k * s, s * 0.42);
+        g.closePath();
+      }
+    },
+    fill: '#b98ce8', line: '#8a5ac8',
+    detail: (g, s) => {
+      g.save();
+      g.beginPath();
+      g.ellipse(0, 0, s * 0.5, s * 0.36, 0, 0, TAU);
+      g.clip();
+      g.fillStyle = '#e6d6ff';
+      for (let x = -s * 0.6; x < s * 0.6; x += s * 0.3) {
+        g.beginPath();
+        g.moveTo(x, -s * 0.4);
+        g.lineTo(x + s * 0.12, -s * 0.4);
+        g.lineTo(x + s * 0.32, s * 0.4);
+        g.lineTo(x + s * 0.2, s * 0.4);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+    },
+  },
+  {
+    // moon: a crescent with a sleepy eye
+    path: (g, s) => {
+      g.beginPath();
+      g.moveTo(s * 0.25, -s * 0.81);
+      g.arc(0, 0, s * 0.85, -1.27, 1.27, true);
+      g.quadraticCurveTo(-s * 0.3, 0, s * 0.25, -s * 0.81);
+      g.closePath();
+    },
+    fill: '#ffd24d', line: '#d9a520',
+    detail: (g, s) => {
+      g.strokeStyle = '#9a6a10';
+      g.lineWidth = s * 0.06;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.arc(-s * 0.42, -s * 0.05, s * 0.12, 0.2, Math.PI - 0.2);
+      g.stroke();
+    },
+  },
+  // ---- the cocoa cabin ----
+  {
+    // snowflake: a twelve-pointed star, branches drawn on
+    path: (g, s) => {
+      g.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const r = i % 2 ? s * 0.32 : s;
+        const a = -Math.PI / 2 + (i * Math.PI) / 6;
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      g.closePath();
+    },
+    fill: '#cfeaff', line: '#6ea8d6',
+    detail: (g, s) => {
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = s * 0.07;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 3;
+        const c = Math.cos(a), sn = Math.sin(a);
+        g.moveTo(0, 0);
+        g.lineTo(c * s * 0.8, sn * s * 0.8);
+        g.moveTo(c * s * 0.5, sn * s * 0.5);
+        g.lineTo(c * s * 0.5 + Math.cos(a + 0.7) * s * 0.18, sn * s * 0.5 + Math.sin(a + 0.7) * s * 0.18);
+        g.moveTo(c * s * 0.5, sn * s * 0.5);
+        g.lineTo(c * s * 0.5 + Math.cos(a - 0.7) * s * 0.18, sn * s * 0.5 + Math.sin(a - 0.7) * s * 0.18);
+      }
+      g.stroke();
+    },
+  },
+  {
+    // mitten: red, a white cuff, a heart
+    path: (g, s) => {
+      g.beginPath();
+      g.ellipse(-s * 0.05, -s * 0.2, s * 0.5, s * 0.66, 0, 0, TAU);
+      g.moveTo(s * 0.72, -s * 0.05);
+      g.ellipse(s * 0.5, -s * 0.05, s * 0.22, s * 0.34, -0.6, 0, TAU);
+      g.rect(-s * 0.55, s * 0.32, s * 1.0, s * 0.5);
+    },
+    fill: '#e85a5a', line: '#b83a3a',
+    detail: (g, s) => {
+      g.fillStyle = '#fff6ea';
+      g.fillRect(-s * 0.53, s * 0.36, s * 0.96, s * 0.44);
+      g.beginPath();
+      g.moveTo(-s * 0.05, s * 0.0);
+      g.bezierCurveTo(-s * 0.35, -s * 0.22, -s * 0.2, -s * 0.48, -s * 0.05, -s * 0.32);
+      g.bezierCurveTo(s * 0.1, -s * 0.48, s * 0.25, -s * 0.22, -s * 0.05, s * 0.0);
+      g.fillStyle = '#ffd1e1';
+      g.fill();
+    },
+  },
+  {
+    // cocoa: a mug, its handle, marshmallows, steam
+    path: (g, s) => {
+      g.beginPath();
+      g.rect(-s * 0.62, -s * 0.42, s * 1.02, s * 1.1);
+      g.moveTo(s * 0.72, s * 0.12);
+      g.arc(s * 0.45, s * 0.12, s * 0.3, 0, TAU);
+    },
+    fill: '#e8564a', line: '#b83a30',
+    detail: (g, s) => {
+      g.beginPath();
+      g.arc(s * 0.45, s * 0.12, s * 0.15, 0, TAU);
+      g.fillStyle = '#fff';
+      g.fill();
+      g.fillStyle = '#7a4a2a';
+      g.fillRect(-s * 0.58, -s * 0.4, s * 0.94, s * 0.14);
+      g.fillStyle = '#fff6ea';
+      for (const [x, y] of [[-0.38, -0.5], [-0.08, -0.56], [0.2, -0.48]]) g.fillRect(x * s - s * 0.11, y * s - s * 0.08, s * 0.22, s * 0.16);
+      g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      g.lineWidth = s * 0.07;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(-s * 0.2, -s * 0.7);
+      g.bezierCurveTo(-s * 0.35, -s * 0.8, -s * 0.05, -s * 0.9, -s * 0.2, -s * 1.0);
+      g.stroke();
+      g.fillStyle = '#fff';
+      g.beginPath();
+      g.moveTo(-s * 0.1, s * 0.4);
+      g.bezierCurveTo(-s * 0.32, s * 0.2, -s * 0.22, s * 0.0, -s * 0.1, s * 0.14);
+      g.bezierCurveTo(s * 0.02, s * 0.0, s * 0.12, s * 0.2, -s * 0.1, s * 0.4);
+      g.fill();
+    },
+  },
 ];
-
 /** A sticker, die-cut: a white border with a soft shadow, its colour and line, its bits, a shine. */
 export function drawSticker(g: G, kind: number, x: number, y: number, s: number, turn: number): void {
   const k = LOOK[kind] ?? LOOK[0];
@@ -314,7 +725,7 @@ export function decoFrom(v: unknown): Deco {
   const d = v as Partial<Deco> | null;
   const frame = d && Number.isInteger(d.frame) && d.frame! >= 0 && d.frame! < FRAMES.length ? d.frame! : 0;
   const stickers = Array.isArray(d?.stickers)
-    ? d!.stickers.filter((s) => Array.isArray(s) && s.length === 4 && s.every(Number.isFinite) && s[0] >= 0 && s[0] < STICKERS.length).slice(0, 40)
+    ? d!.stickers.filter((s) => Array.isArray(s) && s.length === 4 && s.every(Number.isFinite) && s[0] >= 0 && s[0] < KINDS).slice(0, 40)
     : [];
   return { frame, stickers: stickers.map((s) => [s[0] | 0, Math.min(1, Math.max(0, s[1])), Math.min(1, Math.max(0, s[2])), s[3]]) };
 }

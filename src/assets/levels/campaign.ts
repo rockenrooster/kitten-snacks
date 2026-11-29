@@ -196,21 +196,25 @@ function subjects(orig: PictureDef[], more: PictureDef[], tier: number, last: bo
   return turns(Array.from({ length: PER_CHAPTER - more.length }, (_, i) => orig[(start + i) % orig.length]));
 }
 
+/** A colour with fewer than 3 blocks would be a basket of crumbs: it is folded into what surrounds it. */
+function foldCrumbs(g: Grid): void {
+  for (const [c, count] of colours(g)) {
+    if (count >= 3) continue;
+    g.forEach((row, y) => row.forEach((v, x) => {
+      if (v !== c) return;
+      const around = [at(g, x - 1, y), at(g, x + 1, y), at(g, x, y - 1), at(g, x, y + 1)].filter((k) => k !== '.' && k !== c);
+      row[x] = around.sort((a, b) => around.filter((k) => k === b).length - around.filter((k) => k === a).length)[0] ?? '.';
+    }));
+  }
+}
+
 export function buildCampaign(): PictureDef[] {
   const total = CHAPTERS * PER_CHAPTER;
   const byWorld = [1, 2, 3, 4, 5].map((w) => PICTURES.filter((p) => p.world === w));
   const moreByWorld = [1, 2, 3, 4, 5].map((w) => MORE_PICTURES.filter((p) => p.world === w));
   const out: PictureDef[] = [];
   const push = (n: number, name: string, world: number, g: Grid, mats: Record<string, FoodMaterial>, unique = false) => {
-    // a colour with fewer than 3 blocks would be a basket of crumbs: fold it into what surrounds it
-    for (const [c, count] of colours(g)) {
-      if (count >= 3) continue;
-      g.forEach((row, y) => row.forEach((v, x) => {
-        if (v !== c) return;
-        const around = [at(g, x - 1, y), at(g, x + 1, y), at(g, x, y - 1), at(g, x, y + 1)].filter((k) => k !== '.' && k !== c);
-        row[x] = around.sort((a, b) => around.filter((k) => k === b).length - around.filter((k) => k === a).length)[0] ?? '.';
-      }));
-    }
+    foldCrumbs(g);
     const rows = toRows(g);
     const used = colours(g);
     const materials: Record<string, FoodMaterial> = {};
@@ -289,4 +293,42 @@ export function buildCampaign(): PictureDef[] {
 }
 
 export const CAMPAIGN: PictureDef[] = buildCampaign();
+
+/**
+ * The daily treats (docs/13_PLAN_ALIVE_AND_EXTRAS.md, phase 5): sixty extra levels, one a day, the worlds in turn,
+ * each a remix of one of its world's 28 pictures: larger and shaded on a background (even days) or two side by side
+ * (odd days); a medium difficulty, 28 to 46. Ids D01..D60 (levelgen.ts --daily, daily.json).
+ */
+export function buildDaily(): PictureDef[] {
+  const all = [...PICTURES, ...MORE_PICTURES];
+  const out: PictureDef[] = [];
+  for (let k = 0; k < 60; k++) {
+    const world = (k % 5) + 1;
+    const subs = all.filter((p) => p.world === world);
+    const p = subs[(Math.floor(k / 5) * 11 + 3) % subs.length];
+    const mats: Record<string, FoodMaterial> = { ...p.materials };
+    const seed = 90000 + k * 53;
+    let g = toGrid(p.rows);
+    let name = p.name;
+    const q = subs[(Math.floor(k / 5) * 11 + 16) % subs.length];
+    const g2 = toGrid(q.rows);
+    if (k % 2 === 1 && g[0].length + g2[0].length + 6 <= MAX_SIZE) {
+      for (const [c, m] of Object.entries(q.materials)) mats[c] ??= m;
+      const h = Math.max(g.length, g2.length) + 4;
+      g = compose([{ g, x: 2, y: 2 + ((h - 4 - g.length) >> 1) }, { g: g2, x: g[0].length + 4, y: 2 + ((h - 4 - g2.length) >> 1) }], g[0].length + g2[0].length + 6, h, seed, mats);
+      name = `${p.name} and ${q.name}`;
+    } else {
+      g = shade(fit(g, 30), 9, mats);
+      g = compose([{ g, x: 2, y: 2 }], g[0].length + 4, g.length + 4, seed, mats);
+    }
+    foldCrumbs(g);
+    const rows = toRows(g);
+    const materials: Record<string, FoodMaterial> = {};
+    for (const c of colours(g).keys()) materials[c] = mats[c] ?? DEFAULT_MATERIAL[c];
+    const blocks = blocksOf(rows);
+    const baskets = Math.max(4, Math.min(40, Math.round(blocks / (6 + blocks / 28))));
+    out.push({ id: `D${String(k + 1).padStart(2, '0')}`, name, world: world as PictureDef['world'], rows, materials, slots: 5, lanes: baskets <= 6 ? 2 : baskets <= 14 ? 3 : 4, baskets, target: 28 + (k % 4) * 6 });
+  }
+  return out;
+}
 export const letterId = (letter: string): number => LETTERS.indexOf(letter);

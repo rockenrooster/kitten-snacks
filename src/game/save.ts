@@ -26,6 +26,8 @@ export interface LevelRecord {
   stars: number;
   peak: number;
   clears: number;
+  /** won at least once without a booster (Mama's goals, docs/13 phase 5) */
+  clean?: boolean;
 }
 
 export interface Save {
@@ -85,7 +87,7 @@ export function parseSave(text: string | null | undefined): Save | null {
   if (isObj(raw.levels)) {
     for (const [id, r] of Object.entries(raw.levels)) {
       if (!isObj(r) || !/^L\d{3}$/.test(id)) continue;
-      s.levels[id] = { stars: num(r.stars, 0, 0, 3), peak: num(r.peak, 0, 0), clears: num(r.clears, 0, 0) };
+      s.levels[id] = { stars: num(r.stars, 0, 0, 3), peak: num(r.peak, 0, 0), clears: num(r.clears, 0, 0), ...(r.clean === true ? { clean: true } : {}) };
     }
   }
   s.next = typeof raw.next === 'string' && /^L\d{3}$/.test(raw.next) ? raw.next : d.next;
@@ -159,14 +161,11 @@ export interface WinResult {
 }
 
 /** A level is won: record it, pay treats for new stars, pay boosters when the jar is full, unlock the next. */
-export function recordWin(s: Save, n: number, stars: number, peak: number, total: number): WinResult {
-  const id = idOf(n);
-  const old = s.levels[id];
-  const newStars = Math.max(0, stars - (old?.stars ?? 0));
-  s.levels[id] = { stars: Math.max(stars, old?.stars ?? 0), peak: old ? Math.min(old.peak, peak) : peak, clears: (old?.clears ?? 0) + 1 };
+/** n treats into the jar (a full jar pays a booster and starts again): the jar's fill after each, the boosters paid. */
+export function addTreats(s: Save, n: number): { treats: number[]; payouts: BoosterId[] } {
   const treats: number[] = [];
   const payouts: BoosterId[] = [];
-  for (let i = 0; i < newStars; i++) {
+  for (let i = 0; i < n; i++) {
     s.jar++;
     treats.push(s.jar);
     if (s.jar >= TUNING.jarSize) {
@@ -177,6 +176,16 @@ export function recordWin(s: Save, n: number, stars: number, peak: number, total
       payouts.push(b);
     }
   }
+  return { treats, payouts };
+}
+
+/** A level won with `stars`; `clean`: without a booster. */
+export function recordWin(s: Save, n: number, stars: number, peak: number, total: number, clean = false): WinResult {
+  const id = idOf(n);
+  const old = s.levels[id];
+  const newStars = Math.max(0, stars - (old?.stars ?? 0));
+  s.levels[id] = { stars: Math.max(stars, old?.stars ?? 0), peak: old ? Math.min(old.peak, peak) : peak, clears: (old?.clears ?? 0) + 1, ...(clean || old?.clean ? { clean: true } : {}) };
+  const { treats, payouts } = addTreats(s, newStars);
   s.fails[id] = 0;
   delete s.fails[id];
   let unlocked = 0;

@@ -305,6 +305,9 @@ export interface RoomOptions {
   colours?: number[];
   /** how many snacks kittens can love (main.ts FAVS); each kitten of the pool loves one */
   favourites?: number;
+  /** a world's set of pictures complete (docs/13 phase 5): its basket colour and bowl glaze join the rotation */
+  basketColours?: number[];
+  bowlColours?: number[];
 }
 
 export class Room {
@@ -355,6 +358,8 @@ export class Room {
   private random: () => number;
   private colours: number[];
   private favCount: number;
+  private basketColours: number[];
+  private bowlColours: number[];
   /** the pool: each kitten's colour, what it wears (kind * 8 + tint) and name, and whether it is in the room now */
   private poolDress = new Uint8Array(POOL);
   private poolName: string[] = new Array<string>(POOL).fill('');
@@ -402,6 +407,8 @@ export class Room {
     this.random = rng(o.seed ?? 7);
     this.colours = o.colours ?? ROOM_COLOURS;
     this.favCount = o.favourites ?? 0;
+    this.basketColours = [...BASKET_COLOURS, ...(o.basketColours ?? [])];
+    this.bowlColours = [0, 1, 2, 3, ...(o.bowlColours ?? [])];
     this.grid = new Array<string>(this.w * this.h).fill('');
     this.owner = new Int32Array(this.w * this.h);
     this.claim = new Int32Array(this.w * this.h);
@@ -1060,7 +1067,7 @@ export class Room {
     if (this.baskets.length >= 3) this.removeBasket(this.baskets[0]);
     for (const i of cells) this.grid[i] = '#';
     const id = this.nextBasket++;
-    this.baskets.push({ id, box, x, z, color: BASKET_COLOURS[id % BASKET_COLOURS.length], at: this.time, bumpAt: -10, seats: new Array<number>(box ? BOX_SEATS : BASKET_SEATS).fill(-1), cells });
+    this.baskets.push({ id, box, x, z, color: this.basketColours[id % this.basketColours.length], at: this.time, bumpAt: -10, seats: new Array<number>(box ? BOX_SEATS : BASKET_SEATS).fill(-1), cells });
     this.gridVersion++;
     this.outsideStale = true;
     for (const p of this.kittens) if (this.underfoot(p)) this.hopOff(p);
@@ -1111,7 +1118,7 @@ export class Room {
     if (this.bowls.length >= 3) this.removeBowl(this.bowls[0]);
     for (const i of cells) this.grid[i] = '#';
     const id = this.nextBowl++;
-    this.bowls.push({ id, x, z, color: id % 4, milk: 1, at: this.time, seats: new Array<number>(BOWL_SEATS).fill(-1), cells });
+    this.bowls.push({ id, x, z, color: this.bowlColours[id % this.bowlColours.length], milk: 1, at: this.time, seats: new Array<number>(BOWL_SEATS).fill(-1), cells });
     this.gridVersion++;
     this.outsideStale = true;
     for (const p of this.kittens) if (this.underfoot(p)) this.hopOff(p);

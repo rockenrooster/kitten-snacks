@@ -22,6 +22,7 @@ import { createSet } from './art/sets.ts';
 import { createToys } from './art/toys.ts';
 import { type FxId, createVfx } from './art/vfx.ts';
 import levels from './levels/levels.json';
+import daily from './levels/daily.json';
 import { PICTURES } from './levels/pictures.ts';
 import { FLAVOURS, UI } from './palette.ts';
 import { ICONS, icon } from './ui/icons.ts';
@@ -59,6 +60,8 @@ export const ASSETS = {
   'level.pictures': PICTURES,
   /** the 500 generated, solver-proven levels the game plays */
   'level.data': levels,
+  /** the sixty daily treats (campaign.ts buildDaily, levelgen.ts --daily), level numbers 10001.. */
+  'level.daily': daily,
   'audio.sounds': SOUNDS,
   'audio.music': MUSIC,
   'audio.streak': STREAK_SCALE,
