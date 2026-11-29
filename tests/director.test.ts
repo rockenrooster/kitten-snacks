@@ -357,7 +357,8 @@ test('tapping as fast as the game allows never puts more baskets on screen than 
     const r = rig(lv);
     let refused = 0;
     let next = 0;
-    for (let step = 0; step < 20000 && next < lv.solution.length; step++) {
+    // (500 s at most: the 40x40 finale with three cushions takes about 340 s since every bowl kitten eats)
+    for (let step = 0; step < 30000 && next < lv.solution.length; step++) {
       // a tap every frame, accepted only when a cushion is empty on screen (as main.tapLane does)
       if (r.d.freeCushions() > 0) {
         const m = r.c.tap(lv.solution[next])!;

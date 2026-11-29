@@ -681,6 +681,28 @@ hand, no subagents), then the tests, the stage probe on 20 levels with wins, and
 - Checked: `npm test` (65, two new), `bonk_probe` every 25th level with wins (no kitten vanishing, hidden, stale or
   jumping; all won), the emulator (the move of an old save's photos; every world and the Playroom).
 
+## Every bowl kitten eats (2026-11-28, build 35)
+
+Owner: "Can only three kittens of each color at a time eat snacks?", then "If an available snack of a color is eatable
+then there shouldn't be a limit per bowl" and "We should allow as many parallel kitten eaters as pathfinding allows".
+Before: a bowl sent at most 3, 5 or 8 kittens (by kitten size) and one per three bites; the rest dozed in the bowl.
+
+- A bowl now holds one kitten per bite, up to as many as it can hold (`pileShown`: 5 big kittens, 9, up to 12 small
+  ones), and all of them go out to eat (`pileEaters`). A waiting bowl in a lane still dozes partly (`pileAwake`, the
+  look only).
+- Who eats which block (director `plan`): a block one of the bowl's own bites uncovers goes to the kitten that ate the
+  cover (it stands there); any other to the bowl's kitten that can be there first (free soonest plus its run). Round
+  robin, with all kittens out, made a crowd that ran into itself and slowed levels down.
+- The kittens of a landed bowl set off one after another, 0.16 s apart (`LEAVE_GAP`), not in a clump.
+- Tried and dropped: more kittens than a bowl holds (up to 30). No faster (the board's places to stand are the limit:
+  L380 242 s against 226 s, L450 336 s against 285 s), only more crowded. So "as many as pathfinding allows" is the
+  whole bowl.
+- Measured. Every level, a tap every 0.5 s (`node tools/settles.ts`): median 141.5 s before, 96.5 s now; 90% 293 s
+  before, 192 s now. Kitten speeds unchanged (they never move faster). Crowding on 20 sampled levels (`bonk_probe ...
+  overlaps=1`): squished pairs a frame 0.066 before, 0.051 now (worst level 0.23 before, 0.085 now); head-on 0.023,
+  0.017. The 40x40 finale L498 at a tap every frame takes about 340 s (310 s before): the fast-tap test allows 500 s.
+  The win test counts bowl kittens joining over its three levels (a level can end with every kitten out eating).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

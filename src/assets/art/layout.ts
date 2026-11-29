@@ -249,11 +249,22 @@ export function pileMax(kittenH: number): number {
   return n;
 }
 
-/** How many kittens a basket of `cap` blocks shows: one for every two blocks, up to `pileMax`. */
-export const pileShown = (cap: number, kittenH: number): number => Math.max(1, Math.min(pileMax(kittenH), Math.ceil(cap / 2)));
+/**
+ * How many kittens a basket of `cap` blocks shows: one for every block, up to `pileMax` (as many as it can hold). All
+ * of them go out to eat (owner, 2026-11-28: "We should allow as many parallel kitten eaters as pathfinding allows"):
+ * how many eat at once is then up to the board, the blocks open and the places to stand at them.
+ */
+export const pileShown = (cap: number, kittenH: number): number => Math.max(1, Math.min(pileMax(kittenH), cap));
 
-/** How many of them go out to eat (the last seats: the top of the heap); the others stay and doze. */
-export const pileEaters = (cap: number, kittenH: number): number =>
+/**
+ * How many of them go out to eat: all of them (owner, 2026-11-28: "If an available snack of a color is eatable then
+ * there shouldn't be a limit per bowl"). The director deals the basket's bites round them, so as many eat at once as
+ * there are blocks open to them, up to the whole pile; each still eats at a kitten's pace.
+ */
+export const pileEaters = (cap: number, kittenH: number): number => pileShown(cap, kittenH);
+
+/** A basket waiting in its lane: how many sit up (the top of the heap); the rest doze until it is tapped. The look only. */
+export const pileAwake = (cap: number, kittenH: number): number =>
   Math.max(1, Math.min(basketFit(kittenH), Math.ceil(cap / 3), pileShown(cap, kittenH)));
 
 /**

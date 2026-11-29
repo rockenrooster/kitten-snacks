@@ -3,7 +3,8 @@
  * each block pops, when baskets land, fill, wait and leave. Pure logic with its own clock, no rendering: the stage
  * samples it every frame, the juice table turns its events into effects and sound, the tests check its promises.
  *
- *   - kittens per basket n = min(fit, ceil(cap / 3)); bites are dealt to them in turn;
+ *   - kittens per basket: every kitten it shows (layout.ts pileEaters; owner, 2026-11-28: no limit per bowl); a bite
+ *     goes to the kitten whose own bite uncovers its block, else to the basket's kitten that can be there first;
  *   - bite beat: run (distance at a kitten's pace, at least 0.14 s), a butt-wiggle before a kitten's first bite of an
  *     outing, pounce, nibble; the block pops at the end of the nibble;
  *   - no bite starts before the bite that uncovered its block has popped (also across moves);
@@ -24,6 +25,8 @@ export const KITTEN_RADIUS = 0.34;
 export const KITTEN_SPACING = 0.88;
 /** A kitten walled in where it stands waits for food eaten later at most this long (s); longer, it leaps out over the food. */
 const LEAP_RATHER = 1.0;
+/** The kittens of a bowl that lands set off this far apart (s), the top of the pile first. */
+const LEAVE_GAP = 0.16;
 /** A kitten that would wait out on the board longer than this (s) walks home to rest, if the trip fits in the wait. */
 const HOME_REST = 3;
 /** ... and a rest at home may make its next bite at most this much later (s): more costs pace, and buys no room. */
@@ -424,10 +427,12 @@ export class Director {
       for (const b of this.baskets) if (b.slot === c && b.goneAt > now) this.forceLeave(b, now);
       const land = now + T.hop;
       tapped = this.newBasket(move.color, move.cap, move.lane, c, now, land, move.index ?? -1);
-      for (const k of tapped.kittens) {
-        k.free = land + T.tumble;
+      // every kitten of the bowl goes out now (no limit per bowl): one after another, a beat apart, not in a clump that
+      // runs over itself on the way to the food
+      tapped.kittens.forEach((k, i) => {
+        k.free = land + T.tumble + i * LEAVE_GAP;
         k.segs.push(this.seg('tumble', land, land + T.tumble, 0, 0, 0, 0));
-      }
+      });
       this.push({ t: now, type: 'tap', basket: tapped });
       this.push({ t: land, type: 'land', basket: tapped });
       this.push({ t: land, type: 'tumble', basket: tapped });
@@ -482,6 +487,8 @@ export class Director {
     for (const b of move.bites) if (b.gcause >= 0) revealOf.set(b.gcause, [...(revealOf.get(b.gcause) ?? []), b.x, b.y]);
 
     const dealt = new Map<VBasket, number>();
+    /** which kitten took each bite of this move: a block one of its basket's bites uncovers goes to that kitten */
+    const tookBy = new Map<number, { basket: VBasket; ki: number }>();
     // slots whose basket fills in this move: its kittens sit back after their last bite, so they hold the spot longer
     const filling = new Set<number>();
     for (const b of move.bites) if (b.last) filling.add(b.slot);
@@ -498,7 +505,27 @@ export class Director {
       }
       const d = dealt.get(basket) ?? basket.dealt;
       dealt.set(basket, d + 1);
-      const ki = d % basket.kittens.length;
+      // who eats it (owner, 2026-11-28: "If an available snack of a color is eatable then there shouldn't be a limit per
+      // bowl"): a block uncovered by one of this basket's own bites goes to the kitten that ate the cover (it stands
+      // there already); any other to the kitten of the basket that can be there first (free soonest, then its run), so
+      // every open block has a kitten going
+      let ki = 0;
+      const by = b.gcause >= 0 ? tookBy.get(b.gcause) : undefined;
+      if (by && by.basket === basket) ki = by.ki;
+      else {
+        const [bx, bz] = this.pg.centre(...this.pg.pad(b.x, b.y));
+        const pace = T.runPace * this.kittenH;
+        let soonest = Infinity;
+        for (let i = 0; i < basket.kittens.length; i++) {
+          const kk = kOf(basket.kittens[i]);
+          const at = Math.max(now, kk.free) + Math.hypot(bx - (kk.out ? kk.x : this.cushionX(basket)), bz - (kk.out ? kk.z : LAYOUT.trayZ)) / pace;
+          if (at < soonest - 1e-6) {
+            soonest = at;
+            ki = i;
+          }
+        }
+      }
+      tookBy.set(b.gid, { basket, ki });
       basket.dealt = d + 1;
       const kitten = kOf(basket.kittens[ki]);
       // a kitten at home (or walking home) sets off from where it is; one that is out finishes its bite first

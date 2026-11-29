@@ -27,14 +27,17 @@ test('the win: kittens jump out of the bowls and join, nobody is drawn twice or 
   const headless = '../tools/headless.mjs';
   await import(headless);
   const { checkLevel } = await import('../tools/bonk_probe.ts');
+  // (since every kitten of a bowl goes out to eat, owner 2026-11-28, a level can end with none at home to jump out)
+  let joined = 0;
   for (const n of [1, 5, 101]) {
     const w = checkLevel(n, { win: true }).win!;
     assert.ok(w, `level ${n}: no win`);
-    assert.ok(w.join > 0, `level ${n}: no kitten jumped out of a bowl`);
+    joined += w.join;
     assert.equal(w.countOff, 0, `level ${n}: ${w.countOff} kittens drawn more (or fewer) at the win than before it`);
     assert.equal(w.jumps, 0, `level ${n}: a kitten of the win moved ${w.maxStep.toFixed(2)} in one frame`);
     assert.equal(w.unsettled, 0, `level ${n}: ${w.unsettled} kittens not on their pile spot at the end`);
     assert.equal(w.bowlMoved, 0, `level ${n}: a bowl slid off at the win`);
     assert.equal(w.left, 0, `level ${n}: ${w.left} kittens still in a bowl 3 s into the win`);
   }
+  assert.ok(joined > 0, 'no kitten jumped out of a bowl to join the win');
 });

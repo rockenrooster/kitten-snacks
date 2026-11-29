@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { KITTEN_CLIPS } from '../src/assets/art/kittenClips.ts';
-import { BASKET_FLOOR, PILE_MAX, PILE_TOP, basketFit, cellSize, kittenHeight, pileClip, pileEaters, pileMax, pileSeat, pileShown } from '../src/assets/art/layout.ts';
+import { BASKET_FLOOR, PILE_MAX, PILE_TOP, basketFit, cellSize, kittenHeight, pileAwake, pileClip, pileEaters, pileMax, pileSeat, pileShown } from '../src/assets/art/layout.ts';
 
 // the bean kitten as two balls, in kitten heights: head (the footprint: 0.34) and body
 const BALLS = [{ y: 0.56, z: 0.1, r: 0.34 }, { y: 0.23, z: -0.02, r: 0.22 }];
@@ -67,11 +67,13 @@ test('basket piles: how many show, how many eat', () => {
     for (let cap = 1; cap <= 110; cap++) {
       const shown = pileShown(cap, kh), eaters = pileEaters(cap, kh);
       assert.ok(shown >= 1 && shown <= pileMax(kh));
-      // the game's pace is untouched: as many go out to eat as before the piles
-      assert.equal(eaters, Math.min(basketFit(kh), Math.ceil(cap / 3)));
-      assert.ok(eaters <= shown);
-      for (let i = 0; i < shown; i++) assert.ok(ids.has(pileClip(i, shown, eaters)));
-      if (shown > eaters) assert.equal(pileClip(0, shown, eaters), 'doze');
+      // owner, 2026-11-28: no limit per bowl: every kitten it shows goes out; waiting in a lane, a few sit up
+      assert.equal(eaters, shown);
+      const awake = pileAwake(cap, kh);
+      assert.equal(awake, Math.min(basketFit(kh), Math.ceil(cap / 3)));
+      assert.ok(awake <= shown);
+      for (let i = 0; i < shown; i++) assert.ok(ids.has(pileClip(i, shown, awake)));
+      if (shown > awake) assert.equal(pileClip(0, shown, awake), 'doze');
     }
   }
 });

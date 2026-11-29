@@ -8,7 +8,7 @@ import type { BlockField } from '../assets/art/blocks.ts';
 import { type CritterState, type Critters, posedPoint } from '../assets/art/critters.ts';
 import { EYES, PART } from '../assets/art/kittenClips.ts';
 import type { Ground } from '../assets/art/ground.ts';
-import { BASKET_FLOOR, LAYOUT, basketFit, cellToWorld, frameCamera, kittenHeight, laneToWorld, pileClip, pileEaters, pileSeat, pileShown, pushIn, slotToWorld } from '../assets/art/layout.ts';
+import { BASKET_FLOOR, LAYOUT, basketFit, cellToWorld, frameCamera, kittenHeight, laneToWorld, pileAwake, pileClip, pileEaters, pileSeat, pileShown, pushIn, slotToWorld } from '../assets/art/layout.ts';
 import type { Tier } from '../assets/art/lighting.ts';
 import type { Look } from '../assets/art/look.ts';
 import type { Badges, Baskets, Cushions } from '../assets/art/props.ts';
@@ -2547,9 +2547,11 @@ export class Stage {
           this.baskets.set(nb++, x, y, v.z, bk.color, squash);
           const peeked = r === 0 && lane === this.peekLane;
           this.badges.basket(x, y + 0.5, v.z + 0.95, bk.cap, bk.color, 0.44, r < LANE_ROWS ? 1 : 0.5, peeked ? (this.peekWait ? 'hourglass' : 'tick') : undefined);
-          // the whole pile (Fable: dozers below, the ones that will go out on top)
+          // the whole pile (Fable: dozers below, the ones that sit up on top); all of it goes out once tapped (a peek
+          // turns them all round)
           const n = pileShown(bk.cap, this.kh);
           const eaters = pileEaters(bk.cap, this.kh);
+          const awake = pileAwake(bk.cap, this.kh);
           for (let k = 0; k < n && nk < this.beans.capacity; k++) {
             const ps = pileSeat(k, n, this.kh);
             const cs = this.cs;
@@ -2562,7 +2564,7 @@ export class Stage {
             this.wear(cs, this.outfit(bk.color, lane * 64 + head + r, k));
             // a new chapter: the kittens wave (hop) from their baskets while the camera glides in (juice 51)
             const waving = this.time - this.introAt < 2.2;
-            cs.clip = this.mode === 'win' || waving ? 'hop_joy' : peeked && k >= n - eaters ? 'idle' : pileClip(k, n, eaters);
+            cs.clip = this.mode === 'win' || waving ? 'hop_joy' : peeked && k >= n - eaters ? 'idle' : pileClip(k, n, awake);
             cs.time = this.time + ps.phase + (head + r) * 0.21 + lane * 0.5;
             if (waving) cs.time = (cs.time % 0.5);
             cs.full = 0;
