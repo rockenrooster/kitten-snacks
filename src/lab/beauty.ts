@@ -136,7 +136,7 @@ export function mount(ctx: LabContext): LabView {
       cast.forEach((k, i) => beans.set(i, { ...k, time: time + k.phase }));
       beans.commit();
       heroes.commit();
-      mama.set(0, { x: LAYOUT.mama.x, y: LAYOUT.mama.y, z: LAYOUT.mama.z, yaw: -0.45, scale: 2.5, color: 12, clip: 'look_down', time });
+      mama.set(0, { x: LAYOUT.mama.x, y: LAYOUT.mama.y, z: LAYOUT.mama.z, yaw: -0.32, scale: 2.5, color: 12, clip: 'look_down', time });
       mama.commit();
       badges.begin();
       for (const t of tags) {

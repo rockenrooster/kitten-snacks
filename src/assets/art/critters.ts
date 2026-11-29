@@ -100,47 +100,58 @@ function kittenSpec(q: 0 | 1 | 2): CritterSpec {
   return { prims, pivots, rootPivot: [0, 0.24, 0], headC, headR: hr, clips: KITTEN_CLIPS, eyeScale: bean ? 1.3 : 1, detail: !bean, shells: 0, furLen: 0.03, blob: 0.34 };
 }
 
-/** A long-haired grown cat lying in a loaf. Unit: her height at the ears is about 1. */
+/**
+ * A long-haired grown cat lying in a loaf. Unit: her height at the ears is about 1. Reworked 2026-11-28 (owner: "Mamas
+ * model needs lots of work"): a bread-loaf body with shoulders and a fluffy bib, a bigger head raised on a neck so the
+ * camera sees her face, larger ears, a round muzzle and cheek tufts, oval paws tucked under her chest, and one smooth
+ * tail that tapers round her side to a cream tip.
+ */
 function mamaSpec(): CritterSpec {
-  const headC: V3 = [0, 0.62, 0.52];
-  const hr = 0.25;
-  const earBase: V3 = [0.15, 0.82, 0.5];
+  const headC: V3 = [0, 0.7, 0.56];
+  const hr = 0.285;
+  const earBase: V3 = [0.17, 0.9, 0.52];
   const prims: Prim[] = [
-    { part: PART.body, c: [0, 0.3, -0.08], r: [0.36, 0.3, 0.56], seg: [22, 14], cream: (p) => ss(p.z, 0.1, 0.42) * ss(-p.y, -0.5, -0.25) },
-    { part: PART.body, c: [0, 0.34, 0.34], r: [0.3, 0.3, 0.24], seg: [16, 12], cream: (p) => ss(p.z, 0.3, 0.5) },                // chest ruff
-    { part: PART.body, c: [0.22, 0.2, -0.36], r: [0.22, 0.2, 0.3], seg: [12, 9] },                                               // haunch
-    { part: PART.body, c: [-0.22, 0.2, -0.36], r: [0.22, 0.2, 0.3], seg: [12, 9] },
-    { part: PART.head, c: headC, r: [hr * 1.1, hr * 0.94, hr], seg: [24, 16], cream: (p) => ss(p.z, headC[2] + hr * 0.4, headC[2] + hr * 0.8) * ss(-p.y, -(headC[1]), -(headC[1] - hr * 0.5)) },
-    { part: PART.head, c: [0.17, 0.54, 0.6], r: [0.13, 0.11, 0.11], seg: [10, 8] },                                              // cheek fluff
-    { part: PART.head, c: [-0.17, 0.54, 0.6], r: [0.13, 0.11, 0.11], seg: [10, 8] },
-    { part: PART.head, c: [0, 0.555, 0.74], r: [0.085, 0.065, 0.06], seg: [10, 8], cream: () => 1 },
+    // the loaf, her shoulders, the bib, the haunches (overlapping well: no crease along the belly)
+    { part: PART.body, c: [0, 0.29, -0.06], r: [0.35, 0.29, 0.6], seg: [24, 16], cream: (p) => ss(p.z, 0.12, 0.44) * ss(-p.y, -0.52, -0.22) },
+    { part: PART.body, c: [0, 0.37, 0.2], r: [0.31, 0.27, 0.32], seg: [18, 12], cream: (p) => ss(p.z, 0.3, 0.5) * ss(-p.y, -0.62, -0.3) },
+    { part: PART.body, c: [0, 0.38, 0.43], r: [0.27, 0.28, 0.2], seg: [16, 12], cream: (p) => ss(p.z, 0.36, 0.56) },
+    { part: PART.body, c: [0.2, 0.22, -0.36], r: [0.21, 0.21, 0.31], seg: [14, 10] },
+    { part: PART.body, c: [-0.2, 0.22, -0.36], r: [0.21, 0.21, 0.31], seg: [14, 10] },
+    // the neck under the head, then the head, the cheek tufts, the muzzle
+    { part: PART.head, c: [0, 0.55, 0.47], r: [0.2, 0.17, 0.17], seg: [12, 9], cream: (p) => ss(p.z, 0.5, 0.62) },
+    { part: PART.head, c: headC, r: [hr * 1.12, hr * 0.95, hr], seg: [26, 18], cream: (p) => ss(p.z, headC[2] + hr * 0.42, headC[2] + hr * 0.82) * ss(-p.y, -(headC[1] - hr * 0.02), -(headC[1] - hr * 0.5)) },
+    { part: PART.head, c: [0.21, 0.62, 0.62], r: [0.13, 0.11, 0.11], rot: [0, 0, 0.4], seg: [12, 8], cream: (p) => ss(-p.y, -0.66, -0.56) },
+    { part: PART.head, c: [-0.21, 0.62, 0.62], r: [0.13, 0.11, 0.11], rot: [0, 0, -0.4], seg: [12, 8], cream: (p) => ss(-p.y, -0.66, -0.56) },
+    { part: PART.head, c: [0, 0.625, 0.8], r: [0.1, 0.075, 0.07], seg: [12, 8], cream: () => 1 },
   ];
   for (const side of [1, -1]) {
     prims.push({
-      part: side > 0 ? PART.earL : PART.earR, c: [earBase[0] * side, earBase[1] + 0.1, earBase[2]], r: [0.1, 0.13, 0.045], rot: [-0.1, 0, -0.26 * side], seg: [10, 7], taper: 0.85,
+      part: side > 0 ? PART.earL : PART.earR, c: [earBase[0] * side, earBase[1] + 0.12, earBase[2]], r: [0.12, 0.16, 0.05], rot: [-0.12, 0, -0.24 * side], seg: [12, 8], taper: 0.85,
       pink: (_p, l) => ss(l.z, 0.2, 0.7) * ss(-Math.abs(l.x), -0.62, -0.3) * ss(-l.y, -0.55, -0.1) * ss(l.y, -0.95, -0.5),
     });
   }
-  // a plume of a tail wrapped along her side
-  for (let i = 0; i < 5; i++) {
-    const a = -0.5 + i * 0.5;
-    prims.push({ part: i > 2 ? PART.pawBL : PART.tail, c: [0.36 + Math.sin(a) * 0.06 + (i > 2 ? -(i - 2) * 0.06 : 0), 0.13, -0.45 + i * 0.2], r: [0.12, 0.12, 0.15], seg: [8, 6], cream: () => (i === 4 ? 1 : 0) });
+  // one tail: eight overlapping puffs from her rump round her side toward the front paws, thinner toward a cream tip
+  const tailAt = (u: number): V3 => [0.37 + 0.06 * Math.sin(Math.PI * u) - 0.05 * u * u, 0.12 + 0.025 * Math.sin(Math.PI * u), -0.56 + u * 0.98];
+  for (let i = 0; i < 8; i++) {
+    const u = i / 7;
+    const rr = 0.13 - 0.045 * u;
+    prims.push({ part: i >= 5 ? PART.pawBL : PART.tail, c: tailAt(u), r: [rr, rr * 0.95, rr * 1.25], seg: [10, 7], cream: () => (i >= 7 ? 1 : i === 6 ? 0.5 : 0) });
   }
   prims.push(
-    { part: PART.pawFL, c: [0.13, 0.07, 0.56], r: [0.085, 0.07, 0.11], seg: [8, 6], cream: () => 1 },
-    { part: PART.pawFR, c: [-0.13, 0.07, 0.56], r: [0.085, 0.07, 0.11], seg: [8, 6], cream: () => 1 },
+    { part: PART.pawFL, c: [0.13, 0.065, 0.56], r: [0.08, 0.06, 0.15], seg: [10, 7], cream: () => 1 },
+    { part: PART.pawFR, c: [-0.13, 0.065, 0.56], r: [0.08, 0.06, 0.15], seg: [10, 7], cream: () => 1 },
   );
   const pivots: V3[] = [];
   pivots[PART.body] = [0, 0.3, 0];
-  pivots[PART.head] = [0, 0.5, 0.42];
+  pivots[PART.head] = [0, 0.52, 0.44];
   pivots[PART.earL] = earBase;
   pivots[PART.earR] = mirror(earBase);
-  pivots[PART.tail] = [0.3, 0.12, -0.55];
-  pivots[PART.pawFL] = [0.13, 0.1, 0.5];
-  pivots[PART.pawFR] = [-0.13, 0.1, 0.5];
-  pivots[PART.pawBL] = [0.37, 0.13, 0.05];   // the tail's tip: the joint between its third and fourth puff
+  pivots[PART.tail] = tailAt(0);
+  pivots[PART.pawFL] = [0.13, 0.1, 0.46];
+  pivots[PART.pawFR] = [-0.13, 0.1, 0.46];
+  pivots[PART.pawBL] = tailAt(4.5 / 7);   // the tail's tip: the joint between its fifth and sixth puff
   pivots[PART.pawBR] = [-0.2, 0.1, -0.3];
-  return { prims, pivots, rootPivot: [0, 0.3, 0], headC, headR: hr, tailTip: true, clips: MAMA_CLIPS, eyeScale: 0.82, detail: true, shells: 0, furLen: 0.06, blob: 0.62 };
+  return { prims, pivots, rootPivot: [0, 0.3, 0], headC, headR: hr, tailTip: true, clips: MAMA_CLIPS, eyeScale: 0.92, detail: true, shells: 0, furLen: 0.06, blob: 0.64 };
 }
 
 // ---- mesh ---------------------------------------------------------------------------------------
@@ -214,6 +225,41 @@ export function buildCritterGeometry(spec: CritterSpec): THREE.BufferGeometry {
 }
 
 // ---- pose texture -------------------------------------------------------------------------------
+
+const _pose: Pose = newPose();
+const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _p = new THREE.Matrix4(), _a = new THREE.Matrix4();
+const _e = new THREE.Euler(0, 0, 0, 'ZYX');
+/** A part's matrix about its pivot, as baked (bakeClips' `local`), without allocating. */
+function partMatrix(x: Xf, pv: V3, out: THREE.Matrix4): THREE.Matrix4 {
+  out.makeTranslation(pv[0] + x.x, pv[1] + x.y, pv[2] + x.z);
+  out.multiply(_a.makeRotationFromEuler(_e.set(x.rx, x.ry, x.rz, 'ZYX')));
+  out.multiply(_a.makeScale(x.sx, x.sy, x.sz));
+  return out.multiply(_a.makeTranslation(-pv[0], -pv[1], -pv[2]));
+}
+
+/**
+ * Where point `p` of part `part` is, in the critter's own space (unscaled, unturned), in clip `clip` at `time`: the
+ * CPU twin of the pose texture (ears ride on the head, a tail tip on the tail). For things that sit on a critter (the
+ * butterfly on Mama's nose).
+ */
+export function posedPoint(spec: CritterSpec, clip: string, time: number, part: number, p: V3, out: THREE.Vector3): THREE.Vector3 {
+  let c: Clip | undefined;
+  for (const k of spec.clips) if (k.id === clip) c = k;
+  if (!c) return out.set(p[0], p[1], p[2]);
+  const t = c.loop ? ((time % c.duration) + c.duration) % c.duration : Math.min(Math.max(time, 0), c.duration);
+  resetPose(_pose);
+  c.pose(t, _pose);
+  const q = _pose.root, rp = spec.rootPivot;
+  _r.makeTranslation(q.x + rp[0], q.y + rp[1], q.z + rp[2]);
+  _r.multiply(_a.makeRotationFromEuler(_e.set(q.rx, q.ry, q.rz, 'ZYX')));
+  _r.multiply(_a.makeTranslation(-rp[0], -rp[1], -rp[2]));
+  _r.multiply(_a.makeScale(q.sx, q.sy, q.sz));
+  partMatrix(_pose.parts[part], spec.pivots[part], _m);
+  if (part === PART.earL || part === PART.earR) _m.premultiply(partMatrix(_pose.parts[PART.head], spec.pivots[PART.head], _p));
+  if (spec.tailTip && part === PART.pawBL) _m.premultiply(partMatrix(_pose.parts[PART.tail], spec.pivots[PART.tail], _p));
+  _m.premultiply(_r);
+  return out.set(p[0], p[1], p[2]).applyMatrix4(_m);
+}
 
 export interface ClipInfo { row: number; frames: number; duration: number; loop: boolean }
 const TEX_W = PART_COUNT * 3 + 1;

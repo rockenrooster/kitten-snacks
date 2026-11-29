@@ -556,6 +556,30 @@ needs a few more content and polish passes".
   `sfx.bell.jingle` (a thin brass shell tapped two or three times and its pellet); the mouse squeaks when batted, the
   winding plays the ratchet, the bell collar jingles as it goes on and when its kitten hops, pounces or zooms.
 
+## Mama alive (2026-11-28, build 28)
+
+Owner: "Mama needs a ton more polish and stuff still looks really stiff and lifeless", "Mamas model needs lots of work
+too". Plan: `docs/13_PLAN_ALIVE_AND_EXTRAS.md`, phase 1. What was wrong: up close she was a big oval with a small head
+sunk into it, two loose balls for paws and a tail like beads; at the play camera the jar counter covered her face; she
+did something every 6 to 11 s, and only her head moved.
+
+- **Her model** (critters.ts `mamaSpec`): a bread-loaf body with shoulders and a fluffy bib, a bigger head raised on a
+  neck, bigger ears, a round muzzle and cheek tufts, oval paws tucked under her chest, one smooth tail tapering round
+  her side to a cream tip.
+- **Where she lies**: (4.4, -10.5), was (3.4, -11.6), turned a little toward the camera (-0.32): her face is clear of
+  the jar counter. The props at the right edge of the five sets moved back to make room for the perch.
+- **Eight new clips** (kittenClips.ts): `groom`, `slow_blink`, `stretch`, `head_tilt` (both ways), `tail_thump`,
+  `sniff`, `sneeze`, `doze`; her rest pose breathes and sways about twice as much.
+- **Something every few seconds**: a weighted idle scheduler (docs/09 "Mama" rule 3), also while she watches the play.
+- **Answers**: a stretch as some levels open, a head tilt at bonks, a purr and a heart for three full baskets in a
+  row, dozing with Zs when nobody plays (a tap wakes her), a slow blink at the win, and a finger on her: a slow blink,
+  a heart and her purr.
+- **The butterfly** (`src/game/butterfly.ts`): flutters about the table, rests on blocks and basket rims, now and then
+  lands on Mama's nose and is sneezed away; bowl kittens look up as it passes, a dozer stretches now and then.
+- Checked: `tests/mama.test.ts` (new), `npm test`, headless runs of levels 3 and 120 (no pops, sneezes, doze and
+  wake), the emulator (each clip up close, the five worlds, the butterfly's visit on video, the heart, the doze).
+  Not checked: on the owner's phone; the butterfly's flight over a long session by eye.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

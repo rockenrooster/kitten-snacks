@@ -191,6 +191,8 @@ class App {
       this.audio.play('vox.mew.short', { delay: 0.75 });
       this.haptics.pulse([22, 40, 12]);
     };
+    // Mama sneezes the butterfly off her nose: a big cat's sneeze, lower than a kitten's
+    this.stage.onMamaSneeze = () => this.audio.play('vox.sneeze', { semi: -7 });
     // a bowl kitten jumps out to join the win: a pounce each; at the first one a chirp, and half the time a short mew at
     // 0.6 s (docs/09 "Bowl kittens join the pile")
     this.stage.onWinJump = (first) => {
@@ -1503,7 +1505,14 @@ class App {
       }
       if (this.result !== 'none') return;
       const hit = this.stage.pickLane(e.clientX, e.clientY, innerWidth, innerHeight);
-      if (!hit) return;
+      if (!hit) {
+        // a finger on Mama: she slow-blinks back and purrs (or wakes)
+        if (this.stage.pickMama(e.clientX, e.clientY, innerWidth, innerHeight) && this.stage.petMama()) {
+          this.audio.play('vox.mama.purr');
+          this.haptics.pulse([5, 33, 5, 33, 5, 33, 5]);
+        }
+        return;
+      }
       try {
         c.setPointerCapture(e.pointerId);
       } catch {

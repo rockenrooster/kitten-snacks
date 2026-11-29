@@ -251,8 +251,9 @@ time since they began.
 1. **No cuts.** Every change of her base clip is a cross-fade: `clipB` = the new clip, `blend` 0 to 1 (smoothstep)
    over 0.35 s, then it becomes `clip`. Into `perk`: 0.12 s. Back to `loaf` after a one-shot: begin the fade 0.3 s
    before the one-shot ends and take 0.5 s (in place of today's wait of 0.4 s after the end).
-2. **The head follows, the body hardly.** Body yaw: -0.45 + clamp((actionX - 3.4) * 0.02, -0.12, 0.12), eased at
-   0.8 a second (today 0.05, 0.3 and 2). Head: h = clamp((actionX - 3.4) * 0.12, -1, 1); `clipB` = `look_left` for
+2. **The head follows, the body hardly.** Body yaw: -0.32 + clamp((actionX - 4.4) * 0.025, -0.15, 0.1), eased at
+   0.8 a second (2026-11-28: she lies at (4.4, -10.5), moved right and nearer so the jar counter no longer covers her
+   face; turned a little toward the camera). Head: h = clamp((actionX - 4.4) * 0.12, -1, 1); `clipB` = `look_left` for
    h < 0, `look_right` for h > 0, `blend` = 0.85 * |h|.
    - She looks in steps, not like a camera: take a new target only when it differs from the held one by more than
      0.25 or the held one is 1.2 s old, and at most every 0.6 s. Ease `blend` toward the target at 3 a second.
@@ -260,22 +261,38 @@ time since they began.
    - 4 s without a tap or a bite: the target is 0 (she rests, and `loaf`'s own glances show).
    - Only while her base clip is `loaf`. Before any other clip, ease the look to 0 at 5 a second (0.2 s at most),
      then cross-fade as in rule 1; resume when she is back in `loaf`.
-3. **Idles**, only while the base is `loaf`, the look blend is below 0.15 and the level is in play. Wait 6 to 11 s
-   (uniform), then one of:
+3. **Idles** (reworked 2026-11-28, owner: "Mama needs a ton more polish and stuff still looks really stiff and
+   lifeless"), while the base is `loaf`, she has rested 1.2 s and the level is in play: every 2.5 to 5 s (4.5 to 8 s
+   while her head follows the play: it comes back for the idle first), weighted, never the same twice running, none
+   sooner than its gap (`MAMA_IDLES` in stage.ts). A look is a glance over `loaf` (blend to 0.8 over 0.5 s, hold 1.2
+   to 2.5 s, back over 0.6 s), and only with her head at rest (no pop).
 
-   | Chance | What |
-   |---|---|
-   | 30% | `ear_flick` |
-   | 25% | `tail_swish` |
-   | 20% | a look at the kittens: `clipB` `look_down`, blend to 0.8 over 0.5 s, hold 1.2 to 2.5 s, back over 0.6 s |
-   | 15% | the same with `look_up` |
-   | 10% | `yawn`, at most once in 40 s (else `ear_flick`) |
+   | Weight | What | Gap |
+   |---|---|---|
+   | 3 | `ear_flick` | - |
+   | 3 | `tail_swish` | - |
+   | 2.5 | a look down at the kittens | - |
+   | 1 | a look up | - |
+   | 2 | `groom`: a front paw up, three licks, two wipes over ear and face (3.6 s) | 25 s |
+   | 1.2 | `slow_blink`: she looks round at you, lids sink shut, open again (2.4 s) | 20 s |
+   | 1.2 + 1.2 | `head_tilt`, `head_tilt2`: a curious tilt, ears forward, eyes wide (1.6 s) | 8 s |
+   | 1.5 | `tail_thump`: lifts and thumps twice (1.4 s) | 10 s |
+   | 1.5 | `sniff`: head forward and down, the nose twitching (1.8 s) | 12 s |
+   | 1 | `yawn` | 40 s |
+   | 0.6 | `stretch`: both front paws reach out, chin up, a wide yawn (2.8 s) | 60 s |
+
+   Nobody plays for 15 s (no tap, no bite): she nods off into `doze` (a loop, faded in over 1.2 s), a Z rising every
+   2.6 s; the next tap wakes her with `perk` (faded over 0.3 s).
 
 4. **Moments.**
 
    | Moment | Mama |
    |---|---|
-   | level opens | `perk`, then `loaf` |
+   | level opens | `perk`, or 40% of the time a `stretch`, then `loaf` |
+   | a head bonk | `head_tilt` or `head_tilt2` 0.3 s later, 65% of the time, if she is in `loaf` |
+   | a third full basket within 12 s of the last | `purr` for 4.5 s, a heart over her, `vox.mama.purr` (in place of the nod) |
+   | a finger on her (in play) | `slow_blink` and a heart, `vox.mama.purr`, a purring buzz; asleep: she wakes; at most every 2.5 s |
+   | win, at once | `slow_blink` 1 s in, before the purr |
    | streak of 5 and 10 (row 17) | `perk` (as now) |
    | a basket is full (row 22) | `nod`, 0.2 s after the trill starts |
    | a kitten sneezes (row 18) | `ear_flick` 40% of the time, 0.15 s later, if she is in `loaf` |
@@ -284,10 +301,24 @@ time since they began.
    | win, 2.6 s (row 33) | `purr` (as now) |
    | a new chapter, camera on her (row 51) | `clipB` `look_up` at blend 0.8 while the camera is on her, easing to 0 as it glides down to the board; then `look_down` at 0.6 for 1 s. No one-shot here: she is seen big |
 
-Not looked at: on 2026-11-27 no browser could be run on the PC (owner's rule after the crashes), so the rework was
-judged by numbers only (no value jumps, loops close, the tail never swings into her side, 1 870 pose rows, 0.8 MB).
-First thing to look at when a browser or a phone is allowed: `loaf` and `look_left` close up, the tail's new joint,
-and her mouth in `yawn`.
+5. **The butterfly** (2026-11-28, `src/game/butterfly.ts`). One, in the world's own colour (sky blue, pink, butter,
+   mint, lilac: each stands out from its room), wings 0.75 units across, unlit with a deeper root and rim. It flies
+   from spot to spot on a weaving, bobbing path (higher between spots, coming down to land) and rests 2 to 5.5 s with
+   its wings spread, lifting them slowly: on a block toward the back (a kitten coming for that block sends it off), on
+   a front basket's rim (a tap on that lane sends it off), or on through the air. Every 40 to 65 s, while she rests,
+   it goes to Mama: her head look gives way, she looks up at it, eyes wide; it lands on the tip of her nose, facing
+   out (her pose is worked out on the CPU, `posedPoint` in critters.ts, so it sits on her nose whatever she does),
+   sits 0.8 s, her head comes down, she sneezes (`sneeze`): it is off as the sneeze builds, the puff and a low
+   `vox.sneeze` at the jolt. While it comes she lets the small answers go (nod, perk, ear flick, head tilts). Bowl
+   kittens that are awake look up as it passes (`look_up` blended by distance, within 3.2 units); a dozer in five
+   stretches once in its nine seconds. Not in reduced motion.
+
+Looked at on the emulator (2026-11-28): her model reworked the same day (a bread-loaf body with shoulders and a bib,
+a bigger head raised on a neck, bigger ears, a round muzzle, cheek tufts, oval paws, one smooth tapering tail), each
+new clip up close, the five worlds at the play camera (her face clear of the jar counter), the butterfly's visit as a
+video (it sits on her nose, she sneezes it away), the heart for a finger, the doze. `tests/mama.test.ts` plays level 3
+headless: she does six or more things, never pops, sneezes the butterfly off, dozes when nobody plays and wakes at the
+next tap.
 
 ## Yarn Rewind (row 42): the kittens
 

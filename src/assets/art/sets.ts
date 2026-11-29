@@ -82,7 +82,7 @@ export function createSet(look: Look, world: number): WorldSet {
     b.ball(1.2, 0xd9a050, [-5.2, 0.75, -11.2], [1.5, 0.75, 1]).ball(1.0, 0xc98440, [-3.0, 0.62, -12.6], [1.4, 0.7, 1]);
     b.cyl(0.33, 0.33, 5.2, 0xe0b068, [-6.6, 0.33, -13.4], [0, 0.5, Math.PI / 2]);
     b.cyl(0.95, 0.95, 2.0, 0xbfe3ee, [-0.6, 0, -13.2]).cyl(1.0, 1.0, 0.3, 0xe85c96, [-0.6, 2.0, -13.2]).ball(0.24, 0xe85c96, [-0.6, 2.44, -13.2]);
-    b.ball(1.1, 0xf4ead8, [7.2, 0.95, -13.6], [1, 1.15, 0.9]).cyl(0.4, 0.55, 0.5, 0xf4ead8, [7.2, 1.9, -13.6]);
+    b.ball(1.1, 0xf4ead8, [7.6, 0.95, -14.1], [1, 1.15, 0.9]).cyl(0.4, 0.55, 0.5, 0xf4ead8, [7.6, 1.9, -14.1]);
     b.cyl(0.26, 0.26, 3.2, 0xb98450, [-7.4, 0.26, -9.6], [0, 0.3, Math.PI / 2]);
     beamCol = 0xffe6b0;
   } else if (world === 2) {
@@ -90,7 +90,7 @@ export function createSet(look: Look, world: number): WorldSet {
     b.box(4.8, my - 0.25, 2.8, 0xc9a66b, [mx, 0, mz]).box(5.0, 0.25, 3.0, 0xb08a4e, [mx, my - 0.25, mz]);
     b.cyl(1.5, 2.0, 7, 0x7a5a3c, [-6.4, 0, -14.6]).ball(1.4, 0x7a5a3c, [-4.9, 0.2, -13.4], [1.6, 0.5, 1]);
     for (const [x, z, c] of [[-2.6, -11.0, 0xe8413c], [-1.5, -12.2, 0xe8413c], [-3.4, -12.6, 0x7cc43a], [0.4, -11.6, 0xf7ce2b]] as const) b.ball(0.55, c, [x, 0.52, z]);
-    b.cyl(0.5, 0.5, 2.2, 0x8ec9ff, [7.4, 0, -12.4]).cyl(0.55, 0.55, 0.4, 0xfff7ea, [7.4, 2.2, -12.4]);
+    b.cyl(0.5, 0.5, 2.2, 0x8ec9ff, [7.6, 0, -13.8]).cyl(0.55, 0.55, 0.4, 0xfff7ea, [7.6, 2.2, -13.8]);
     for (let i = 0; i < 14; i++) { const x = -9 + ((i * 7.3) % 18), z = -15.5 + ((i * 3.1) % 4); b.ball(0.16, 0xffffff, [x, 0.14, z], [1, 0.4, 1]).ball(0.08, 0xf7ce2b, [x, 0.2, z]); }
   } else if (world === 3) {
     // Rainy Tea Room: books (perch), a big teapot, stacked cups, a lamp that glows
@@ -98,11 +98,11 @@ export function createSet(look: Look, world: number): WorldSet {
     b.ball(1.5, 0xe9eef6, [-5.0, 1.25, -11.8], [1.1, 0.85, 1.1]).cyl(0.5, 0.6, 0.3, 0xe9eef6, [-5.0, 2.4, -11.8]).ball(0.2, 0x3f7be0, [-5.0, 2.86, -11.8]);
     b.cyl(0.14, 0.24, 1.6, 0xe9eef6, [-3.2, 1.0, -11.8], [0, 0, -0.9]);
     b.cyl(0.62, 0.42, 0.7, 0xf7c9cf, [-1.2, 0, -13.0]).cyl(0.62, 0.42, 0.7, 0xbfe3ee, [-1.2, 0.72, -13.0]);
-    b.cyl(0.5, 0.7, 0.25, 0x5b3a2e, [7.3, 0, -12.8]).cyl(0.1, 0.1, 2.2, 0x5b3a2e, [7.3, 0.25, -12.8]).cone(1.2, 1.3, 0xffd9a0, [7.3, 2.3, -12.8], 0.9);
+    b.cyl(0.5, 0.7, 0.25, 0x5b3a2e, [7.7, 0, -14.0]).cyl(0.1, 0.1, 2.2, 0x5b3a2e, [7.7, 0.25, -14.0]).cone(1.2, 1.3, 0xffd9a0, [7.7, 2.3, -14.0], 0.9);
   } else if (world === 4) {
     // Starlight Sweet Shop: velvet cushion on a cake stand (perch), glowing candy jars, fairy lights
     b.cyl(0.5, 1.4, my - 0.5, 0xb79cf2, [mx, 0, mz]).cyl(2.7, 2.7, 0.2, 0xd8c8ff, [mx, my - 0.5, mz]).ball(2.4, 0xb04a86, [mx, my - 0.15, mz], [1, 0.22, 0.7]);
-    const jars: [number, number, number, number][] = [[-7.2, -12.6, 0xffd27a, 2.6], [-5.0, -13.6, 0x9af0e0, 3.2], [-2.8, -12.4, 0xff9ad0, 2.2], [-0.6, -13.8, 0xb79cf2, 2.9], [7.6, -13.2, 0x9af0e0, 2.4]];
+    const jars: [number, number, number, number][] = [[-7.2, -12.6, 0xffd27a, 2.6], [-5.0, -13.6, 0x9af0e0, 3.2], [-2.8, -12.4, 0xff9ad0, 2.2], [-0.6, -13.8, 0xb79cf2, 2.9], [7.9, -14.6, 0x9af0e0, 2.4]];
     for (const [x, z, c, h] of jars) b.cyl(0.85, 0.85, h, c, [x, 0, z], undefined, 0.55).cyl(0.9, 0.9, 0.3, 0x3a3442, [x, h, z]);
     for (let i = 0; i <= 16; i++) { const t = i / 16; const x = -10 + 20 * t; b.ball(0.2, [0xffd27a, 0xff9ad0, 0x9af0e0, 0xb79cf2][i % 4], [x, 3.6 - Math.sin(t * Math.PI * 3) * 0.35 - Math.sin(t * Math.PI) * 0.9, -14.6], [1, 1, 1], 1.6); }
   } else {
@@ -113,7 +113,7 @@ export function createSet(look: Look, world: number): WorldSet {
     for (let i = 0; i < 12; i++) { const a = i * 2.4, h = 0.9 + (i % 4) * 0.65; const r = 1.55 - h * 0.36; b.ball(0.14, [0xffd86b, 0xff7fb0, 0x8ec9ff][i % 3], [-5.4 + Math.cos(a) * r, h, -12.2 + Math.sin(a) * r], [1, 1, 1], 1.8); }
     b.ball(0.2, 0xffd86b, [-5.4, 4.05, -12.2], [1, 1, 1], 1.5);
     b.box(1.0, 0.2, 1.0, 0x3a3442, [-1.4, 0, -13.2]).box(0.8, 1.3, 0.8, 0xffc27a, [-1.4, 0.2, -13.2], undefined, 1.1).cone(0.75, 0.5, 0x3a3442, [-1.4, 1.5, -13.2]);
-    b.cyl(0.6, 0.5, 1.0, 0xfff7ea, [7.4, 0, -12.6]).cyl(0.6, 0.5, 1.0, 0xe8413c, [8.4, 0, -11.4]);
+    b.cyl(0.6, 0.5, 1.0, 0xfff7ea, [7.6, 0, -14.0]).cyl(0.6, 0.5, 1.0, 0xe8413c, [8.4, 0, -11.4]);
   }
 
   const material = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, uniforms: { ...look.uniforms }, defines: { ...look.defines } });

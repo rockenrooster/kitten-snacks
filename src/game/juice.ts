@@ -23,10 +23,15 @@ export interface JuiceCtx {
 let sneezeAt = -10;
 let bitten = false;
 let bites = 0;
+/** full baskets close together (a third one: Mama purrs) */
+let fullRun = 0;
+let fullAt = -100;
 
 export function resetJuice(): void {
   bitten = false;
   bites = 0;
+  fullRun = 0;
+  fullAt = -100;
 }
 
 const chance = (p: number) => Math.random() < p;
@@ -116,7 +121,14 @@ export function juice(e: DirEvent, c: JuiceCtx): void {
       audio.play('sfx.basket.full');
       audio.play('vox.trill', { delay: 0.15 });
       stage.fxAtBasket('fx.fullglow', e.basket);
-      stage.mamaSays('nod', 0.35); // Mama nods, just after the trill
+      // Mama nods, just after the trill; the third full basket in a row (12 s apart at most): she purrs
+      fullRun = stage.time - fullAt < 12 ? fullRun + 1 : 1;
+      fullAt = stage.time;
+      if (fullRun >= 3) {
+        fullRun = 0;
+        stage.mamaPurr();
+        audio.play('vox.mama.purr', { delay: 0.4, gain: 0.8 });
+      } else stage.mamaSays('nod', 0.35);
       haptics.pulse(20);
       break;
     case 'home': // 21
@@ -141,6 +153,7 @@ export function juice(e: DirEvent, c: JuiceCtx): void {
 export function juiceWin(c: Pick<JuiceCtx, 'stage' | 'audio' | 'haptics' | 'reducedMotion'>): void {
   const { stage, audio, haptics } = c;
   stage.shimmer();
+  stage.mamaSays('slow_blink', 1.0);
   audio.play('sfx.shimmer');
   audio.duck(-9, 0.05, 1.2, 2.2);
   setTimeout(() => {

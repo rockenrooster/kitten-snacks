@@ -27,7 +27,8 @@ export const LAYOUT = {
   kittenPerCell: 1.35,
   kittenMin: 0.5,
   kittenMax: 1.0,
-  mama: new THREE.Vector3(3.4, 1.7, -11.6),
+  /** Mama's perch (moved right and nearer 2026-11-28: at (3.4, -11.6) the jar counter covered her face) */
+  mama: new THREE.Vector3(4.4, 1.7, -10.5),
   /** camera */
   hFovDeg: 12.6,
   pitchDeg: 56,
