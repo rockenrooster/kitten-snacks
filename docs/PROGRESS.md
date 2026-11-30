@@ -819,6 +819,20 @@ in position to do the zoomies".
   today's daily treat won, 153 kittens, the stage's own count over 500 win frames: no pair closer than half a kitten;
   the video frames show the run-in, the wait, the zoomies and the heap. Reduced motion: the same cut at 2.8 s.
 
+## The updater ends on "App installed" with Open (2026-11-30, build 40)
+
+Owner: "the android updater doesn't seem to successfully re-launch the app after an update. Does it wait before
+relaunching or something?". It never did: the update went to a `PackageInstaller` session, Android closed the game to
+replace it, and the confirmation closed onto the home screen. Tried on the emulator (API 35) with two numbered test
+builds (900 updating itself to 901, a local file in place of the download): opening the game again from the session's
+success broadcast, from `MY_PACKAGE_REPLACED` and from an activity link the session answers to was refused every time
+("Background activity launch blocked!", BAL_BLOCK): Android lets no app open itself after it updates. Now the checked
+download opens in Android's own installer screen (ACTION_VIEW of a FileProvider link, `ApkUpdater.openInstaller`),
+which outlives the game: "update this app?", then "App installed" with Done and Open, and Open brings the updated game
+straight back (checked on the emulator: 901 in front after Open). A cancel there leaves the game in front and the update
+button free again. `ApkInstallReceiver` is gone. Note: the update from build 39 still runs 39's updater (closes to the
+home screen); from build 40 on, updates end on Open.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
