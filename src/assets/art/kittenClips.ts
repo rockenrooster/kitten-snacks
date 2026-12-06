@@ -72,6 +72,30 @@ function breathe(p: Pose, t: number, rate = 0.5, amount = 0.035): void {
   p.parts[head].y += b * amount * 0.25;
 }
 
+function cuddle(t: number, p: Pose): void {
+  const k = sin(t * TAU / 1.6);
+  breathe(p, t, 0.625);
+  p.root.rz = 0.3 + k * 0.05; p.root.x = 0.06;
+  p.parts[head].rz = 0.3 + k * 0.12; p.parts[head].rx = 0.15; p.parts[head].x = 0.03 * k;
+  p.parts[tail].rz = sin(t * TAU / 0.8) * 0.3; p.parts[tail].rx = 0.4;
+  ears(p, 0.2);
+  p.eyes = EYES.happy;
+}
+
+/** The pose as seen in a mirror (left for right): the kitten's sides swap, sideways moves and turns change sign. */
+function mirror(p: Pose): void {
+  for (const [a, b] of [[earL, earR], [pawFL, pawFR], [pawBL, pawBR]]) {
+    const t = p.parts[a];
+    p.parts[a] = p.parts[b];
+    p.parts[b] = t;
+  }
+  for (const x of [p.root, ...p.parts]) {
+    x.x = -x.x;
+    x.ry = -x.ry;
+    x.rz = -x.rz;
+  }
+}
+
 // ---- kitten clips -----------------------------------------------------------------------------
 export const KITTEN_CLIPS: Clip[] = [
   {
@@ -291,15 +315,17 @@ export const KITTEN_CLIPS: Clip[] = [
     },
   },
   {
+    // Leaning to its right, the head tilted onto a friend's (the Playroom sits two side by side, cheek to cheek)
     id: 'cuddle', duration: 1.6, loop: true,
+    pose: cuddle,
+  },
+  {
+    // The same lean to its left, for the friend on that side (owner, 2026-12-06: face to face, the two tilted heads
+    // "kind of looks like they are making out")
+    id: 'cuddle_l', duration: 1.6, loop: true,
     pose(t, p) {
-      const k = sin(t * TAU / 1.6);
-      breathe(p, t, 0.625);
-      p.root.rz = 0.3 + k * 0.05; p.root.x = 0.06;
-      p.parts[head].rz = 0.3 + k * 0.12; p.parts[head].rx = 0.15; p.parts[head].x = 0.03 * k;
-      p.parts[tail].rz = sin(t * TAU / 0.8) * 0.3; p.parts[tail].rx = 0.4;
-      ears(p, 0.2);
-      p.eyes = EYES.happy;
+      cuddle(t, p);
+      mirror(p);
     },
   },
   {
@@ -723,6 +749,6 @@ function headTilt(id: string, dir: number): Clip {
 }
 
 export type KittenClipId = 'idle' | 'look_up' | 'peek_knead' | 'tumble' | 'scamper' | 'wiggle' | 'pounce' | 'nibble' | 'sneeze'
-  | 'full_sit' | 'waddle' | 'hop_in' | 'curl_sleep' | 'zoomies' | 'hop_joy' | 'cuddle' | 'droop' | 'sad_mew' | 'stretch' | 'pet' | 'bonk' | 'snuggle' | 'doze';
+  | 'full_sit' | 'waddle' | 'hop_in' | 'curl_sleep' | 'zoomies' | 'hop_joy' | 'cuddle' | 'cuddle_l' | 'droop' | 'sad_mew' | 'stretch' | 'pet' | 'bonk' | 'snuggle' | 'doze';
 export type MamaClipId = 'loaf' | 'look_down' | 'look_up' | 'look_left' | 'look_right' | 'worry' | 'purr' | 'comfort' | 'ear_flick' | 'perk' | 'nod'
   | 'tail_swish' | 'yawn' | 'groom' | 'slow_blink' | 'stretch' | 'head_tilt' | 'head_tilt2' | 'tail_thump' | 'sniff' | 'sneeze' | 'doze';

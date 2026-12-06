@@ -408,6 +408,59 @@ test('collisions: 60 kittens round the yarn, the mouse, a basket and a milk bowl
   assert.ok(ring / frames < 0.05, `${ring} kitten-frames loitering where the others drink`);
 });
 
+test('no kissing: cuddlers sit side by side leaning in, bonkers meet forehead to forehead, nobody stands nose to nose', () => {
+  // owner, 2026-12-06: "they seem to often get into very close face to face positions (clipping into each other
+  // slightly) and it kind of looks like they are making out". Two face each other when each heads within 60 degrees of
+  // the other; their big heads (middles 0.14 kh in front of them) are in each other closer than 0.62 kh.
+  const kh = 0.75;
+  const r = new Room({ cz: -2, cell: 0.275, kh, cap: 300, seed: 4 });
+  r.setCount(16, true);
+  const head = (p: { x: number; z: number; yaw: number }) => [p.x + Math.sin(p.yaw) * 0.14 * kh, p.z + Math.cos(p.yaw) * 0.14 * kh];
+  const streak = new Map<number, number>();
+  let lingering = 0;
+  let cuddles = 0;
+  let bonks = 0;
+  for (let i = 0; i < 90 * 60; i++) {
+    r.update(1 / 60);
+    if (r.events.some((e) => e.type === 'bonk')) bonks++;
+    r.events.length = 0;
+    const ks = r.kittens.filter((p) => !p.gone && p.y === 0 && p.act !== 'nap' && p.act !== 'enter' && p.act !== 'leave');
+    const now = new Set<number>();
+    for (let a = 0; a < ks.length; a++) {
+      const p = ks[a];
+      const q = r.kittens.find((o) => o.id === p.partner);
+      if ((p.clip === 'cuddle' || p.clip === 'cuddle_l') && q && q.partner === p.id && r.time - p.clipAt > 0.6 && p.id < q.id) {
+        // side by side facing the same way, each leaning toward the other
+        cuddles++;
+        assert.ok(Math.cos(p.yaw - q.yaw) > 0.8, 'two cuddling kittens face different ways');
+        const left = (o: typeof p, f: typeof p) => Math.cos(o.yaw) * (f.x - o.x) - Math.sin(o.yaw) * (f.z - o.z) > 0;
+        assert.equal(p.clip === 'cuddle_l', left(p, q), 'a cuddler leans away from its friend');
+        assert.equal(q.clip === 'cuddle_l', left(q, p), 'a cuddler leans away from its friend');
+      }
+      for (let b = a + 1; b < ks.length; b++) {
+        const o = ks[b];
+        const d = Math.hypot(o.x - p.x, o.z - p.z);
+        if (d > 1.2 * kh) continue;
+        const ux = (o.x - p.x) / d;
+        const uz = (o.z - p.z) / d;
+        const facing = Math.sin(p.yaw) * ux + Math.cos(p.yaw) * uz > 0.5 && -(Math.sin(o.yaw) * ux + Math.cos(o.yaw) * uz) > 0.5;
+        const [ax, az] = head(p);
+        const [bx, bz] = head(o);
+        if (!facing || Math.hypot(bx - ax, bz - az) >= 0.62 * kh) continue;
+        const key = Math.min(p.id, o.id) * 4096 + Math.max(p.id, o.id);
+        now.add(key);
+        const k = (streak.get(key) ?? 0) + 1;
+        streak.set(key, k);
+        // a quarter of a second and longer: standing nose to nose
+        if (k > 15) lingering++;
+      }
+    }
+    for (const key of streak.keys()) if (!now.has(key)) streak.delete(key);
+  }
+  assert.ok(cuddles > 0 && bonks > 0, `${cuddles} cuddle frames, ${bonks} bonks: nothing to look at`);
+  assert.ok(lingering < 20, `${lingering} pair-frames nose to nose for over a quarter of a second`);
+});
+
 test('baskets and bowls come back from the save where they were, in their colours, without a landing', () => {
   const r = room(6);
   r.toggleBasket(-3, 2);

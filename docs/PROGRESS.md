@@ -833,6 +833,31 @@ straight back (checked on the emulator: 901 in front after Open). A cancel there
 button free again. `ApkInstallReceiver` is gone. Note: the update from build 39 still runs 39's updater (closes to the
 home screen); from build 40 on, updates end on Open.
 
+## No more kissing in the Playroom (2026-12-06)
+
+Owner: "please fix the kittens 'making out' in the playroom. they seem to often get into very close face to face
+positions (clipping into each other slightly) and it kind of looks like they are 'making out'"; then "Standing nose to
+nose is the problem. Everything else is fine".
+
+- **Why it happened**: a cuddle stood the two kittens nose to nose 0.62 of a kitten apart, both in `cuddle` (a lean
+  with the head tilted 0.6 rad): two tilted faces in each other for 5 to 9 s. A head bonk froze them 0.6 apart for
+  1.5 s (the levels knock them back; the room did not). And the crowd kept kittens' middles 0.8 apart while the big
+  bean head sits in front (its middle 0.14 ahead, about 0.34 round), so two that faced each other stood with their
+  faces 0.16 into each other.
+- **Cuddles side by side**: the one that comes over sits at its friend's side (0.8 apart, the two in a row across the
+  table give or take 0.6 rad), both face the same way, toward the player, and each leans in: `cuddle` leans to the
+  kitten's right, the new `cuddle_l` (the same pose mirrored, `kittenClips.ts`) to its left. Cheek to cheek. The friend
+  waits sitting up, happy, until the other is there; held up on the way, they let it go.
+- **Bonks forehead to forehead**: they meet 0.94 apart and each is knocked back 0.3 (0.08 to 0.38 s, eased), as in the
+  levels; only from 1.24 apart or more, so they never back off first.
+- **Heads keep apart**: the crowd's spacing also keeps two heads' middles 0.7 apart (eased, at most 0.12 of a kitten a
+  frame, never into food, a basket or a bowl); not in the nap pile, which is as it was.
+- **Measured** (`tools/overlap_probe.ts`, two new columns: nose to nose, both facing within 60 degrees with their heads
+  in each other; lingering, a pair so for over a quarter of a second, what reads as a kiss). Lingering pairs a frame
+  with 16 kittens: 0.6 to 1.4 before, at most 0.05 now; with 60: 2.8 to 7.8 before, at most 0.16 now (runners brushing
+  past, walkers to the nap pile). One-frame jumps (`anim_probe.ts`, 16 kittens): 23 before, 21 now. A new test ("no
+  kissing") fails on the old code. On the emulator: a cuddling pair up close, side by side, cheek to cheek.
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.

@@ -288,6 +288,7 @@ const LOOPS = new Set(KITTEN_CLIPS.filter((c) => c.loop).map((c) => c.id));
 const FADE: Record<string, number> = {
   pounce: 0.07, hop_joy: 0.08, hop_in: 0.08, tumble: 0.06, bonk: 0.1, sneeze: 0.08, wiggle: 0.1, scamper: 0.14, zoomies: 0.1,
   nibble: 0.12, curl_sleep: 0.5, doze: 0.45, snuggle: 0.35, stretch: 0.3, look_up: 0.25, idle: 0.25, full_sit: 0.3, cuddle: 0.3,
+  cuddle_l: 0.3,
 };
 const FADE_DEFAULT = 0.2;
 /** the fastest a kitten turns, radians a second (a half turn in about a quarter of a second) */
@@ -295,6 +296,17 @@ const TURN_MAX = 12;
 const TROT = 2.6;
 const WALK = 1.6;
 const ZOOM = 9;
+/**
+ * The big bean head (critters.ts): its middle this far in front of the kitten and about 0.34 round, so two kittens
+ * facing each other meet nose to nose at 0.96 apart, long before their bodies do (0.8). Kitten heights.
+ */
+const HEAD_AHEAD = 0.14;
+/** how near two heads' middles may come (they touch at 0.68 face to face, 0.73 side by side) */
+const HEAD_GAP = 0.7;
+/** two cuddling kittens side by side, middle to middle: leaning in, their cheeks just press together */
+const CUDDLE_GAP = 0.8;
+/** a head bonk's touch, middle to middle: the foreheads meet (then each is knocked back 0.3, as in the levels) */
+const BONK_GAP = 0.94;
 
 export interface RoomOptions {
   /** the middle of the room on the table (z) */
@@ -2114,7 +2126,8 @@ export class Room {
         const k = this.random();
         if (k < 0.45 || full) return this.cuddle(p, q);
         if (k < 0.8) return this.chase(p, q);
-        if (t - this.bonkAt > 4) return this.bonk(p, q);
+        // (from a little way off: they trot up to each other, never back off first)
+        if (t - this.bonkAt > 4 && Math.hypot(q.x - p.x, q.z - p.z) > (BONK_GAP + 0.3) * this.kh) return this.bonk(p, q);
       }
     }
     // the yarn ball, if it is near
@@ -2251,17 +2264,34 @@ export class Room {
     else this.decide(p);
   }
 
+  /**
+   * p snuggles up to q: it walks to q's side (the side it comes from), and the two sit side by side facing the same
+   * way, toward the player so both faces show, and lean in cheek to cheek. They used to sit nose to nose with their
+   * heads tilted (owner, 2026-12-06: "it kind of looks like they are making out").
+   */
   private cuddle(p: Pet, q: Pet): void {
-    const a = Math.atan2(q.z - p.z, q.x - p.x);
-    this.freePoint(q.x - Math.cos(a) * 0.62 * this.kh, q.z - Math.sin(a) * 0.62 * this.kh, p);
+    // the two in a row across the table, give or take 0.6 radians, p on the side it is on
+    const right = p.x >= q.x;
+    const a0 = Math.atan2(p.z - q.z, p.x - q.x);
+    const a = right ? Math.max(-0.6, Math.min(0.6, a0)) : Math.PI + Math.max(-0.6, Math.min(0.6, turn(Math.PI, a0)));
+    this.freePoint(q.x + Math.cos(a) * CUDDLE_GAP * this.kh, q.z + Math.sin(a) * CUDDLE_GAP * this.kh, p);
     this.setAct(p, 'cuddle', 'scamper', 5 + this.random() * 4);
     p.speed = WALK;
     p.partner = q.id;
-    this.setAct(q, 'cuddle', 'cuddle', p.until - this.time);
+    // q sits up, happy, and waits for it (both lean in when it is there: arrive)
+    this.setAct(q, 'cuddle', 'idle', p.until - this.time);
     q.partner = p.id;
     q.eyes = 1;
-    q.lookX = p.x;
-    q.lookZ = p.z;
+    // facing across that row, toward the player (z grows toward the player), the two a little turned alike
+    q.face = Math.atan2(right ? -Math.sin(a) : Math.sin(a), right ? Math.cos(a) : -Math.cos(a)) + (this.random() - 0.5) * 0.5;
+  }
+
+  /** p's half of a cuddle with q: facing `yaw`, leaning in toward q (cuddle leans to its right, cuddle_l to its left). */
+  private snuggle(p: Pet, q: Pet, yaw: number, dur: number): void {
+    const left = Math.cos(yaw) * (q.x - p.x) - Math.sin(yaw) * (q.z - p.z) > 0;
+    this.setAct(p, 'cuddle', left ? 'cuddle_l' : 'cuddle', dur);
+    p.face = yaw;
+    p.eyes = 1;
   }
 
   private chase(p: Pet, q: Pet): void {
@@ -2281,7 +2311,8 @@ export class Room {
     const mx = (p.x + q.x) / 2;
     const mz = (p.z + q.z) / 2;
     const a = Math.atan2(q.z - p.z, q.x - p.x);
-    const h = 0.3 * this.kh;
+    // they meet forehead to forehead (they used to stand 0.6 apart, the big heads well into each other)
+    const h = 0.5 * BONK_GAP * this.kh;
     this.setAct(p, 'bonk', 'scamper', 0.6);
     p.speed = TROT + 1;
     p.tx = mx - Math.cos(a) * h;
@@ -2293,6 +2324,18 @@ export class Room {
     q.tz = mz + Math.sin(a) * h;
     q.partner = p.id;
     p.step = q.step = 0;
+  }
+
+  /** The way p is knocked back from q's forehead (0.3 of a kitten; never into food or off the table): move() eases it. */
+  private knockBack(p: Pet, q: Pet): void {
+    const d = Math.hypot(p.x - q.x, p.z - q.z) || 1;
+    const x = Math.max(this.minX, Math.min(this.maxX, p.x + ((p.x - q.x) / d) * 0.3 * this.kh));
+    const z = Math.max(this.minZ, Math.min(this.maxZ, p.z + ((p.z - q.z) / d) * 0.3 * this.kh));
+    const ok = !this.solid(x, z);
+    p.fromX = p.x;
+    p.fromZ = p.z;
+    p.tx = ok ? x : p.x;
+    p.tz = ok ? z : p.z;
   }
 
   /** A friend near by that is free to play. */
@@ -2551,9 +2594,20 @@ export class Room {
         p.tz = q.z;
       }
     }
+    if (p.act === 'bonk' && p.step === 2) {
+      // knocked back from the touch, as in the levels (0.3 of a kitten, 0.08 to 0.38 s, easing out): fromX/Z to tx/tz
+      const u = Math.min(1, Math.max(0, (t - p.clipAt - 0.08) / 0.3));
+      const k = 1 - (1 - u) * (1 - u);
+      const x = p.fromX + (p.tx - p.fromX) * k;
+      const z = p.fromZ + (p.tz - p.fromZ) * k;
+      if (!this.solid(x, z)) {
+        p.x = x;
+        p.z = z;
+      }
+    }
     if (!moving) {
-      // sitting, eating, sleeping: turn toward what it looks at
-      if (p.act === 'eat' || p.act === 'drink' || p.act === 'want' || p.act === 'queue' || p.act === 'cuddle' || p.act === 'full' || p.act === 'pet') {
+      // sitting, eating, sleeping: turn toward what it looks at (a cuddle turns to its `face`)
+      if (p.act === 'eat' || p.act === 'drink' || p.act === 'want' || p.act === 'queue' || p.act === 'full' || p.act === 'pet') {
         const a = Math.atan2(p.lookX - p.x, p.lookZ - p.z);
         if (p.act !== 'pet' && p.act !== 'full') p.yaw = this.turnTo(p.yaw, a, 8, dt);
       }
@@ -2572,7 +2626,9 @@ export class Room {
           : p.act === 'seek' || p.act === 'tomilk' ? 0.12 * this.kh
             : p.act === 'queue' ? 0.45 * this.kh
               : p.act === 'want' || p.act === 'wander' || p.act === 'tobasket' ? 0.25 * this.kh
-                : 0.04 * this.kh;
+                // (at a friend's side the heads keep it from the exact point: it settles a step away)
+                : p.act === 'cuddle' ? 0.1 * this.kh
+                  : 0.04 * this.kh;
     if (d <= reach) return this.arrive(p);
     if (p.act === 'seek') {
       while (p.leg < p.route.length) {
@@ -2771,18 +2827,22 @@ export class Room {
         p.until = this.time + 1.0;
         // after the snuggle, asleep (curl_sleep, cross-faded)
         return;
-      case 'cuddle':
-        this.setAct(p, 'cuddle', 'cuddle', Math.max(2, p.until - this.time));
-        p.eyes = 1;
-        {
-          const q = this.byId(p.partner);
-          if (q) {
-            p.lookX = q.x;
-            p.lookZ = q.z;
-            if (this.random() < 0.5) this.heart(p, false);
-          }
+      case 'cuddle': {
+        const q = this.byId(p.partner);
+        // held up on the way, or the friend went off: never mind
+        if (!q || q.act !== 'cuddle' || q.partner !== p.id || Math.hypot(q.x - p.x, q.z - p.z) > 1.3 * CUDDLE_GAP * this.kh) {
+          if (q && q.act === 'cuddle' && q.partner === p.id) this.decide(q);
+          this.decide(p);
+          return;
         }
+        // side by side, both facing the way q does, leaning in
+        const dur = Math.max(2, p.until - this.time);
+        const yaw = Number.isNaN(q.face) ? q.yaw : q.face;
+        this.snuggle(p, q, yaw, dur);
+        this.snuggle(q, p, yaw, dur);
+        if (this.random() < 0.5) this.heart(p, false);
         return;
+      }
       case 'bonk': {
         const q = this.byId(p.partner);
         p.step = 1;
@@ -2793,6 +2853,8 @@ export class Room {
           p.step = q.step = 2;
           p.face = Math.atan2(q.x - p.x, q.z - p.z);
           q.face = Math.atan2(p.x - q.x, p.z - q.z);
+          this.knockBack(p, q);
+          this.knockBack(q, p);
           this.events.push({ type: 'bonk', x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 });
         } else {
           // the other is not there yet: it bounces on its toes, waiting
@@ -2922,7 +2984,8 @@ export class Room {
   }
 
   private get bucketSize(): number {
-    return 0.9 * this.kh;
+    // (every pair near enough for their heads to meet is in neighbouring buckets: separate())
+    return (HEAD_GAP + 2 * HEAD_AHEAD + 0.02) * this.kh;
   }
 
   /** Kittens never stand in one another: the ones that can move give way (eaters, nappers and the held stay). */
@@ -2939,6 +3002,10 @@ export class Room {
       list.push(i);
     }
     const S = 0.8 * this.kh;
+    const HO = HEAD_AHEAD * this.kh;
+    const HS = HEAD_GAP * this.kh;
+    // nearer than this two heads may meet
+    const H2 = (HS + 2 * HO) ** 2;
     const weight = (p: Pet) =>
       p.act === 'eat' || p.act === 'drink' || p.act === 'nap' || p.act === 'held' || p.act === 'drop' || p.act === 'bonk' || p.act === 'pet' ? 0
         : p.act === 'seek' ? 0.15
@@ -2960,7 +3027,8 @@ export class Room {
             if (j <= i) continue;
             const q = ks[j];
             if (q.gone || !onTable(q)) continue;
-            if ((p.act === 'cuddle' && p.partner === q.id) || (p.act === 'bonk' && p.partner === q.id)) continue;
+            // a bonking pair meets head to head on purpose (a cuddling one sits side by side, as far apart as anyone)
+            if (p.act === 'bonk' && p.partner === q.id) continue;
             // the heap itself may squish (soft, cuddly): kittens lying down or settling into their spots let each other
             // well in, but never through each other (a third of a kitten apart at least); on the way there they keep apart
             // and step round the sleepers
@@ -2969,29 +3037,29 @@ export class Room {
             const dz = q.z - p.z;
             const d2 = dx * dx + dz * dz;
             // nap time: closer, as they press into the heap (soft and squishy, never head-on through each other)
-            const Sp = settle ? 0.34 * this.kh : (p.act === 'napgo' || p.act === 'nap') && (q.act === 'napgo' || q.act === 'nap') ? 0.55 * this.kh : S;
-            if (d2 >= Sp * Sp) continue;
-            const d = Math.sqrt(d2) || 1e-4;
+            const pile = (p.act === 'napgo' || p.act === 'nap') && (q.act === 'napgo' || q.act === 'nap');
+            const Sp = settle ? 0.34 * this.kh : pile ? 0.55 * this.kh : S;
+            if (d2 >= Sp * Sp && (pile || d2 >= H2)) continue;
             const wp = weight(p);
             const wq = weight(q);
             if (wp + wq <= 0) continue;
-            const o = Math.min(Sp - d, 0.06 * this.kh * 4);
-            const ux = d2 > 1e-8 ? dx / d : Math.cos(i * 2.4);
-            const uz = d2 > 1e-8 ? dz / d : Math.sin(i * 2.4);
-            const sp = (o * wp) / (wp + wq);
-            const sq = (o * wq) / (wp + wq);
-            const px = p.x - ux * sp;
-            const pz = p.z - uz * sp;
-            if (!this.solid(px, pz)) {
-              p.x = Math.max(this.minX, Math.min(this.maxX, px));
-              p.z = Math.max(this.minZ, Math.min(this.maxZ, pz));
+            if (d2 < Sp * Sp) {
+              const d = Math.sqrt(d2) || 1e-4;
+              const ux = d2 > 1e-8 ? dx / d : Math.cos(i * 2.4);
+              const uz = d2 > 1e-8 ? dz / d : Math.sin(i * 2.4);
+              this.shove(p, q, ux, uz, Math.min(Sp - d, 0.06 * this.kh * 4), wp, wq);
             }
-            const qx = q.x + ux * sq;
-            const qz = q.z + uz * sq;
-            if (!this.solid(qx, qz)) {
-              q.x = Math.max(this.minX, Math.min(this.maxX, qx));
-              q.z = Math.max(this.minZ, Math.min(this.maxZ, qz));
-            }
+            if (pile) continue;
+            // and their heads (at nap time not: the pile is as it was): two that face each other
+            // stop forehead to forehead instead of nose into nose (owner, 2026-12-06: "very close face to face positions
+            // (clipping into each other slightly) and it kind of looks like they are making out")
+            const hx = q.x + Math.sin(q.yaw) * HO - p.x - Math.sin(p.yaw) * HO;
+            const hz = q.z + Math.cos(q.yaw) * HO - p.z - Math.cos(p.yaw) * HO;
+            const h2 = hx * hx + hz * hz;
+            if (h2 >= HS * HS) continue;
+            const h = Math.sqrt(h2);
+            if (h < 1e-6) continue;
+            this.shove(p, q, hx / h, hz / h, Math.min(HS - h, 0.06 * this.kh * 2), wp, wq);
           }
         }
       }
@@ -3005,6 +3073,34 @@ export class Room {
       for (const w of this.bowls) this.keepOut(p, w.x, w.z, BOWL_R + (milk ? 0.2 : 0.62) * this.kh);
       for (const b of this.baskets) this.keepOut(p, b.x, b.z, BASKET_R + 0.15 * this.kh);
     }
+  }
+
+  /**
+   * p and q pushed apart along (ux, uz) (p to q) by o in all, shared by their weights; never into food, a basket or a
+   * milk bowl, or off the table.
+   */
+  private shove(p: Pet, q: Pet, ux: number, uz: number, o: number, wp: number, wq: number): void {
+    const sp = (o * wp) / (wp + wq);
+    const sq = (o * wq) / (wp + wq);
+    const px = p.x - ux * sp;
+    const pz = p.z - uz * sp;
+    if (!this.solid(px, pz) && !this.walled(px, pz)) {
+      p.x = Math.max(this.minX, Math.min(this.maxX, px));
+      p.z = Math.max(this.minZ, Math.min(this.maxZ, pz));
+    }
+    const qx = q.x + ux * sq;
+    const qz = q.z + uz * sq;
+    if (!this.solid(qx, qz) && !this.walled(qx, qz)) {
+      q.x = Math.max(this.minX, Math.min(this.maxX, qx));
+      q.z = Math.max(this.minZ, Math.min(this.maxZ, qz));
+    }
+  }
+
+  /** (x, z) inside a basket or a milk bowl (their round walls: the solid cells are blocky). */
+  private walled(x: number, z: number): boolean {
+    for (const b of this.baskets) if ((x - b.x) ** 2 + (z - b.z) ** 2 < BASKET_R * BASKET_R) return true;
+    for (const w of this.bowls) if ((x - w.x) ** 2 + (z - w.z) ** 2 < BOWL_R * BOWL_R) return true;
+    return false;
   }
 
   /** p inside the circle (cx, cz, R): out to its edge, straight away from the middle. */
