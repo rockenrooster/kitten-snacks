@@ -73,12 +73,12 @@ export function mount(ctx: LabContext): LabView {
 
   const musicRow = section('Music: tap a world, then switch stems on and off');
   let stop: (() => void) | null = null;
-  for (const m of MUSIC) {
-    musicRow.append(button(`W${m.world} ${m.key} ${m.bpm} bpm`, 'grape', async () => {
+  for (const m of MUSIC) for (const part of m.parts) {
+    musicRow.append(button(`W${m.world} ${part.id} ${m.key} ${m.bpm} bpm`, part.id === 'a' ? 'grape' : 'cream', async () => {
       stop?.();
       const a = audio();
       const names = ['bed', 'lead', 'counter', 'sparkle'] as const;
-      const bufs = await Promise.all(names.map((k) => load(m.stems[k])));
+      const bufs = await Promise.all(names.map((k) => load(part.stems[k])));
       const t0 = a.currentTime + 0.1;
       const gains = bufs.map((b, i) => {
         const src = a.createBufferSource();

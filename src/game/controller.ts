@@ -4,8 +4,9 @@
  * No rendering, no clock: the tests drive it directly.
  */
 import { solve } from '../sim/solver.ts';
-import { type Bite, type LevelDef, type State, type Status, addSlot, canTap, clone, createState, frontBasket, status, tap, waiting, whistle } from '../sim/rules.ts';
+import { type Bite, type LevelDef, type State, type Status, addSlot, canTap, clone, createState, frontBasket, napLeft, status, tap, waiting, whistle } from '../sim/rules.ts';
 import { type LevelData, toLevelDef } from './levels.ts';
+import type { BoosterId } from './tuning.ts';
 
 /** A bite with its place in the whole level: `gid` is the rules' bite counter, `gcause` the bite that uncovered it. */
 export interface GBite extends Bite {
@@ -37,10 +38,13 @@ export class Controller {
   spareUsed = false;
   /** Mama lent a cushion (kindness rule): the win is worth one star */
   readonly lent: boolean;
+  /** the booster this level teaches (levels 5, 8, 11): its first use is the lesson and costs no star; null: none, or done */
+  private lesson: BoosterId | null;
 
-  constructor(level: LevelData, opts: { lent?: boolean } = {}) {
+  constructor(level: LevelData, opts: { lent?: boolean; lesson?: BoosterId | null } = {}) {
     this.level = level;
     this.lent = !!opts.lent;
+    this.lesson = opts.lesson ?? null;
     this.def = toLevelDef(level, this.lent ? 1 : 0);
     this.state = createState(this.def);
   }
@@ -66,6 +70,17 @@ export class Controller {
 
   canTap(lane: number): boolean {
     return this.status === 'playing' && canTap(this.state, lane);
+  }
+
+  /** A sleepy front basket: how many more baskets must go before it wakes (0: awake, or the lane is empty). */
+  napLeft(lane: number): number {
+    return napLeft(this.state, lane);
+  }
+
+  /** A booster was used: it counts against the stars, unless it is the lesson of the level. */
+  private used(b: BoosterId): void {
+    if (this.lesson === b) this.lesson = null;
+    else this.boostersUsed++;
   }
 
   /** Lane index of the front basket of each lane, or -1 when the lane is empty. */
@@ -95,7 +110,7 @@ export class Controller {
     const base = this.state.bites;
     const st = whistle(this.state, slot, out);
     this.history.push(before);
-    this.boostersUsed++;
+    this.used('whistle');
     return { kind: 'whistle', lane: -1, slot, color: b.color, cap: b.cap, bites: this.globalize(out, base), status: st, waiting: this.waiting };
   }
 
@@ -106,7 +121,7 @@ export class Controller {
     // the history keeps the extra cushion too, so a rewind does not take it back
     for (const h of this.history) addSlot(h);
     this.spareUsed = true;
-    this.boostersUsed++;
+    this.used('cushion');
     return true;
   }
 
@@ -115,7 +130,7 @@ export class Controller {
     const prev = this.history.pop();
     if (!prev) return false;
     this.state = prev;
-    this.boostersUsed++;
+    this.used('rewind');
     return true;
   }
 
@@ -128,9 +143,9 @@ export class Controller {
     this.spareUsed = false;
   }
 
-  /** What a tap on this lane would eat right now (GDD 3, peek). Runs the real rules on a copy. */
+  /** What a tap on this lane would eat right now (GDD 3, peek; a sleepy basket too, as if it woke). Runs the real rules on a copy. */
   peek(lane: number): { bites: Bite[]; slot: number; wouldWait: boolean } | null {
-    if (!this.canTap(lane)) return null;
+    if (this.status !== 'playing' || !frontBasket(this.state, lane) || this.free === 0) return null;
     const c = clone(this.state);
     const slot = c.slots.indexOf(null);
     const out: Bite[] = [];

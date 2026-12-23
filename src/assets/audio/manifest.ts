@@ -30,7 +30,8 @@ export interface MusicDef {
   seconds: number;
   /** semitones to shift pitched effects (authored in C) into this world's key */
   shift: number;
-  stems: { bed: string; lead: string; counter: string; sparkle: string };
+  /** what can play in this world, each `seconds` long, in the same key and time: the theme first */
+  parts: { id: string; stems: { bed: string; lead: string; counter: string; sparkle: string } }[];
 }
 
 /** The streak scale: semitone steps above the root, one per bite in a settle (audio bible section 3). */
@@ -101,9 +102,49 @@ export const SOUNDS: SoundDef[] = [
 ];
 
 export const MUSIC: MusicDef[] = [
-  { id: 'music.w1', world: 1, key: 'C', bpm: 84, bars: 16, seconds: 45.714, shift: 0, stems: { bed: 'w1_bed.ogg', lead: 'w1_lead.ogg', counter: 'w1_counter.ogg', sparkle: 'w1_sparkle.ogg' } },
-  { id: 'music.w2', world: 2, key: 'G', bpm: 92, bars: 16, seconds: 41.739, shift: -5, stems: { bed: 'w2_bed.ogg', lead: 'w2_lead.ogg', counter: 'w2_counter.ogg', sparkle: 'w2_sparkle.ogg' } },
-  { id: 'music.w3', world: 3, key: 'F', bpm: 76, bars: 16, seconds: 50.526, shift: 5, stems: { bed: 'w3_bed.ogg', lead: 'w3_lead.ogg', counter: 'w3_counter.ogg', sparkle: 'w3_sparkle.ogg' } },
-  { id: 'music.w4', world: 4, key: 'Eb', bpm: 72, bars: 16, seconds: 53.333, shift: 3, stems: { bed: 'w4_bed.ogg', lead: 'w4_lead.ogg', counter: 'w4_counter.ogg', sparkle: 'w4_sparkle.ogg' } },
-  { id: 'music.w5', world: 5, key: 'D', bpm: 80, bars: 16, seconds: 48, shift: 2, stems: { bed: 'w5_bed.ogg', lead: 'w5_lead.ogg', counter: 'w5_counter.ogg', sparkle: 'w5_sparkle.ogg' } },
+  {
+    id: 'music.w1', world: 1, key: 'C', bpm: 84, bars: 16, seconds: 45.714, shift: 0,
+    parts: [
+      { id: 'a', stems: { bed: 'w1_bed.ogg', lead: 'w1_lead.ogg', counter: 'w1_counter.ogg', sparkle: 'w1_sparkle.ogg' } },
+      { id: 'a2', stems: { bed: 'w1_bed.ogg', lead: 'w1_lead2.ogg', counter: 'w1_counter.ogg', sparkle: 'w1_sparkle.ogg' } },
+      { id: 'b', stems: { bed: 'w1b_bed.ogg', lead: 'w1b_lead.ogg', counter: 'w1b_counter.ogg', sparkle: 'w1b_sparkle.ogg' } },
+      { id: 'b2', stems: { bed: 'w1b_bed.ogg', lead: 'w1b_lead2.ogg', counter: 'w1b_counter.ogg', sparkle: 'w1b_sparkle.ogg' } },
+    ],
+  },
+  {
+    id: 'music.w2', world: 2, key: 'G', bpm: 92, bars: 16, seconds: 41.739, shift: -5,
+    parts: [
+      { id: 'a', stems: { bed: 'w2_bed.ogg', lead: 'w2_lead.ogg', counter: 'w2_counter.ogg', sparkle: 'w2_sparkle.ogg' } },
+      { id: 'a2', stems: { bed: 'w2_bed.ogg', lead: 'w2_lead2.ogg', counter: 'w2_counter.ogg', sparkle: 'w2_sparkle.ogg' } },
+      { id: 'b', stems: { bed: 'w2b_bed.ogg', lead: 'w2b_lead.ogg', counter: 'w2b_counter.ogg', sparkle: 'w2b_sparkle.ogg' } },
+      { id: 'b2', stems: { bed: 'w2b_bed.ogg', lead: 'w2b_lead2.ogg', counter: 'w2b_counter.ogg', sparkle: 'w2b_sparkle.ogg' } },
+    ],
+  },
+  {
+    id: 'music.w3', world: 3, key: 'F', bpm: 76, bars: 16, seconds: 50.526, shift: 5,
+    parts: [
+      { id: 'a', stems: { bed: 'w3_bed.ogg', lead: 'w3_lead.ogg', counter: 'w3_counter.ogg', sparkle: 'w3_sparkle.ogg' } },
+      { id: 'a2', stems: { bed: 'w3_bed.ogg', lead: 'w3_lead2.ogg', counter: 'w3_counter.ogg', sparkle: 'w3_sparkle.ogg' } },
+      { id: 'b', stems: { bed: 'w3b_bed.ogg', lead: 'w3b_lead.ogg', counter: 'w3b_counter.ogg', sparkle: 'w3b_sparkle.ogg' } },
+      { id: 'b2', stems: { bed: 'w3b_bed.ogg', lead: 'w3b_lead2.ogg', counter: 'w3b_counter.ogg', sparkle: 'w3b_sparkle.ogg' } },
+    ],
+  },
+  {
+    id: 'music.w4', world: 4, key: 'Eb', bpm: 72, bars: 16, seconds: 53.333, shift: 3,
+    parts: [
+      { id: 'a', stems: { bed: 'w4_bed.ogg', lead: 'w4_lead.ogg', counter: 'w4_counter.ogg', sparkle: 'w4_sparkle.ogg' } },
+      { id: 'a2', stems: { bed: 'w4_bed.ogg', lead: 'w4_lead2.ogg', counter: 'w4_counter.ogg', sparkle: 'w4_sparkle.ogg' } },
+      { id: 'b', stems: { bed: 'w4b_bed.ogg', lead: 'w4b_lead.ogg', counter: 'w4b_counter.ogg', sparkle: 'w4b_sparkle.ogg' } },
+      { id: 'b2', stems: { bed: 'w4b_bed.ogg', lead: 'w4b_lead2.ogg', counter: 'w4b_counter.ogg', sparkle: 'w4b_sparkle.ogg' } },
+    ],
+  },
+  {
+    id: 'music.w5', world: 5, key: 'D', bpm: 80, bars: 16, seconds: 48, shift: 2,
+    parts: [
+      { id: 'a', stems: { bed: 'w5_bed.ogg', lead: 'w5_lead.ogg', counter: 'w5_counter.ogg', sparkle: 'w5_sparkle.ogg' } },
+      { id: 'a2', stems: { bed: 'w5_bed.ogg', lead: 'w5_lead2.ogg', counter: 'w5_counter.ogg', sparkle: 'w5_sparkle.ogg' } },
+      { id: 'b', stems: { bed: 'w5b_bed.ogg', lead: 'w5b_lead.ogg', counter: 'w5b_counter.ogg', sparkle: 'w5b_sparkle.ogg' } },
+      { id: 'b2', stems: { bed: 'w5b_bed.ogg', lead: 'w5b_lead2.ogg', counter: 'w5b_counter.ogg', sparkle: 'w5b_sparkle.ogg' } },
+    ],
+  },
 ];

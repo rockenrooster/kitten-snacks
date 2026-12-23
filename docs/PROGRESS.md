@@ -20,6 +20,8 @@ Read this first. It says what really exists, how it was checked, and what was no
 | Owner's notes, 2026-11-27 afternoon | Opus | **done** (below, "Kitten pass"): kittens walk round food and baskets, never sped up, never stand in one another, queue with idle animations, leap into walled-in holes; hearts the right way up; higher mews; a title screen to play with. Not yet seen by the owner |
 | M5 Polish | Opus | **done; owner's playtest passed 2026-11-27 ("Played: all good")**: layouts at 1080x2400, 1080x1920, 1264x2780, 1200x1920; juice checklist 55 of 56 rows (`docs/09`; the yarn-ball prop does not exist); every level in its target band; both palettes checked on one level of every chapter; text contrast at least 4.5:1, icons outlined; kittens' scamper follows the distance run (no sliding). Open: the owner's balance notes, the final mix on the phone, the owner's playthrough |
 
+| The fresh-eyes review and its list, 2026-12-22 | Opus 5.6 | **built** (below, "The review's list, built"): 60 frames a second on the Motorola, eleven bugs, 13 new kitten clips, every change of pose and screen joined, 30 friends, sleepy baskets, four parts of music a world. Checked on the Motorola by the session; not yet seen or heard by the owner |
+
 ### Engineer's notes (Opus 5.5, 2026-11-27)
 
 - Game code: `src/game/` (`main.ts` app and screens, `controller.ts`, `director.ts`, `stage.ts`, `audio.ts`, `juice.ts`,
@@ -858,6 +860,78 @@ nose is the problem. Everything else is fine".
   past, walkers to the nap pile). One-frame jumps (`anim_probe.ts`, 16 kittens): 23 before, 21 now. A new test ("no
   kissing") fails on the old code. On the emulator: a cuddling pair up close, side by side, cheek to cheek.
 
+## A fresh-eyes review (2026-12-22, Opus 5.6)
+
+Owner: "need fresh eyes on this project ... What's missing? Bug fixes. content. optimization. Gaps, like missing
+animations". The findings, with numbers and line references: `docs/15_FRESH_EYES_REVIEW.md`. For the review itself
+nothing in the game was changed. The first measurements on the Motorola One 5G Ace: 34 to 57 fps on low, 12 to 25 on
+mid (the tier it started in). The table's shader was the cost. Eleven bugs; four kitten animations the Playroom asked for
+did not exist; the rewards ran out at level 199; from level 200 on about two thirds of a level is waiting.
+
+## The review's list, built (2026-12-22, Opus 5.6)
+
+Owner: "do all of this", the whole review, with a line added: "transition animations are missing", and "exclude these:
+Photos can't be saved or shared from the Android app. From level 200 on, about two thirds of a level is waiting." Then:
+"just work on D", "no subagents". So choosing the next basket ahead, the skip to the win and saving photos were **not**
+built.
+
+**Speed** (`docs/05_TECH_SPEC.md` sections 6.4, 6.5 and 7, with the numbers)
+
+- The table is painted once and looked up (`ground.ts`); the few cells round an eaten block are painted again.
+- The governor (`tier.ts`) learns a sharpness for each kind of scene, goes down quickly within one and tries a sharper
+  picture between scenes; the first tier comes from a finer list of graphics chips (the Motorola starts on low, 864x1920).
+- The largest pictures: a lighter block on low, the near rows drawn first. Music: only the part that plays is in memory,
+  and near its end the next one (20 to 26 MB each; every world ever visited used to stay, 35 MB each).
+- Motorola, low: 60 frames a second everywhere at 648x1440; at 864x1920 too, but in the very largest levels (53).
+
+**Bugs**: all eleven of the review, each seen fixed on the phone. Found on the way and fixed as well: from the second
+level on the food had no shade under it until the first bite (`blocks.ts`); a kitten whose place at a snack was taken
+pushed at it for eight seconds; the crowd could move a kitten a third of its length in one frame.
+
+**Animations**
+
+- 13 new kitten clips (37 now): `dangle`, `purr`, `loaf`, `ear_flick` (the four that were missing), `groom`, `yawn`, `lap`,
+  and the ones in between: `get_up`, `sit_down`, `rise`, `skid`, `dash`, `startle`. A test asks for every clip the game
+  names (`tests/clips.test.ts`); an unknown one warns in the console.
+- **Transitions, kittens**: `src/game/pose.ts` joins one way to be with another (lying, sitting, standing, running:
+  `kittenClips.ts transitionClip`), in the Playroom, on the title and in the album; in the levels a run ends in a skid and
+  begins with a dash, and full kittens turn round and lie down.
+- **Transitions, screens**: a cream circle grows from the finger and opens on the new screen (`main.ts go`); the map's and
+  the album's pages slide.
+- Faces (nose, smile, whiskers) fade in as a kitten gets large on screen; the title and the album use the finer kitten.
+- Mama is there on the title and in the Playroom as well: she looks where something happens, sleeps, and can be stroked.
+
+**Content**
+
+- **Friends** (`docs/02_GAME_DESIGN.md` section 16): 30 special kittens, from level 4 to level 500, earned by treats. One
+  after another they come to the Playroom's door in a parcel. Album page 6. An older save finds its friends waiting.
+- **Sleepy baskets** (section 2.10), a trial in chapter 3 (levels 41 to 60, made again): a basket that wakes after so many
+  others were sent out. `SLEEPY_CHAPTER` in `campaign.ts`.
+- **Music**: each world has a theme and a second part, each with two melodies; they take turns on the bar line. 30 new
+  files; `npm run audio -- --missing` bakes only what is not there.
+- The picture's name when a level opens and on the win card, what is new in the album, an ending for level 500 and a crown
+  on the logo, settings and sound from the title and the Playroom.
+- The jar no longer pays into a full booster (the next one has its turn; all full: treats for the friends), and what goals
+  and the daily treat pay is shown.
+
+**Checked**: 94 of 94 tests, side by side in 75 s (69 in 382 s before); the type check; all 500 levels through the gates; the
+headless probes (`room_probe`, `anim_probe`, `overlap_probe`, `bonk_probe`); the web build; on the Motorola every screen, the
+eleven bugs, the painted table against the full one in five worlds, a lost and returned graphics context, six screen
+shapes. Milestone 4's numbers at last (Motorola, low, debug build of 2026-12-22): half an hour of play at 59 to 60 frames a
+second in every minute, 34 °C from start to end, the app's memory flat at 159 to 170 MB, script memory plus 8 MB (limit
+10), no lost context; 20 times to the home screen and back mid-level with the same state; cold start 1.6 s (limit 2.5).
+Not met: the APK's size (19.6 MB, the milestone says 12), and mid on this phone (it plays on low). Pictures of the new
+things: `docs/img/whats_new_2026-12-22.jpg`.
+
+**Not checked**: nobody has heard the new music (checked by numbers only: the parts of a world are within 0.4 LU of each
+other, nothing clips). Whether the sleepy baskets are fun is for the owner to say. One phone only (not the 12R, no 120 Hz
+screen, no tablet; the emulator this project used is gone from the PC). The APK grew from 12.5 to 19.6 MB, nearly all of
+it the music (the plan said under 15).
+
+New tools: `tools/kitten_sheet.ts` (kittens drawn without a phone or a browser: clips, transitions, coats, the friends'
+portraits), `tools/phone_probe.mjs` (frames a second, heat and memory on a phone), `tests/director_rig.ts` (the 500 levels
+played over several threads).
+
 ## What was built, in numbers
 
 - **Rules**: `src/sim/rules.ts` (413 lines). Solver, bots, difficulty score, uniqueness counter: `solver.ts`.
@@ -870,10 +944,10 @@ nose is the problem. Everything else is fine".
   `countWins` in the tests (pictures 22x24, 24x28, 36x36, 40x40, 410 to 1454 blocks, 21 to 26 baskets). Score 97 to 100; the random bot
   wins 0 of 300.
 - **Art**: about 2 600 lines of TypeScript and GLSL in `src/assets/art`. Triangles: block 250 (HIGH) / 90; kitten hero
-  2 372, bean 442 (LOW 216), Mama 3 248. 20 kitten clips, 8 Mama clips, 18 effect presets, 25 icons, 12 symbols, 10
-  digits.
-- **Audio**: 52 sound ids (48 eating variants, 12 voice ids with 40 variants, game and interface sounds) and 5 music
-  loops of 4 stems; 176 OGG files, 5.6 MB; baked in 33 s.
+  2 372, bean 442 (LOW 216), Mama 3 248. 37 kitten clips and 22 Mama clips (2026-12-22), 18 effect presets, 25 icons, 12
+  symbols, 10 digits.
+- **Audio** (2026-12-22): 61 sound ids and music for 5 worlds, 4 parts of 4 stems each; 219 OGG files, 12.6 MB (the music
+  11.3).
 - **Lab**: `lab.html`, tabs Beauty shot, Kittens, Food, Effects, Worlds, Sound, Interface, Levels; low / mid / high and
   W1 to W5 switches; URL parameters for exact screenshots (`src/lab/main.ts`).
 - Production build (`npm run build`): three.js 181 kB + lab 362 kB + levels 733 kB (150 kB compressed) + game code.
@@ -882,7 +956,7 @@ nose is the problem. Everything else is fine".
 
 | What | How | Result |
 |---|---|---|
-| Rules, generator, solver, director, saves | `npm test` | 27 of 27 pass |
+| Rules, generator, solver, director, saves, clips, friends, naps, governor, table | `npm test` | 94 of 94 pass (2026-12-22) |
 | Every level: valid, winnable, golden hashes, first-tap safety in levels 1 to 20, uniqueness of the last five | `npm test`, `npm run levels -- --check` | pass |
 | Types | `npm run typecheck` | clean |
 | Art on HIGH, MID, LOW | lab screenshots in the app's browser pane (PC GPU, 375x812 viewport) | `docs/img/target_*.jpg`, `kittens_*.jpg`, `food_closeup.jpg`, `ui_kit.jpg`, `icon_scene.jpg` |
@@ -895,10 +969,9 @@ nose is the problem. Everything else is fine".
 
 1. **The owner's playtest (2026-11-27) is the phone check.** The owner played the web app on the phone and answered
    "Played: all good": smooth, the sound is fine, no level to change. No frame times were logged by a tool on a
-   phone; the Android app (APK built, parked by the owner: "Only Web app for now") has never run. If the APK comes
-   back, milestone 4's numbers (90th percentile frame time on level 380, 30-minute soak, 20 background cycles,
-   airplane mode, cold start under 2.5 s) are to measure then: install `apk\kitten-snacks-debug.apk` following the
-   shared-phone rules in `CLAUDE.md` and read the debug panel (`?debug=1`).
+   phone; the Android app (APK built, parked by the owner: "Only Web app for now") has never run. (Since then it has;
+   milestone 4's numbers were measured on 2026-12-22, "The review's list, built", but for airplane mode, which needs a
+   phone setting changed.)
 2. **The audio passed the owner's ears** in the playtest ("sounds fine"); the plush-toy fallback (`TOY` in
    `tools/audio/voices.ts`) stays unused.
 3. Animation was judged by the engineer from frames; the owner saw it in motion in the playtest. **The kitten pass

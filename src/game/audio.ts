@@ -15,6 +15,19 @@ const STREAK = ASSETS['audio.streak'] as number[];
 const BYID = new Map(SOUNDS.map((s) => [s.id, s]));
 const STEMS = ['bed', 'lead', 'counter', 'sparkle'] as const;
 type Stem = (typeof STEMS)[number];
+/** every music file, and the rate music is decoded at */
+const MUSIC_FILES = new Set(MUSIC.flatMap((m) => m.parts.flatMap((p) => STEMS.map((s) => p.stems[s]))));
+const MUSIC_RATE = 32000;
+/** A part of a world's music that plays (or is set to begin). */
+interface Playing {
+  world: number;
+  def: MusicDef;
+  part: number;
+  srcs: AudioBufferSourceNode[];
+  gains: Record<Stem, GainNode>;
+  out: GainNode;
+  start: number;
+}
 
 export interface PlayOpts {
   /** streak step (pitched sounds): index into the pentatonic streak scale */
@@ -42,7 +55,11 @@ export class AudioEngine {
   private eatVoices: number[] = [];
   private biteTimes: number[] = [];
   private munch: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
-  private music: { world: number; def: MusicDef; srcs: AudioBufferSourceNode[]; gains: Record<Stem, GainNode>; start: number } | null = null;
+  private music: Playing | null = null;
+  /** the part that takes over at the end of this one, and whether it is on its way */
+  private nextUp: Playing | null = null;
+  private loadingPart = false;
+  private slow: OfflineAudioContext | null = null;
   private wantWorld = 0;
   private stemTarget: Record<Stem, number> = { bed: 0, lead: 0, counter: 0, sparkle: 0 };
   /** semitones that bring pitched effects into the current world's key */
@@ -118,12 +135,13 @@ export class AudioEngine {
     for (const b of ['sfx', 'vox', 'ui'] as const) this.bus[b].gain.setTargetAtTime(s, t, 0.05);
   }
 
-  private fetchBuffer(file: string): Promise<AudioBuffer | null> {
+  /** `rate`: decoded at that many samples a second (else at the device's). */
+  private fetchBuffer(file: string, rate = 0): Promise<AudioBuffer | null> {
     const have = this.loading.get(file);
     if (have) return have;
     const p = fetch(`audio/${file}`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-      .then((data) => this.ctx!.decodeAudioData(data))
+      .then((data) => (rate ? (this.slow ??= new OfflineAudioContext(1, 1, rate)) : this.ctx!).decodeAudioData(data))
       .then((b) => {
         this.buffers.set(file, b);
         return b;
@@ -236,8 +254,9 @@ export class AudioEngine {
     this.stats.munchOn ||= fast;
   }
 
-  /** Called every frame: fades the munch bed out when the bites slow down. */
+  /** Called every frame: the next part of the music, and the munch bed fades out when the bites slow down. */
   tick(): void {
+    this.musicTick();
     if (!this.ctx || !this.munch) return;
     if (this.biteRate(this.ctx.currentTime) < 6) {
       const m = this.munch;
@@ -292,8 +311,11 @@ export class AudioEngine {
   }
 
   // ---- music --------------------------------------------------------------------------------------
+  // Each world has a theme and a second part, each with two melodies (MusicDef.parts), all of one length, key and time.
+  // One plays through, then another takes over on its last bar line, in no fixed order. Only what plays and what comes
+  // next is in memory (review, 2026-12-22: every world ever visited used to stay there decoded, 35 MB each).
 
-  /** The world's loop, all four stems started together; only `bed` audible at first. */
+  /** The world's music: the theme first, its four stems started together. */
   startMusic(world: number): void {
     this.wantWorld = world;
     const def = MUSIC.find((m) => m.world === world);
@@ -301,35 +323,117 @@ export class AudioEngine {
     if (!this.ctx || !def) return;
     if (this.music?.world === world) return;
     this.stopMusic();
-    const ctx = this.ctx;
-    const files = STEMS.map((s) => def.stems[s]);
-    void Promise.all(files.map((f) => this.fetchBuffer(f))).then((bufs) => {
-      if (this.wantWorld !== world || this.music?.world === world || bufs.some((b) => !b)) return;
-      const start = ctx.currentTime + 0.1;
-      const gains = {} as Record<Stem, GainNode>;
-      const srcs = STEMS.map((stem, i) => {
-        const src = ctx.createBufferSource();
-        src.buffer = bufs[i]!;
-        src.loop = true;
-        src.loopEnd = def.seconds;
-        const g = ctx.createGain();
-        g.gain.value = 0;
-        gains[stem] = g;
-        src.connect(g).connect(this.bus.music);
-        src.start(start);
-        return src;
-      });
-      this.music = { world, def, srcs, gains, start };
+    void this.loadPart(def, 0).then((bufs) => {
+      if (this.wantWorld !== world || this.music?.world === world || !bufs || !this.ctx) return;
+      this.music = this.startPart(def, 0, bufs, this.ctx.currentTime + 0.1);
       for (const s of STEMS) this.setStem(s, this.stemTarget[s], 1.5);
+      this.freeMusic();
     });
   }
 
   stopMusic(): void {
-    if (!this.music || !this.ctx) return;
-    const t = this.ctx.currentTime;
-    for (const s of STEMS) this.music.gains[s].gain.setTargetAtTime(0, t, 0.3);
-    for (const src of this.music.srcs) src.stop(t + 1.5);
-    this.music = null;
+    if (this.music && this.ctx) {
+      const t = this.ctx.currentTime;
+      for (const m of [this.music, this.nextUp]) {
+        if (!m) continue;
+        for (const s of STEMS) m.gains[s].gain.setTargetAtTime(0, t, 0.3);
+        for (const src of m.srcs) src.stop(t + 1.5);
+      }
+    }
+    this.music = this.nextUp = null;
+    this.loadingPart = false;
+  }
+
+  /** The four stems of part k, decoded (at 32 kHz: a third less memory, nothing lost a phone could play). */
+  private async loadPart(def: MusicDef, k: number): Promise<AudioBuffer[] | null> {
+    const bufs = await Promise.all(STEMS.map((s) => this.fetchBuffer(def.parts[k].stems[s], MUSIC_RATE)));
+    return bufs.some((b) => !b) ? null : (bufs as AudioBuffer[]);
+  }
+
+  /** Part k from `start` on, its stems as loud as they should be now. It goes round until something takes over. */
+  private startPart(def: MusicDef, k: number, bufs: AudioBuffer[], start: number): Playing {
+    const ctx = this.ctx!;
+    const out = ctx.createGain();
+    out.connect(this.bus.music);
+    const gains = {} as Record<Stem, GainNode>;
+    const srcs = STEMS.map((stem, i) => {
+      const src = ctx.createBufferSource();
+      src.buffer = bufs[i];
+      src.loop = true;
+      src.loopEnd = def.seconds;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      gains[stem] = g;
+      src.connect(g).connect(out);
+      src.start(start);
+      return src;
+    });
+    srcs[0].onended = () => out.disconnect();
+    return { world: def.world, def, part: k, srcs, gains, out, start };
+  }
+
+  /**
+   * Every frame: past the middle of a part the next one is fetched (never the same twice running) and set to begin
+   * exactly as this one ends; once it plays, the old one is let go.
+   */
+  private musicTick(): void {
+    const ctx = this.ctx;
+    const m = this.music;
+    if (!ctx || !m || ctx.state !== 'running') return;
+    const next = this.nextUp;
+    if (next) {
+      if (ctx.currentTime < next.start + 0.1) return;
+      this.music = next;
+      this.nextUp = null;
+      this.freeMusic();
+      return;
+    }
+    const len = m.def.seconds;
+    const gone = ctx.currentTime - m.start;
+    if (this.loadingPart || m.def.parts.length < 2 || gone % len < len * 0.5) return;
+    this.loadingPart = true;
+    let k = Math.floor(Math.random() * (m.def.parts.length - 1));
+    if (k >= m.part) k++;
+    void this.loadPart(m.def, k).then((bufs) => {
+      this.loadingPart = false;
+      if (!bufs || this.music !== m || this.nextUp || !this.ctx) return;
+      // the next bar line where this part ends (loaded late: one round later)
+      const t = this.ctx.currentTime;
+      const at = m.start + Math.ceil((t - m.start + 0.3) / len) * len;
+      const n = (this.nextUp = this.startPart(m.def, k, bufs, at));
+      n.out.gain.setValueAtTime(0, t);
+      n.out.gain.setValueAtTime(0, at - 0.01);
+      n.out.gain.linearRampToValueAtTime(1, at + 0.01);
+      m.out.gain.setValueAtTime(1, t);
+      m.out.gain.setValueAtTime(1, at - 0.015);
+      m.out.gain.linearRampToValueAtTime(0, at + 0.03);
+      for (const src of m.srcs) src.stop(at + 0.05);
+      for (const s of STEMS) n.gains[s].gain.setValueAtTime(this.stemTarget[s], t);
+    });
+  }
+
+  /** Lets go of every music file that neither plays nor comes next. */
+  private freeMusic(): void {
+    const keep = new Set<string>();
+    for (const m of [this.music, this.nextUp]) if (m) for (const s of STEMS) keep.add(m.def.parts[m.part].stems[s]);
+    for (const f of MUSIC_FILES) {
+      if (keep.has(f) || !this.buffers.has(f)) continue;
+      this.buffers.delete(f);
+      this.loading.delete(f);
+    }
+  }
+
+  /** for the checks: decoded sound held in memory now, MB: all of it, and the music's share */
+  memory(): { all: number; music: number; part: string } {
+    let all = 0;
+    let music = 0;
+    for (const [f, b] of this.buffers) {
+      if (!b) continue;
+      const mb = (b.length * b.numberOfChannels * 4) / 1048576;
+      all += mb;
+      if (MUSIC_FILES.has(f)) music += mb;
+    }
+    return { all: Math.round(all * 10) / 10, music: Math.round(music * 10) / 10, part: this.music ? `w${this.music.world} ${this.music.def.parts[this.music.part].id}` : '' };
   }
 
   /** Which stems should sound: bed always; lead, counter, sparkle by how much of the picture is gone. */
@@ -355,6 +459,12 @@ export class AudioEngine {
     g.setValueAtTime(g.value, ctx.currentTime);
     g.setValueAtTime(g.value, at);
     g.linearRampToValueAtTime(value, at + (overSeconds ?? bar * 2));
+    // the part about to take over comes in as loud
+    const n = this.nextUp?.gains[s].gain;
+    if (n) {
+      n.cancelScheduledValues(ctx.currentTime);
+      n.setValueAtTime(value, ctx.currentTime);
+    }
   }
 
   /** The picture's progress: 0 = nothing eaten. `bitten`: the first bite has happened. */

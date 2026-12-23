@@ -101,6 +101,21 @@ that uncovers blue (1,1), and the blue basket was tapped earlier so it eats now 
 (0,1), (2,1), (1,0), (0,0), (2,0) and leaves. Won. With `slots: 1` the first tap would have jammed the tray.
 This is the first test in `tests/sim.test.ts`.
 
+### 2.10 Sleepy baskets (2026-12-22; levels 41 to 60)
+
+A basket may have a `nap`: it cannot be tapped until that many baskets have been sent out, from any lane. The number on
+its lilac plate (a Z beside it) is how many still have to go; it counts down with every tap and at 0 the kittens wake,
+stretch and yawn, and it is a basket like any other.
+
+- **There is always something to tap.** When every front basket sleeps, those with the least left to sleep wake early.
+- A whistle, a spare cushion and a hint work as always. A rewind puts it back to sleep. A peek works on a sleeper too.
+- The facts of 2.7 hold: a sleeper only delays a choice. The solver, the difficulty score and the stars play by the
+  rule, so every level is proven winnable and 3 stars are always possible.
+- In the levels: chapter 3 (41 to 60), one sleeper in the first three, two up to 50, three after. The level tool only
+  keeps a nap where it matters (`napsMatter`: without the naps the level has an easier order). It is a trial, as the
+  review asked: if it is liked, `SLEEPY_CHAPTER` in `campaign.ts` can become a list.
+- The first one a player meets says what it is (a small card, once; the level waits).
+
 ## 3. How the rules are shown (contract between simulation and view)
 
 - **The simulation runs ahead.** A tap is applied to the rules at once and returns the list of bites. The view plays the
@@ -153,7 +168,12 @@ All three keep the level winnable by the facts in 2.7.
 
 **Earning.** Each new star puts one treat in the Treat Jar. A full jar (6 treats) pays one booster, in the cycle Rewind,
 Cushion, Whistle. Each booster is introduced with two free charges (levels 5, 8, 11). Replaying a level only pays for
-stars not earned before. A player can hold at most 9 of each.
+stars not earned before. A player can hold at most 9 of each. Since 2026-12-22 a booster at its most lets the next one
+have its turn, and with all three at their most a full jar gives 3 more treats toward the next friend (section 16); before,
+279 of the 300 the jar pays were thrown away. What a goal or the daily treat puts in the jar shows on the win card too.
+
+**The lesson is free** (2026-12-22): the first use of a booster in the level that teaches it does not count against the
+stars, for as long as that level has not been won.
 
 **Kindness rule.** After three fails in a row on one level, Mama lends a cushion: the next try starts with one extra
 slot at no cost (the win is then worth one star).
@@ -201,7 +221,8 @@ A ghost paw (a soft white paw print with a tap ripple) points; pictograms answer
 | 3 | Buried food, waiting | Both fronts are buried colours. The tapped one waits; its kittens peek and a thought bubble shows their symbol under a crossed-out block. The next tap frees them. |
 | 3 | Peek | Paw holds a basket: its blocks twinkle. |
 | 4 | The tray can fill | Cushions tint from mint to yellow to pink as they fill; at one free cushion they pulse and Mama looks up. |
-| 5, 8, 11 | One booster each | The button pulses, the paw taps it once, the effect plays. Two free charges. |
+| 5, 8, 11 | One booster each | The button pulses and the paw points at it, once there is a use for it: something to take back (two taps made), a crowded tray, a basket that waits (then at that basket). It lets go after the first use, or by itself. Two free charges; the lesson costs no star (section 5). |
+| 41 | Sleepy baskets | A card, once: what the Z and its number mean (section 2.10). |
 
 Tutorial beats can be skipped by acting; they never block input for more than one tap.
 
@@ -284,6 +305,12 @@ Title (diorama with kittens asleep, one button) -> World shelf (10 level medalli
 settings) -> Level -> Win card (stars, treats, next) or Fail card (retry, continue). Settings is a sheet over any
 screen. No other screens.
 
+As built since (2026-12-22): title (Play, Playroom, daily treat, settings), map (a chapter a page), level, Playroom
+(`12_PLAYROOM.md`), album (five worlds and the friends), a picture of it as the turning sculpture. From one to the next a
+cream circle grows from the finger and opens again (`main.ts go`; with reduced motion they change at once). The
+phone's back button always goes one step back: settings to the pause card, a sculpture to its album page, the album to
+the map. A level opens with its picture's name; the win card shows it again, with what is new in the album.
+
 ## 14. Comfort options
 
 | Option | Default | Effect |
@@ -301,3 +328,23 @@ screen. No other screens.
 One JSON document in `localStorage` under `crumbkins.save.v1`, rewritten after every level end, booster use and settings
 change; the previous good copy is kept under `crumbkins.save.v1.bak`. Format in the technical spec, section 4.3.
 A missing or broken save starts a fresh game and never crashes.
+
+## 16. Friends (2026-12-22)
+
+Thirty special kittens come to live in the Playroom, one after another, from level 4 to level 500: something to earn after
+the stickers, pictures and boosters are all had (review, 2026-12-22: nothing new came after level 199).
+
+- **Who.** `src/assets/friends.ts`: each has a name, a few words, a coat of its own (patches, stripes, stars, a rainbow)
+  and its ways in the Playroom: *sleepy*, *zoomy*, *cuddly*, *hungry* or *curious* (it does that more than others).
+- **When.** Every treat ever earned counts (new stars, Mama's goals, daily treats, full jars): friend k comes after 10, 24,
+  38 ... more treats than the one before, at most 99 (`src/game/friends.ts`). With three stars on every level that is at
+  levels 4, 10, 20, 35, 48, 62, 80 and so on to 484; with two stars 24 friends come. The last, Twinkle, comes for
+  level 500 alone. An older save has its treats counted from its stars and goals, so its friends are waiting.
+- **How.** On the map and the win card a bar shows the way to the next one, with its shadow. Then someone is at the
+  door: a dot on the Playroom's button, and in the Playroom a parcel lands on the table, rocks, and two ears look out.
+  A tap: out it leaps, the camera goes to it, its card says hello. Several wait their turn, one at a time.
+- **After.** It is one more kitten in the room (nobody has to leave), always among those there however few are asked for;
+  it can be dressed and named like any other. Friends sleep on the title and round the album's sculptures, and up to
+  six join the party at a win. The album's sixth page has them all; those not met yet are shadows.
+- Nothing a player had is locked by this: every toy, snack and outfit of the Playroom stays free from the start.
+- **Level 500** ends with a card of its own; the title's logo wears a crown from then on.

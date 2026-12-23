@@ -92,6 +92,24 @@ part (what is missing is named), [ ] not built. Second pass the same day finishe
 | 56b | Mama's hint (2026-11-28, docs/02 section 9) | Mama turns her head to the bowl and nods (0.45); the bowl hops three times (0.35, 0.26, 0.18 kitten-cell units, 0.5 s each); the tutorial paw points at it until the next tap. Nothing to win: clip `worry`, a toast, the rewind button breathes | `vox.mama.trill` at 0.3 s | 10 ms | [x] |
 | 57 | Two kittens bonk heads (head-on meetings 4 in 5 since 2026-11-28, owner: "Lots of bonking may happen and that's fine"; spec below) | clip `bonk` on both, 0.3 kitten heights back, dazed, shake, then they pass on each other's right; `fx.bonk` over each head; `fx.heart` between them half the time | `sfx.bonk`, `vox.squeak` 0.08 s later | light, 8 ms | [x] built (kittens walking home or off only; not yet seen) |
 
+## Added 2026-12-22 (the fresh-eyes review; all [x] built and seen on the Motorola, the sounds unheard)
+
+| # | Moment | See | Hear | Feel |
+|---|---|---|---|---|
+| 58 | From one screen to another | a cream circle with a pink paw grows from the finger (0.23 s), the screen changes behind it, it fades (0.3 s). Reduced motion: at once | `ui.tap` | light |
+| 59 | A page of the map or the album | the pictures come in from the side it was turned to, 0.24 s | `ui.tap` | light |
+| 60 | A level opens | a sign with the picture's name over the board, 2.8 s | `sfx.level.start` | - |
+| 61 | The win card | the picture's name; what is new in the album, with its picture; the bar to the next friend fills as the treats land; treats of goals and the daily treat fly too | `sfx.treat` | - |
+| 62 | Sleepy basket (docs/02 section 2.10) | its kittens lie curled up; a lilac plate at its right shoulder, the number under a Z; each basket sent out: the number pops down | - | - |
+| 63 | A tap on a sleeper | it rocks, heads come up a little and sink again, a Z floats up, "7 more baskets, then it wakes" | `vox.yawn` at 0.7 | light |
+| 64 | It wakes | one after another (0.07 s apart, the top ones first) the kittens get up, a lilac sparkle | `vox.yawn`, `vox.chirp` at 0.7 s | 10 ms |
+| 65 | Someone at the door (docs/12) | a parcel lands and rocks, two ears look out | `sfx.basket.land`, two knocks (`sfx.bonk`), `vox.squeak` | knock pattern |
+| 66 | The parcel is tapped | it squashes, a starburst; 0.32 s later the friend leaps out, hops for joy, confetti, the camera comes closer; its card at 1.5 s | `sfx.shimmer`, `sfx.pounce`, `sfx.unlock`, `vox.trill`, `ui.gift`, `vox.purr` | rising pattern |
+| 67 | A friend's treat bar is full at a win | a pink button "Someone's at the door!" shakes on the win card; a dot on the Playroom's button | two knocks | two ticks |
+| 68 | The very last level | the win card opens with a crown: "The very last crumb!", what was done, who is waiting; the title's logo wears the crown from then on | `sfx.unlock`, `sfx.confetti` | - |
+| 69 | Kittens in a level | a full one turns round and curls up as it gets home; out of a run into a wait it skids; it winds up before the next run; on a long wait it washes; 20 s idle: the kitten on top of the basket to tap yawns (row 55 had the sound only) | `vox.yawn` | - |
+| 70 | Title and album | kittens get up, do something, sit a while and lie down again, every change joined; they are the finely modelled ones; friends who moved in sleep there too | as before | - |
+
 ## Head bonk (row 57): the beat
 
 Owner, 2026-11-27: "I'm not seeing them bonk heads at all. They should do it sometimes."

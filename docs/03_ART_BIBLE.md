@@ -65,7 +65,8 @@ one unit is about 5.8 mm. Pictures go up to 40 x 40 cells.
 1. **Kittens stop shrinking.** Kitten height = clamp(1.35 x cell, 0.5, 1.0) units. On the largest pictures the blocks
    get smaller but the kittens do not: they stand almost two blocks tall, which keeps them the stars of the screen.
 2. **Silhouette first.** The swarm model ("bean") is not a shrunken hero: head radius 0.34 instead of 0.30, ears and
-   tail 1.3x, eyes drawn 1.3x larger, no cheeks, muzzle, mouth or whiskers.
+   tail 1.3x, eyes drawn 1.3x larger, no cheeks or muzzle. (Since 2026-12-22 nose, mouth and whiskers fade in where the
+   head is more than about 40 pixels across: the Playroom up close, small pictures.)
 3. **Lighter than its food, darker underneath.** Fur is lighter than the block colour, a soft blob sits under every
    kitten, and the fuzz rim from the back light separates it from what is behind.
 4. **Motion is the cuteness at this size**: squash and stretch up to 50%, bounds of 0.2 body heights, whole-body
@@ -164,9 +165,8 @@ Mesh contract (for a replacement mesh): attributes `position`, `normal`, `aPart`
 ### 5.3 Animation
 
 Each part moves rigidly. A clip is a function `pose(t, pose)` giving one transform per part plus eye and mouth state.
-At start-up all clips are sampled at 30 frames a second into one float texture (28 texels a row: 9 parts x 3 rows of a
-3x4 matrix, plus the face). The vertex shader reads two frames and blends; a second clip can be cross-faded
-(`clipB`, `blend`). Per critter per frame the game sets: position, heading, size, colour, clip, time, fullness.
+At start-up all clips are sampled at 30 frames a second into one half-float texture (28 texels a row: 9 parts x 3 rows
+of a 3x4 matrix, plus the face). The sampler blends two frames; a second clip can be cross-faded (`clipB`, `blend`). Per critter per frame the game sets: position, heading, size, colour, clip, time, fullness.
 
 | Kitten clip | Length | Loop | What happens |
 |---|---|---|---|
@@ -193,6 +193,23 @@ At start-up all clips are sampled at 30 frames a second into one float texture (
 | `snuggle` | 1.0 s | no | settling into the cuddle pile: two sleepy kneads and a yawn (to 0.4 s), then sinks and curls; ends on the first frame of `curl_sleep` |
 | `bonk` | 1.5 s | no | head bonk: forehead squash (0 to 0.07 s), rocked back on the rump with a rolling head and wide eyes (to 1.25 s), a quick shake |
 | `doze` | 3.2 s | yes | asleep in the basket pile: a squashed loaf, eyes shut, chin up; the head sinks to one side, the kitten catches itself (half-lids, an ear flick) and settles again |
+| `dangle` | 2.4 s | yes | held by the scruff: long and limp, front paws curled at the chest, hind legs and tail swinging after the hand, a kick now and then, wide eyes looking down |
+| `purr` | 1.6 s | yes | leaning into a hand, head tilted and turning, eyes shut, paws kneading, the whole kitten humming |
+| `loaf` | 4.2 s | yes | paws tucked away, tail wrapped round, a slow breath, an ear that keeps listening, one long blink |
+| `ear_flick` | 0.70 s | no | two quick flicks of one ear and a small shake of the head |
+| `groom` | 2.9 s | no | sits, a front paw up, four licks, two wipes over the ear and down the face |
+| `yawn` | 1.6 s | no | chin up, mouth wide, eyes squeezed shut, a shiver, two smacks of the lips |
+| `lap` | 0.54 s | yes | head low over a bowl, quick dips, tail up |
+| `startle` | 0.50 s | no | straight up on four stiff legs, tail like a bottle brush, then looking round |
+| `get_up`, `sit_down`, `rise`, `skid`, `dash` | 0.85, 0.36, 0.32, 0.34, 0.20 s | no | between two poses: `12_PLAYROOM.md`, "Between two poses". `get_up` begins on the first frame of `curl_sleep` |
+
+A clip the model does not have is drawn as `idle` and said once in the console; `tests/clips.test.ts` keeps the game
+from asking for one (until 2026-12-22 the Playroom asked for four that did not exist).
+
+**Friends** (2026-12-22): thirty more coats for the same model, colour ids 13 to 42 (`src/assets/friends.ts`): a second
+colour laid on as patches of two kinds, spots, stripes, a fade from the ears to the paws, dipped ears, tail and paws, a
+panda's eyes, two halves, three bands, a rainbow, or little lights that twinkle. The patches go by the kitten, not by its
+place in the drawing order. Their portraits (`public/img/friends.webp`) are rendered by `tools/kitten_sheet.ts portraits`.
 
 Mama (reworked 2026-11-27; the owner: "really stiff and unrealistic"). One breath is 3.5 s and every looping clip of
 hers lasts a whole number of breaths, so any two blend in step on one clock. Under every clip runs the same living
@@ -353,13 +370,13 @@ Soft, squishy, candy-like; CSS only. See `docs/img/ui_kit.jpg`.
 |---|---|---|
 | `sys.look` | shadow map, main pass, blur chain, composite, overlay | section 9 |
 | `sys.blocks` | the picture | 250 / 90 / 90 triangles a block (90 above 800 blocks); LOW drops surface patterns |
-| `sys.kittens.bean`, `sys.kittens.hero`, `sys.mama` | instanced critters | bean 442 / 442 / 216; shells on HIGH only |
+| `sys.kittens.bean`, `sys.kittens.hero`, `sys.mama` | instanced critters; the hero kittens are on the title and in the album | bean 442 / 442 / 226 (LOW: 134 in big pictures, 442 up close in the Playroom); shells on HIGH only |
 | `sys.baskets`, `sys.cushions`, `sys.badges`, `sys.ground` | section 7 | lathe segments 24 / 16 / 12; no weave bump on LOW |
 | `set.world` | the five still lifes | sunbeams off on LOW |
 | `sys.vfx` and the 19 `fx.*` presets | section 10 | particle capacity and counts |
 | `geo.block`, `geo.critter` | geometry builders | - |
 | `pal.flavours`, `pal.ui`, `rig.worlds`, `layout` | colour tables, light rigs, stage layout | - |
-| `clip.kitten` (23), `clip.mama` (8) | clips as code | - |
+| `clip.kitten` (37), `clip.mama` | clips as code | - |
 | `tex.glyphs`, `font.digits`, `icon.symbols`, `icon.ui` | glyph atlas and SVG paths | - |
 | `level.pictures`, `level.data` | 100 hand-drawn pictures; the 500 levels generated from them | - |
 | `audio.sounds`, `audio.music`, `audio.streak` | the audio manifest (audio bible) | - |

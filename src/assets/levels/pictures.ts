@@ -24,6 +24,8 @@ export interface PictureDef {
   /** generator: share of baskets sized blind (default 0.5) */
   hold?: number;
   seed?: number;
+  /** how many of its baskets are sleepy (GDD 2.10) */
+  naps?: number;
 }
 
 export const PICTURES: PictureDef[] = [

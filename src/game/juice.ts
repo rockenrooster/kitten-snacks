@@ -156,7 +156,10 @@ export function juiceWin(c: Pick<JuiceCtx, 'stage' | 'audio' | 'haptics' | 'redu
   stage.mamaSays('slow_blink', 1.0);
   audio.play('sfx.shimmer');
   audio.duck(-9, 0.05, 1.2, 2.2);
+  // (a quick player is in the next level by the time some of this is due: only while this win is still on)
+  const on = () => stage.mode === 'win';
   setTimeout(() => {
+    if (!on()) return;
     audio.play('sfx.win');
     haptics.pulse([30, 60, 30, 60, 60, 120, 90]);
     for (let i = 0; i < 4; i++) audio.play(i % 2 ? 'vox.mew.short' : 'vox.chirp', { delay: 0.2 + i * 0.35 });
@@ -164,6 +167,7 @@ export function juiceWin(c: Pick<JuiceCtx, 'stage' | 'audio' | 'haptics' | 'redu
   if (c.reducedMotion) {
     // the camera cuts in at 2.8 s: a soft cross-fade covers the cut
     setTimeout(() => {
+      if (!on()) return;
       const ui = document.getElementById('ui');
       ui?.classList.remove('xfade');
       void ui?.offsetWidth;
@@ -171,6 +175,7 @@ export function juiceWin(c: Pick<JuiceCtx, 'stage' | 'audio' | 'haptics' | 'redu
     }, 2700);
   }
   setTimeout(() => {
+    if (!on()) return;
     if (c.reducedMotion) {
       stage.fxAt('fx.sparkle', -3, 2, 0, 0xffffff, 3);
       stage.fxAt('fx.sparkle', 3, 2, 0, 0xffffff, 3);
@@ -184,8 +189,8 @@ export function juiceWin(c: Pick<JuiceCtx, 'stage' | 'audio' | 'haptics' | 'redu
   }, 2600);
   // the cuddle pile (docs/09 "Cuddle pile"): one yawn as the first kittens curl up, then the heap purrs
   if (!c.reducedMotion) {
-    setTimeout(() => stage.mode === 'win' && audio.play('vox.yawn'), 3600);
-    setTimeout(() => stage.mode === 'win' && audio.play('vox.purr'), 4300);
+    setTimeout(() => on() && audio.play('vox.yawn'), 3600);
+    setTimeout(() => on() && audio.play('vox.purr'), 4300);
   }
 }
 

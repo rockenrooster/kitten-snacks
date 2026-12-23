@@ -163,10 +163,13 @@ export function streakToday(s: Save, day: number): number {
   return d.last === day || d.last === day - 1 ? d.streak : 0;
 }
 
-/** Today's treat won: true the first time today (the streak goes on, or starts again). */
+/**
+ * The treat of `day` won: true the first time (the streak goes on, or starts again). `day` is the day it was begun: one
+ * finished after midnight still counts for its own day, and the new day's treat is there to win as well.
+ */
 export function winDaily(s: Save, day: number): boolean {
   const d = dailyState(s);
-  if (d.last === day) return false;
+  if (d.last >= day) return false;
   s.daily = { last: day, streak: d.last === day - 1 ? d.streak + 1 : 1 };
   return true;
 }

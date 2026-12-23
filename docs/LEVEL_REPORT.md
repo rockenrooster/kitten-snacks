@@ -9,7 +9,7 @@ Written by `npm run levels`. Do not edit by hand.
 |---|---|---|---|---|---|---|---|
 | 1 | Sunny Bakery | 1-20 | 7x7 to 18x20 | 2 to 8 | 45 to 281 | 6 to 23 | 0 to 30 |
 | 2 | Orchard Picnic | 21-40 | 14x15 to 22x24 | 4 to 8 | 113 to 396 | 13 to 24 | 0 to 32 |
-| 3 | Rainy Tea Room | 41-60 | 14x12 to 22x26 | 4 to 8 | 122 to 345 | 12 to 22 | 0 to 36 |
+| 3 | Rainy Tea Room | 41-60 | 14x12 to 22x26 | 4 to 8 | 122 to 345 | 14 to 22 | 0 to 39 |
 | 4 | Starlight Sweet Shop | 61-80 | 13x16 to 26x30 | 5 to 8 | 136 to 520 | 13 to 24 | 7 to 41 |
 | 5 | Snowy Cocoa Cabin | 81-100 | 15x15 to 24x28 | 4 to 8 | 135 to 470 | 13 to 22 | 6 to 45 |
 | 6 | Sunny Bakery | 101-120 | 24x12 to 34x34 | 5 to 9 | 284 to 1152 | 19 to 28 | 12 to 45 |
@@ -87,26 +87,26 @@ Written by `npm run levels`. Do not edit by hand.
 
 | # | Picture | Grid | Blocks | Colours | Cushions | Lanes | Baskets | Target | Score | Band | Random wins | Careful wins | Par | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 41 | Shortbread | 14x14 | 163 | 4 | 5 | 3 | 16 | 3 | 0 | breezy | 98% | 100% | 0 |  |
-| 42 | Madeleine | 16x12 | 140 | 4 | 5 | 3 | 14 | 14 | 17 | easy | 69% | 98% | 2 |  |
-| 43 | Tea cup | 16x13 | 146 | 5 | 5 | 3 | 14 | 15 | 15 | easy | 76% | 87% | 1 |  |
-| 44 | Scone with jam | 14x12 | 122 | 5 | 5 | 3 | 12 | 15 | 19 | easy | 60% | 88% | 1 |  |
-| 45 | Milk jug | 14x17 | 187 | 4 | 5 | 4 | 17 | 24 | 25 | easy | 45% | 82% | 1 |  |
-| 46 | Caramel flan | 16x14 | 174 | 5 | 5 | 3 | 15 | 11 | 6 | breezy | 95% | 100% | 1 |  |
-| 47 | Teapot | 20x16 | 184 | 5 | 5 | 4 | 16 | 17 | 13 | easy | 67% | 96% | 1 |  |
-| 48 | Honey pot | 16x17 | 175 | 5 | 5 | 3 | 15 | 18 | 19 | easy | 51% | 92% | 1 |  |
-| 49 | Tea sandwich | 18x14 | 153 | 5 | 5 | 3 | 14 | 19 | 16 | easy | 49% | 99% | 1 |  |
-| 50 | Tiramisu | 18x15 | 226 | 7 | 5 | 4 | 21 | 27 | 27 | easy | 43% | 88% | 2 |  |
-| 51 | Jam jar | 14x17 | 204 | 6 | 5 | 4 | 18 | 14 | 12 | easy | 50% | 96% | 0 |  |
-| 52 | Victoria sponge | 20x16 | 270 | 6 | 5 | 4 | 19 | 21 | 24 | easy | 51% | 80% | 1 |  |
-| 53 | Cream puff | 16x14 | 186 | 6 | 5 | 4 | 18 | 21 | 18 | easy | 60% | 89% | 1 |  |
-| 54 | Lemon tart | 18x18 | 256 | 6 | 5 | 4 | 21 | 22 | 21 | easy | 30% | 99% | 1 |  |
-| 55 | Latte heart | 17x17 | 221 | 5 | 5 | 4 | 17 | 31 | 31 | medium | 32% | 77% | 1 |  |
-| 56 | Cookie tin | 20x16 | 308 | 7 | 5 | 4 | 21 | 18 | 14 | easy | 55% | 100% | 1 |  |
-| 57 | Checker cake | 16x16 | 244 | 5 | 5 | 4 | 17 | 24 | 29 | easy | 42% | 73% | 1 |  |
-| 58 | Trifle | 16x20 | 262 | 7 | 5 | 4 | 17 | 25 | 27 | easy | 45% | 77% | 1 |  |
-| 59 | Tea stand | 22x26 | 345 | 8 | 5 | 4 | 22 | 26 | 25 | easy | 29% | 91% | 1 |  |
-| 60 | Kitten teapot | 24x22 | 334 | 7 | 5 | 4 | 21 | 40 | 36 | medium | 22% | 73% | 1 |  |
+| 41 | Shortbread | 14x14 | 163 | 4 | 5 | 3 | 16 | 3 | 0 | breezy | 98% | 100% | 0 | 1 sleepy |
+| 42 | Madeleine | 16x12 | 140 | 4 | 5 | 3 | 14 | 14 | 17 | easy | 69% | 98% | 2 | 1 sleepy |
+| 43 | Tea cup | 16x13 | 146 | 5 | 5 | 3 | 14 | 15 | 19 | easy | 65% | 95% | 2 | 1 sleepy |
+| 44 | Scone with jam | 14x12 | 122 | 5 | 5 | 3 | 14 | 15 | 17 | easy | 70% | 97% | 2 | 2 sleepy |
+| 45 | Milk jug | 14x17 | 187 | 4 | 5 | 4 | 16 | 24 | 27 | easy | 36% | 82% | 1 | 2 sleepy |
+| 46 | Caramel flan | 16x14 | 174 | 5 | 5 | 3 | 16 | 11 | 6 | breezy | 92% | 100% | 1 | 2 sleepy |
+| 47 | Teapot | 20x16 | 184 | 5 | 5 | 4 | 18 | 17 | 22 | easy | 52% | 85% | 1 | 2 sleepy |
+| 48 | Honey pot | 16x17 | 175 | 5 | 5 | 3 | 18 | 18 | 21 | easy | 60% | 83% | 1 | 2 sleepy |
+| 49 | Tea sandwich | 18x14 | 153 | 5 | 5 | 3 | 14 | 19 | 21 | easy | 53% | 96% | 2 | 2 sleepy |
+| 50 | Tiramisu | 18x15 | 226 | 7 | 5 | 4 | 21 | 27 | 29 | easy | 55% | 78% | 2 | 2 sleepy |
+| 51 | Jam jar | 14x17 | 204 | 6 | 5 | 4 | 17 | 14 | 12 | easy | 65% | 100% | 1 | 3 sleepy |
+| 52 | Victoria sponge | 20x16 | 270 | 6 | 5 | 4 | 19 | 21 | 19 | easy | 52% | 92% | 1 | 3 sleepy |
+| 53 | Cream puff | 16x14 | 186 | 6 | 5 | 4 | 17 | 21 | 21 | easy | 53% | 86% | 1 | 3 sleepy |
+| 54 | Lemon tart | 18x18 | 256 | 6 | 5 | 4 | 21 | 22 | 27 | easy | 49% | 73% | 1 | 3 sleepy |
+| 55 | Latte heart | 17x17 | 221 | 5 | 5 | 4 | 16 | 31 | 31 | medium | 36% | 97% | 3 | 3 sleepy |
+| 56 | Cookie tin | 20x16 | 308 | 7 | 5 | 4 | 21 | 18 | 17 | easy | 61% | 80% | 0 | 3 sleepy |
+| 57 | Checker cake | 16x16 | 244 | 5 | 5 | 4 | 20 | 24 | 22 | easy | 51% | 83% | 1 | 3 sleepy |
+| 58 | Trifle | 16x20 | 262 | 7 | 5 | 4 | 20 | 25 | 20 | easy | 54% | 88% | 1 | 3 sleepy |
+| 59 | Tea stand | 22x26 | 345 | 8 | 5 | 4 | 22 | 26 | 22 | easy | 50% | 96% | 2 | 3 sleepy |
+| 60 | Kitten teapot | 24x22 | 334 | 7 | 5 | 4 | 21 | 40 | 39 | medium | 32% | 70% | 2 | 3 sleepy |
 
 ## Chapter 4 — Starlight Sweet Shop
 

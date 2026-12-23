@@ -52,8 +52,8 @@ export interface Celebrant {
   Dw: number;
   D: number;
   L: number;
-  /** what it wears (your kittens in the levels: dress * 8 + tint of its Playroom kitten) */
-  dress?: number;
+  /** which Playroom kitten it is (your kittens in the levels: what it wears, its markings), -1 none */
+  slot?: number;
   /** its way in to its place on the rings (gather.ts; a bowl kitten's from the foot of its bowl's wall) */
   run?: Run;
 }

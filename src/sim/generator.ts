@@ -125,6 +125,41 @@ export function toLevel(id: string, pic: Picture, lanes: Basket[][], slots: numb
   return { id, w: pic.w, h: pic.h, cells: Array.from(pic.cells), lanes, slots };
 }
 
+// ---- sleepy baskets ---------------------------------------------------------------------------
+
+/**
+ * Makes `count` baskets of a level sleepy (GDD 2.10) so that the given winning order still plays. Each is one the order
+ * taps after it could first be reached, and it wakes one tap before that turn at the latest: it really holds its lane
+ * back for a while, and the player sees its number go down. Never the first basket of a lane, never two in one lane
+ * next to each other. Fewer when the level has no room for them.
+ */
+export function addNaps(level: LevelDef, solution: number[], count: number, rng: Rng): LevelDef {
+  const turn = level.lanes.map((l) => l.map(() => 0));
+  const head = level.lanes.map(() => 0);
+  solution.forEach((lane, t) => (turn[lane][head[lane]++] = t));
+  const lanes: Basket[][] = level.lanes.map((l) => l.map((b) => ({ color: b.color, cap: b.cap })));
+  const spots: { lane: number; i: number }[] = [];
+  // it can be at the front from tap i on (the ones before it gone); sleepy only pays when its turn comes later
+  lanes.forEach((l, lane) => l.forEach((_, i) => { if (i > 0 && turn[lane][i] >= i + 2) spots.push({ lane, i }); }));
+  let left = count;
+  while (left > 0 && spots.length) {
+    const [s] = spots.splice(randInt(rng, spots.length), 1);
+    const l = lanes[s.lane];
+    if (l[s.i - 1]?.nap || l[s.i + 1]?.nap) continue;
+    const t = turn[s.lane][s.i];
+    // wakes at its turn or the tap before, and always later than it could come to the front
+    l[s.i].nap = Math.max(s.i + 1, t - randInt(rng, 2));
+    left--;
+  }
+  return { ...level, lanes };
+}
+
+/** Does every sleepy basket really sleep for a while at the front, and wake with a few baskets still to come? */
+export function napsMatter(level: LevelDef): boolean {
+  const total = level.lanes.reduce((n, l) => n + l.length, 0);
+  return level.lanes.every((l) => l.every((b, i) => !b.nap || (i > 0 && b.nap > i && b.nap <= total - 3 && !l[i - 1].nap)));
+}
+
 // ---- tuning -----------------------------------------------------------------------------------
 
 function mutate(lanes: Basket[][], rng: Rng): Basket[][] {

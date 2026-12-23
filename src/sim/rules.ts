@@ -13,6 +13,8 @@ export interface Basket {
   color: number;
   /** blocks this basket's kittens will eat */
   cap: number;
+  /** a sleepy basket (GDD 2.10): it can be tapped only once this many baskets have been tapped in the level */
+  nap?: number;
 }
 
 export interface LevelDef {
@@ -240,8 +242,24 @@ export function frontBasket(s: State, lane: number): Basket | undefined {
   return s.geo.lanes[lane]?.[s.head[lane]];
 }
 
+/**
+ * Sleepy baskets (GDD 2.10): how many more baskets must be tapped before the front basket of a lane wakes; 0 = awake.
+ * There is always something to tap: when every front basket sleeps, the ones with the least left to sleep wake.
+ */
+export function napLeft(s: State, lane: number): number {
+  const b = frontBasket(s, lane);
+  if (!b || !b.nap || b.nap <= s.taps) return 0;
+  let least = Infinity;
+  for (let i = 0; i < s.head.length; i++) {
+    const f = frontBasket(s, i);
+    if (f) least = Math.min(least, Math.max(0, (f.nap ?? 0) - s.taps));
+  }
+  const left = b.nap - s.taps;
+  return left === least ? 0 : left;
+}
+
 export function canTap(s: State, lane: number): boolean {
-  return s.blocks > 0 && frontBasket(s, lane) !== undefined && s.slots.includes(null);
+  return s.blocks > 0 && frontBasket(s, lane) !== undefined && s.slots.includes(null) && napLeft(s, lane) === 0;
 }
 
 export function status(s: State): Status {
@@ -362,7 +380,10 @@ export function whistle(s: State, slot: number, out?: Bite[]): Status {
 
 // ---- identity ---------------------------------------------------------------------------------
 
-/** 53-bit hash of everything that decides the future: blocks, lane fronts, waiting baskets in order. */
+/**
+ * 53-bit hash of everything that decides the future: blocks, lane fronts, waiting baskets in order. (How many baskets
+ * have been tapped, which the sleepy ones wait for, is the sum of the lane fronts.)
+ */
 export function hashState(s: State): number {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -404,6 +425,7 @@ export function validateLevel(level: LevelDef): string[] {
       if (!(b.color >= 1 && b.color <= MAX_COLORS)) errs.push(`bad basket colour ${b.color}`);
       else if (!(b.cap >= 1) || !Number.isInteger(b.cap)) errs.push(`bad basket cap ${b.cap}`);
       else caps[b.color] += b.cap;
+      if (b.nap !== undefined && !(Number.isInteger(b.nap) && b.nap >= 1)) errs.push(`bad nap ${b.nap}`);
     }
   }
   for (let c = 1; c <= MAX_COLORS; c++) {

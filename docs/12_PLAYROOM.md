@@ -117,3 +117,39 @@ texture (critters.ts), so it nods, hops and sleeps with it; one draw per kind, o
   step round the sleepers; one that stops getting nearer for 0.6 s hops over the others (a little overlap is fine),
   so every kitten lies in its own spot (300: all asleep in about 5.5 s).
 - Naming kittens, photos, four more things to wear.
+
+## Friends, and animations that join up (2026-12-22)
+
+- **Friends** (`02_GAME_DESIGN.md` section 16): special kittens with a coat, a name and ways of their own; friend k is
+  always kitten `POOL + k` of the room. They are the first in and the last out as the count changes. Its ways change the
+  odds in `Room.decide`: *sleepy* 30% sleep instead of 8, half as long again; *zoomy* 30% a dash round the table for
+  nothing at all; *cuddly* looks for company twice as far and mostly cuddles, purrs twice as long; *hungry* comes for
+  every snack, short breaks, often at the milk; *curious* walks up to toys and looks at them, twice as often in a basket.
+- **Someone at the door** (`Room.knock`, `openDoor`; `main.ts doorCheck`): 1.6 s into a visit, when nobody naps and no
+  card is open, a parcel (the cardboard box at 0.8) lands at the front of the table: knock, knock, a squeak, "Someone's
+  at the door!". It rocks every 1.7 s, and between that the friend looks over its rim. A tap on it, whatever is in the
+  hand: the box squashes, 0.32 s later the friend leaps out (1.5 kitten heights high), hops for joy facing the player;
+  confetti, the camera eases in (2.1x), and 1.5 s later its card. The next one knocks 1.2 s after the card is closed.
+- **Between two poses** (`kittenClips.ts transitionClip`, `src/game/pose.ts`; the title's and the album's kittens too):
+  a clip joins them that begins as the one ends and ends as the other begins. The kitten stays where it is meanwhile.
+
+  | From | To | Clip | Seconds |
+  |---|---|---|---|
+  | asleep (`curl_sleep`) | anything | `get_up`: head, front, rump in the air, a shake | 0.85 |
+  | anything | asleep | `snuggle`: turns round, sinks, curls up | 1.0 |
+  | on its feet, running | `loaf`, `doze`, `full_sit`, `peek_knead` | `sit_down` | 0.36 |
+  | these | on its feet, running | `rise` | 0.32 |
+  | a real run (5 kitten heights a second and more) | standing | `skid`: braced, it slides on about a third of its length | 0.34 |
+  | standing | zoomies, a chase, off to a snack | `dash`: back on its haunches first | 0.2 |
+
+  Not at the food, in the air or in the hand: there everything happens at once. Asked for something else on the way, it
+  finishes when it is past the middle, else turns back.
+- **New clips**: `dangle` (held: long, limp, swinging, a kick now and then), `purr` (after a pet), `loaf`, `ear_flick`,
+  `groom` (licks a paw, wipes its ear), `yawn`, `lap` (at the milk), `startle` (a snack lands beside it, or someone
+  pounces out of the box). `node tools/kitten_sheet.ts clips dangle,purr 8 out.png` draws any of them without a phone.
+- A kitten whose place at a snack is taken by one that does not move eats from where it stands (within half its length)
+  or, after 1.5 s, looks for another block: it used to push at the other for up to 8 s. Pushed by several at once it
+  moves no faster than it runs.
+- **Mama** is awake here and on the title: she looks at what the finger does, a tap on her is a slow blink or a purr, she
+  nods when a snack is finished, sleeps through nap time and stretches when it is over.
+- Settings are in the room too (under the way back).

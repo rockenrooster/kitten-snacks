@@ -20,11 +20,13 @@ import { ASSETS } from '../assets/registry.ts';
 import type { Controller } from './controller.ts';
 import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type Director, KITTEN_RADIUS, KITTEN_SPACING, type Seg, type VBasket, type VKitten, WALL_BAND, WALL_FOOT, hopAhead, hopAheadAt, wallCross, wallJump, wallOut } from './director.ts';
 import { alongPath, pathLength } from './paths.ts';
-import { type SeatLike, settleHeights } from './basketpile.ts';
+import { type SeatLike, hyp, settleHeights } from './basketpile.ts';
 import { type Celebrant, WALK, WALK_FROM, ZOOM_DUR, ZOOM_EASE, ZOOM_END, angleTo, celebrant, enterTime, hungarian, planPile, windAt, zoomSpin } from './pile.ts';
 import { Gather, type Run, ringSpots } from './gather.ts';
 import type { LevelData } from './levels.ts';
-import { BALL_MOUSE, BOWL_R, LULLABY, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
+import { FRIEND_COLOR, FRIENDS } from '../assets/friends.ts';
+import { BALL_MOUSE, BOWL_R, DOOR_LEAP, LULLABY, POOL, type Pet, ROOM_COLOURS, type Room, TUMMY } from './playroom.ts';
+import { type Posed, clipLength, poseAt, poseStep, poseTo, posed } from './pose.ts';
 
 /** the milk bowls' glazes: pink, mint, sky, butter; then the five worlds' (a set of pictures complete: caramel, apple
  * green, tea blue, candy lilac, cocoa red) */
@@ -33,14 +35,33 @@ import type { Toys } from '../assets/art/toys.ts';
 import { TUNING } from './tuning.ts';
 
 const LANE_ROWS = 4;
-/** Title: what a poked kitten does, in turn (kittens in the big basket do not run zoomies). */
-const POKES: { clip: string; dur: number; sound: string; fx: FxId; color: number; basket: boolean }[] = [
-  { clip: 'pet', dur: 0.9, sound: 'vox.purr', fx: 'fx.heart', color: 0xff7fb0, basket: true },
-  { clip: 'hop_joy', dur: 1.0, sound: 'vox.chirp', fx: 'fx.note', color: 0xffc94d, basket: true },
-  { clip: 'zoomies', dur: 1.4, sound: 'vox.trill', fx: 'fx.pawtrail', color: 0xffffff, basket: false },
-  { clip: 'stretch', dur: 1.8, sound: 'vox.yawn', fx: 'fx.sparkle', color: 0xffffff, basket: true },
-  { clip: 'cuddle', dur: 1.6, sound: 'vox.purr', fx: 'fx.heart', color: 0xff7fb0, basket: true },
+/** One thing a kitten on the title or in the album does, and for how long (seconds). */
+type Step = readonly [clip: string, seconds: number];
+/** A kitten on the title or in the album: its pose, the steps it is on (none: asleep), and the way it faces. */
+interface Actor {
+  p: Posed;
+  steps: readonly Step[];
+  k: number;
+  until: number;
+  yaw: number;
+  /** the time of its walking clip, by the ground it covers (the treat) */
+  walk: number;
+}
+/** Title: what a poked kitten does, in turn (kittens in the big basket do not run zoomies), before it lies down again. */
+const POKES: { steps: Step[]; sound: string; fx: FxId; color: number; basket: boolean }[] = [
+  { steps: [['pet', 0.7], ['purr', 2.0], ['loaf', 2.5]], sound: 'vox.purr', fx: 'fx.heart', color: 0xff7fb0, basket: true },
+  { steps: [['hop_joy', 0.5], ['hop_joy', 0.5], ['look_up', 1.4]], sound: 'vox.chirp', fx: 'fx.note', color: 0xffc94d, basket: true },
+  { steps: [['zoomies', 1.4], ['look_up', 1.0], ['loaf', 2.0]], sound: 'vox.trill', fx: 'fx.pawtrail', color: 0xffffff, basket: false },
+  { steps: [['yawn', 1.6], ['stretch', 0.9], ['loaf', 2.0]], sound: 'vox.yawn', fx: 'fx.sparkle', color: 0xffffff, basket: true },
+  { steps: [['groom', 2.9], ['loaf', 2.5]], sound: 'vox.mew.short', fx: 'fx.sparkle', color: 0xffffff, basket: true },
+  { steps: [['cuddle', 1.6], ['purr', 1.6]], sound: 'vox.purr', fx: 'fx.heart', color: 0xff7fb0, basket: true },
 ];
+/** ... and what one does that wakes by itself */
+const STIRS: Step[][] = [
+  [['look_up', 1.4], ['loaf', 3]], [['yawn', 1.6], ['loaf', 4]], [['stretch', 0.9], ['groom', 2.9], ['loaf', 2.5]], [['peek_knead', 2.4]], [['ear_flick', 0.7], ['loaf', 3.5]],
+];
+/** the title's and the album's kittens, until friends have moved in (setCast) */
+const CAST = [8, 3, 5, 1, 6, 12, 10];
 /** Title: a treat on the floor and the kitten fetching it (times in seconds from at, in order) */
 type Chase = { i: number; tx: number; tz: number; pts: number[]; at: number; wake: number; run: number; eat: number; joy: number; walk: number; spark: number; crumbs: boolean; heart: boolean };
 /** A bowl kitten jumping out to join the win (docs/09 "Bowl kittens join the pile"). */
@@ -288,6 +309,8 @@ export class Stage {
   private purrTo = Infinity;
   private pettedAt = -10;
   private mamaBonkAt = -10;
+  /** it was nap time in the last frame */
+  private mamaNight = false;
   private mamaT = 0;
   private mamaState: CritterState = { x: 0, y: 0, z: 0, yaw: 0, scale: 2.5, color: 12, clip: 'loaf', time: 0 };
   private celebrants: Celebrant[] = [];
@@ -304,14 +327,27 @@ export class Stage {
   private hintLane = -1;
   private hintAt = -10;
   private hintHops = 1;
-  /** the title diorama: a basket of sleeping kittens; `wake` is when the player tapped */
-  titleWake = -10;
-  /** album: slow orbit angle and pets */
+  /** a kitten of this lane's front basket yawns (nobody has played for a while) */
+  private yawnLane = -1;
+  private yawnedAt = -10;
+  /** sleepy baskets in the lanes (docs/02 section 2.10), by lane * 64 + place: baskets it still sleeps through, and when
+   * that last changed, and when it fell asleep or woke */
+  private naps = new Map<number, { left: number; at: number; turnAt: number }>();
+  /** a sleepy basket was tapped: it stirs */
+  private grumble = { lane: -1, at: -10 };
+  /** a sleepy front basket woke (main.ts: a yawn, a chirp) */
+  onWake: ((lane: number) => void) | null = null;
+  /** album: slow orbit angle */
   albumAngle = 0;
-  private pets: { i: number; at: number }[] = [];
-  /** title: what each kitten does because it was poked (or stirred by itself), and how often it was poked */
-  private tAct: { clip: string; at: number; dur: number }[] = [];
+  /** the kittens of the title and the album (what each does: pose.ts), how often each was poked, who they are */
+  private actors: Actor[] = [];
   private tPokes: number[] = [];
+  private cast: { color: number; slot: number }[] = CAST.map((color) => ({ color, slot: -1 }));
+  private spot = { x: 0, z: 0, basket: false };
+  /** friends who join the win's party (places in FRIENDS: main.ts) */
+  guests: number[] = [];
+  /** the finely modelled kittens, for screens that show them large (critters.ts 'hero') */
+  private heroes!: Critters;
   private nextStir = 0;
   /** title: a treat on the floor and the kitten that trots over for it */
   private chase: Chase | null = null;
@@ -434,13 +470,14 @@ export class Stage {
     this.blocks = ASSETS['sys.blocks'](this.look);
     this.ground = ASSETS['sys.ground'](this.look);
     this.beans = ASSETS['sys.kittens.bean'](this.look, 400);
+    this.heroes = ASSETS['sys.kittens.hero'](this.look, 12);
     this.mama = ASSETS['sys.mama'](this.look);
     this.baskets = ASSETS['sys.baskets'](this.look, 64);
     this.cushions = ASSETS['sys.cushions'](this.look);
     this.badges = ASSETS['sys.badges']();
     this.vfx = ASSETS['sys.vfx'](this.look);
     this.toys = ASSETS['sys.toys'](this.look);
-    this.scene.add(this.ground.object3d, this.blocks.object3d, this.beans.object3d, this.mama.object3d, this.baskets.object3d, this.cushions.object3d, this.toys.object3d, this.vfx.object3d);
+    this.scene.add(this.ground.object3d, this.blocks.object3d, this.beans.object3d, this.heroes.object3d, this.mama.object3d, this.baskets.object3d, this.cushions.object3d, this.toys.object3d, this.vfx.object3d);
     this.look.overlay.add(this.badges.object3d);
     this.setWorldId = 0;
     this.applyWorld(this.world);
@@ -449,11 +486,17 @@ export class Stage {
     this.syncPictureFromRules(false);
   }
 
+  /** The graphics context came back: everything three.js keeps is uploaded again by itself, the painted table is not. */
+  contextBack(): void {
+    this.ground.invalidate();
+  }
+
   private disposeSystems(): void {
     this.scene.clear();
     this.blocks.dispose();
     this.ground.dispose();
     this.beans.dispose();
+    this.heroes.dispose();
     this.mama.dispose();
     this.baskets.dispose();
     this.cushions.dispose();
@@ -519,6 +562,7 @@ export class Stage {
     this.ground.setTray(ctrl.slots);
     this.ground.setLanes(level.lanes.length);
     this.kh = kittenHeight(this.blocks.cell);
+    this.beans.size = this.kh < 0.68 ? 'tiny' : 'normal';
     this.fit = basketFit(this.kh);
     this.slide = level.lanes.map(() => (dropIn ? 3 : 0));
     this.heads = ctrl.state.head.slice();
@@ -532,6 +576,8 @@ export class Stage {
     }
     this.levelBlocks = Math.max(1, level.rows.join('').replace(/\./g, '').length);
     this.tagAt = new WeakMap();
+    this.naps.clear();
+    this.yawnLane = this.grumble.lane = -1;
     this.cushionKey.length = 0;
     this.peekLane = -1;
     this.sad = -1;
@@ -700,6 +746,20 @@ export class Stage {
     this.cushionFlash = this.time;
   }
 
+  /** A sleepy basket was tapped: its kittens stir, a Z or two float up, it rocks a little; the lane does not move. */
+  sleepy(lane: number): void {
+    this.grumble.lane = lane;
+    this.grumble.at = this.time;
+    laneToWorld(lane, this.level?.lanes.length ?? 1, 0, v);
+    this.fxAt('fx.zzz', v.x + 0.3, 0.9, v.z - 0.2, 0xffffff, 1.3);
+  }
+
+  /** Nobody has played for a while: a kitten on top of this lane's front basket yawns. */
+  yawn(lane: number): void {
+    this.yawnLane = lane;
+    this.yawnedAt = this.time;
+  }
+
   /** Lanes shuffle forward after a tap (juice 5). */
   laneAdvanced(lane: number): void {
     this.slide[lane] = 1;
@@ -779,17 +839,13 @@ export class Stage {
     return c < 0 ? -1 : c + 12 * ((key * 7 + seat * 3) % 25);
   }
 
-  /** What that kitten wears (dress * 8 + tint; 0: nothing). */
-  private outfit(color: number, key: number, seat: number): number {
-    const s = this.poolSlot(color, key, seat);
-    return s >= 0 ? this.poolDress[s] ?? 0 : 0;
-  }
-
-  /** A level kitten wears what its Playroom kitten wears. */
-  private wear(cs: CritterState, d: number): void {
+  /** A level kitten is its Playroom kitten: it wears what that one wears, and has its markings. */
+  private wear(cs: CritterState, slot: number): void {
+    const d = slot >= 0 ? this.poolDress[slot] ?? 0 : 0;
     cs.dress = d >> 3;
     cs.tint = d & 7;
     cs.grow = 1;
+    cs.seed = slot >= 0 ? slot : undefined;
   }
 
   /**
@@ -799,7 +855,7 @@ export class Stage {
   private nameTag(k: VKitten, b: VBasket, i: number, c: CritterState, bx: number, bz: number): void {
     let at = this.tagAt.get(k);
     if (at === undefined) {
-      if (Math.hypot(c.x - bx, c.z - bz) <= BASKET_WALL) return;
+      if (hyp(c.x - bx, c.z - bz) <= BASKET_WALL) return;
       const e = b.kittens.length;
       const name = this.poolNames[this.poolSlot(b.color, this.basketKey(b), Math.max(e, pileShown(b.cap, this.kh)) - e + i)];
       at = name ? this.time : -1;
@@ -819,8 +875,19 @@ export class Stage {
     this.nameCount++;
   }
 
+  /** Something happens at x (a poke, a snack that lands, a tap on the floor): Mama looks over; asleep, she wakes. */
+  watch(x: number): void {
+    this.actionX = Math.max(-5, Math.min(5, x));
+    this.mamaNotice();
+  }
+
+  /** Mama is about: in a level, on the title and in the Playroom (at nap time she sleeps too). */
+  private get mamaAbout(): boolean {
+    return this.mode === 'play' || this.mode === 'title' || this.mode === 'playroom';
+  }
+
   /** A head bonk: Mama tilts her head at it now and then (not at every one, when they come thick and fast). */
-  private mamaBonk(): void {
+  mamaBonk(): void {
     if (this.time - this.mamaBonkAt < 8 || Math.random() >= 0.65) return;
     this.mamaBonkAt = this.time;
     this.mamaSays(Math.random() < 0.5 ? 'head_tilt' : 'head_tilt2', 0.3, true);
@@ -834,15 +901,15 @@ export class Stage {
     this.vfx.emit('fx.heart', v.setY(v.y - 0.9), { color: 0xff7fb0, scale: 1.4 });
   }
 
-  /** Is the finger on Mama (her body or her head)? Only in play. */
+  /** Is the finger on Mama (her body or her head)? Wherever she is about (until 2026-12-22 only in a level). */
   pickMama(cssX: number, cssY: number, cssW: number, cssH: number): boolean {
-    if (this.mode !== 'play') return false;
+    if (!this.mamaAbout) return false;
     const s = this.mamaState;
     const a = this.project(s.x, s.y + 0.8, s.z, cssW, cssH);
     const r = Math.abs(this.project(s.x + 1.4, s.y + 0.8, s.z, cssW, cssH).x - a.x);
     this.mamaHead(v);
     const h = this.project(v.x, v.y, v.z, cssW, cssH);
-    return Math.hypot(cssX - a.x, cssY - a.y) < r || Math.hypot(cssX - h.x, cssY - h.y) < r * 0.8;
+    return hyp(cssX - a.x, cssY - a.y) < r || hyp(cssX - h.x, cssY - h.y) < r * 0.8;
   }
 
   /** A finger on Mama: a slow blink back and a heart, or she wakes. False while the last one is still showing. */
@@ -850,8 +917,11 @@ export class Stage {
     if (this.time - this.pettedAt < 2.5) return false;
     this.pettedAt = this.time;
     const asleep = this.mamaClip === 'doze' || this.mamaPending === 'doze';
-    this.mamaNotice();
-    if (!asleep) this.mamaSays('slow_blink');
+    // at nap time she only purrs in her sleep
+    if (!(asleep && this.playroom?.napping && this.mode === 'playroom')) this.mamaNotice();
+    // a slow blink, or a purr with her head up against the hand
+    if (!asleep) this.mamaSays(Math.random() < 0.6 ? 'slow_blink' : 'purr');
+    if (this.mamaPending === 'purr') this.purrTo = this.time + 3.2;
     this.mamaHead(v);
     this.vfx.emit('fx.heart', v.setY(v.y - 0.9), { color: 0xff7fb0, scale: 1.4 });
     return true;
@@ -900,6 +970,47 @@ export class Stage {
       cs.timeB = Math.min(u * 0.7, 0.89);
       cs.blend = 0.8 * Math.min(smooth01(u / 0.25), smooth01((1.3 - u) / 0.3));
     }
+  }
+
+  /**
+   * A sleepy basket this frame (place qi of its lane, at x, z): `left` baskets still to go before it wakes. Keeps when
+   * that last changed (its number pops) and when it woke or fell asleep; a front one that wakes sparkles (onWake).
+   */
+  private napRecord(lane: number, qi: number, left: number, front: boolean, x: number, z: number): { left: number; at: number; turnAt: number } {
+    const key = lane * 64 + qi;
+    let r = this.naps.get(key);
+    if (!r) this.naps.set(key, (r = { left, at: -10, turnAt: -10 }));
+    if (r.left === left) return r;
+    if (left > 0 !== r.left > 0) {
+      r.turnAt = this.time;
+      if (left === 0) {
+        this.fxAt('fx.sparkle', x, 1.0, z, 0xd9ceff, 1.2);
+        if (front) this.onWake?.(lane);
+      }
+    }
+    r.left = left;
+    r.at = this.time;
+    return r;
+  }
+
+  /** A kitten of a sleepy basket, u seconds since it woke or fell asleep; `stir` 0..1: it was tapped. False: wide awake. */
+  private napPose(cs: CritterState, asleep: boolean, u: number, stir: number): boolean {
+    if (!asleep && u >= 0.85) return false;
+    cs.eyes = undefined;
+    if (asleep ? u >= 0 && u < 1 : u >= 0) {
+      cs.clip = asleep ? 'snuggle' : 'get_up';
+      cs.time = u;
+      return true;
+    }
+    if (asleep && u < 0) return false; // its turn to lie down comes in a moment
+    cs.clip = 'curl_sleep';
+    if (stir < 1) {
+      // tapped: heads come up a little, and down again
+      cs.clipB = 'get_up';
+      cs.timeB = 0.24;
+      cs.blend = 0.8 * Math.sin(Math.PI * stir);
+    }
+    return true;
   }
 
   // ---- Yarn Rewind (Fable's beat, docs/09_JUICE_CHECKLIST.md "Yarn Rewind") ----------------------------------------
@@ -1079,12 +1190,18 @@ export class Stage {
     // idles while she rests (owner, 2026-11-28: "stiff and lifeless"): something every 2.5 to 5 s once she has been
     // still a moment, weighted, never the same twice running (MAMA_IDLES); while she watches the play, every 4.5 to 8 s
     // (her head comes back for it first)
-    if (resting && !glancing && this.mode === 'play' && intro > 2.8 && t >= this.idleAt && t - this.mamaClipAt > 1.2) {
+    const about = this.mamaAbout;
+    const night = this.mode === 'playroom' && !!this.playroom?.napping;
+    if (resting && !glancing && about && !night && intro > 2.8 && t >= this.idleAt && t - this.mamaClipAt > 1.2) {
       this.idleAt = t + (this.lookBlend < 0.15 ? 2.5 + Math.random() * 2.5 : 4.5 + Math.random() * 3.5);
       this.mamaIdle(t);
     }
     // nobody plays for 15 s: she nods off, a Z rising now and then; the next tap wakes her (mamaNotice)
-    if (resting && !glancing && this.mode === 'play' && intro > 2.8 && t - this.actAt > 15 && t - this.levelAt > 15) this.mamaSays('doze');
+    // (on the title and in the Playroom later; at nap time at once, and she wakes when it is over)
+    const still = this.mode === 'play' ? 15 : 40;
+    if (resting && !glancing && about && intro > 2.8 && ((night && t - this.actAt > 3) || (t - this.actAt > still && t - Math.max(this.levelAt, this.modeAt) > still))) this.mamaSays('doze');
+    if (!night && this.mamaNight && this.mamaClip === 'doze') this.mamaSays('stretch');
+    this.mamaNight = night;
     if (this.mamaClip === 'doze' && t >= this.zzzAt) {
       this.zzzAt = t + 2.6;
       this.mamaHead(v);
@@ -1093,7 +1210,7 @@ export class Stage {
     // a purr for three full baskets lasts a few breaths
     if (t >= this.purrTo) {
       this.purrTo = Infinity;
-      if (this.mode === 'play' && (this.mamaClip === 'purr' || this.mamaPending === 'purr')) this.mamaSays('loaf');
+      if (about && (this.mamaClip === 'purr' || this.mamaPending === 'purr')) this.mamaSays('loaf');
     }
     // her body turns a little toward the action (not far: the jar counter is to her left)
     this.mamaYaw += (MAMA_YAW + Math.max(-0.15, Math.min(0.1, (this.actionX - LAYOUT.mama.x) * 0.025)) - this.mamaYaw) * Math.min(1, dt * 0.8);
@@ -1156,11 +1273,13 @@ export class Stage {
     if (this.badgePop.size > 64) this.badgePop.clear();
   }
 
+  /** The album: a kitten under the finger wakes, purrs, sits a while and goes back to sleep. */
   pet(i: number): void {
-    this.pets.push({ i, at: this.time });
-    if (this.pets.length > 16) this.pets.shift();
-    const [x, z] = this.titleSpot(i, this.mode === 'album' ? 10 : 7);
-    this.fxAt('fx.heart', x, 0.6, z, 0xff7fb0, 1); // juice 53
+    const a = this.actor(i);
+    if (a.p.clip === 'pet' || a.p.clip === 'purr') a.until = Math.max(a.until, this.time + 1.2);
+    else this.act(i, POKES[0].steps);
+    const s = this.titleSpot(i, 10);
+    this.fxAt('fx.heart', s.x, 0.6, s.z, 0xff7fb0, 1); // juice 53
   }
 
   // ---- picking ------------------------------------------------------------------------------------
@@ -1185,7 +1304,7 @@ export class Stage {
       const q = this.ctrl.state.geo.lanes[lane];
       if (this.ctrl.state.head[lane] >= q.length) continue;
       laneToWorld(lane, lanes, 0, v);
-      const d0 = Math.hypot((p.x - v.x) * 0.95, (p.z - v.z - 0.4) * 0.8);
+      const d0 = hyp((p.x - v.x) * 0.95, (p.z - v.z - 0.4) * 0.8);
       if (d0 < 1.3 && d0 < bestD + 0.4) {
         bestD = d0 - 0.4;
         best = { lane, row: 0 };
@@ -1196,7 +1315,7 @@ export class Stage {
       const q = this.ctrl.state.geo.lanes[lane];
       for (let r = 1; r < LANE_ROWS && this.ctrl.state.head[lane] + r < q.length; r++) {
         laneToWorld(lane, lanes, r, v);
-        const d = Math.hypot(p.x - v.x, (p.z - v.z - 0.4) * 0.85);
+        const d = hyp(p.x - v.x, (p.z - v.z - 0.4) * 0.85);
         if (d < bestD) {
           bestD = d;
           best = { lane, row: r };
@@ -1214,7 +1333,7 @@ export class Stage {
     const n = this.ctrl.slots;
     for (let i = 0; i < n; i++) {
       slotToWorld(i, n, v);
-      if (Math.hypot(p.x - v.x, p.z - v.z) < 1.0) return i;
+      if (hyp(p.x - v.x, p.z - v.z) < 1.0) return i;
     }
     return -1;
   }
@@ -1388,7 +1507,7 @@ export class Stage {
       cs.yaw = ps.yaw;
       cs.scale = this.kh;
       cs.color = b.color;
-      this.wear(cs, this.outfit(b.color, this.basketKey(b), i));
+      this.wear(cs, this.poolSlot(b.color, this.basketKey(b), i));
       cs.clip = jam ? 'droop' : this.mode === 'win' ? 'curl_sleep' : pileClip(i, n, e);
       cs.time = jam ? this.time - this.modeAt : this.time + ps.phase + b.id * 0.21;
       cs.full = b.full ? 1 : 0;
@@ -1414,7 +1533,7 @@ export class Stage {
     const homeY = bp.y + this.seat.y * bp.squash;
     s.scale = this.kh;
     s.color = b.color;
-    this.wear(s, this.outfit(b.color, this.basketKey(b), pn - e + i));
+    this.wear(s, this.poolSlot(b.color, this.basketKey(b), pn - e + i));
     s.full = Math.min(1, k.eaten / Math.max(1, k.share));
     s.eyes = undefined;
     s.clipB = undefined;
@@ -1447,9 +1566,22 @@ export class Stage {
       s.y = 0;
       s.yaw = before.k === 'run' ? this.headingOf(before) : Math.PI;
       const waited = t - before.t1;
-      if (next.t0 - before.t1 < 0.7) {
+      const wait = next.t0 - before.t1;
+      if (wait < 0.7) {
         s.clip = 'wiggle';
         s.time = (t * 0.7 + i * 0.1) % 0.36;
+      } else if (before.k === 'run' && waited < 0.34) {
+        // out of a run: it skids to a stop
+        s.clip = 'skid';
+        s.time = waited;
+      } else if (next.k === 'run' && next.t0 - t < 0.2) {
+        // and winds up for the next one
+        s.clip = 'dash';
+        s.time = 0.2 - (next.t0 - t);
+      } else if (wait > 4.2 && (b.id * 5 + i) % 3 === 0 && waited > 0.5 && waited < 3.4) {
+        // a long wait: a quick wash
+        s.clip = 'groom';
+        s.time = waited - 0.5;
       } else {
         const pick = (b.id * 7 + i * 3 + Math.floor(before.t1 * 3)) % 4;
         s.clip = waited < 0.9 && pick === 3 ? 'stretch' : WAIT_CLIPS[pick % 3];
@@ -1469,7 +1601,14 @@ export class Stage {
       s.z = homeZ;
       s.yaw = ps.yaw;
       const waiting = !b.full && t >= b.homeAt;
-      if (b.full && t >= b.homeAt) {
+      // full, and home for good: it turns round, lies down and falls asleep, each one as it comes home
+      const home = b.full && !next ? t - (before ? before.t1 : b.homeAt) : -1;
+      if (home >= 0 && home < 1) {
+        s.clip = 'snuggle';
+        s.time = home;
+        return true;
+      }
+      if (home >= 1) {
         s.clip = 'curl_sleep';
       } else if (waiting && this.mode === 'jam') {
         s.clip = i === this.sad ? 'sad_mew' : 'droop';
@@ -1494,7 +1633,7 @@ export class Stage {
       case 'tumble': {
         const a = (i / b.kittens.length) * Math.PI * 2 + b.id;
         // a tumble inside the basket, never out through its wall
-        const room = BASKET_WALL - KITTEN_RADIUS * this.kh - Math.hypot(this.seat.x, this.seat.z);
+        const room = BASKET_WALL - KITTEN_RADIUS * this.kh - hyp(this.seat.x, this.seat.z);
         const out = Math.sin(Math.PI * u) * Math.min(0.45, Math.max(0.08, room));
         s.x = homeX + Math.cos(a) * out;
         s.z = homeZ + Math.sin(a) * out * 0.7;
@@ -1526,10 +1665,10 @@ export class Stage {
         // setting off from its seat: a jump out over the basket's wall (k by its distance from the basket's centre: 1
         // on its seat, 0 where it lands, wallOut)
         let y = 0;
-        if (u * len < 2.5 && Math.hypot(seg.fx - homeX, seg.fz - homeZ) < 0.6) {
-          const r0 = Math.hypot(this.seat.x, this.seat.z);
+        if (u * len < 2.5 && hyp(seg.fx - homeX, seg.fz - homeZ) < 0.6) {
+          const r0 = hyp(this.seat.x, this.seat.z);
           const span = Math.max(1e-3, wallOut(this.seat.x, this.kh) - r0);
-          const k = 1 - (Math.hypot(s.x - bp.x, s.z - bp.z) - r0) / span;
+          const k = 1 - (hyp(s.x - bp.x, s.z - bp.z) - r0) / span;
           const band = WALL_BAND * this.kh;
           const ka = 1 - (BASKET_WALL + band - r0) / span;
           const kb = 1 - (BASKET_WALL - band - r0) / span;
@@ -1658,8 +1797,8 @@ export class Stage {
   private leapY(seg: Seg, pts: number[]): number {
     if (seg.leap === undefined || this.pt[3] !== seg.leap) return 0;
     const i = seg.leap * 2;
-    const leg = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
-    const v = leg > 1e-6 ? Math.hypot(this.pt[0] - pts[i], this.pt[1] - pts[i + 1]) / leg : 1;
+    const leg = hyp(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
+    const v = leg > 1e-6 ? hyp(this.pt[0] - pts[i], this.pt[1] - pts[i + 1]) / leg : 1;
     // a long leap (Treat Whistle) goes higher: about a quarter of its length
     const top = Math.max(LAYOUT.blockH * this.blocks.cell + 0.5 * this.kh, 0.25 * leg);
     const y = Math.sin(Math.PI * Math.min(1, v)) * top;
@@ -1698,7 +1837,7 @@ export class Stage {
   /** Distance from (x, z) to the nearest block still on the board or basket wall (Infinity when none is near). */
   room(x: number, z: number): number {
     let room = Infinity;
-    for (let w = 0; w < this.wallN; w++) room = Math.min(room, Math.max(0, Math.hypot(x - this.walls[w * 2], z - this.walls[w * 2 + 1]) - BASKET_WALL));
+    for (let w = 0; w < this.wallN; w++) room = Math.min(room, Math.max(0, hyp(x - this.walls[w * 2], z - this.walls[w * 2 + 1]) - BASKET_WALL));
     const lv = this.level;
     if (!lv) return room;
     const c = this.blocks.cell;
@@ -1712,7 +1851,7 @@ export class Stage {
         if (!this.blocks.has(cx + dx, cy + dy)) continue;
         const ex = Math.max(0, Math.abs(gx - (cx + dx)) - 0.5) * c;
         const ez = Math.max(0, Math.abs(gy - (cy + dy)) - 0.5) * c;
-        room = Math.min(room, Math.hypot(ex, ez));
+        room = Math.min(room, hyp(ex, ez));
       }
     }
     return room;
@@ -1767,6 +1906,11 @@ export class Stage {
         if (M[i] <= 0) continue;
         for (let j = i + 1; j < n; j++) {
           if (M[j] <= 0) continue;
+          // (too far apart to matter: most pairs, so this comes first)
+          let dx = X[j] - X[i];
+          let dz = Z[j] - Z[i];
+          let d = dx * dx + dz * dz;
+          if (d >= S * S) continue;
           if (V[i] && V[j]) {
             // two on the move the same way (owner, 2026-11-27: "sometimes the kittens float over each other when running
             // around"): they step apart and run side by side instead of one riding over the other
@@ -1780,10 +1924,7 @@ export class Stage {
             if ((V[i] ? M[j] : M[i]) !== 1) continue;
             wi = V[i] ? 0 : 1;
           }
-          let dx = X[j] - X[i];
-          let dz = Z[j] - Z[i];
-          let d = Math.hypot(dx, dz);
-          if (d >= S) continue;
+          d = Math.sqrt(d);
           // exactly on top of each other: part them in a direction of their own
           let o = S - d;
           if (d < 1e-4) {
@@ -1809,7 +1950,7 @@ export class Stage {
       this.crowdOffs[i] = off;
       let tx = X[i] - c.x;
       let tz = Z[i] - c.z;
-      const m = Math.hypot(tx, tz);
+      const m = hyp(tx, tz);
       if (m > S) {
         tx *= S / m;
         tz *= S / m;
@@ -1829,7 +1970,7 @@ export class Stage {
       off.pf = this.pileFrame;
       let sx = off.x * off.on - off.ax;
       let sz = off.z * off.on - off.az;
-      const sm = Math.hypot(sx, sz);
+      const sm = hyp(sx, sz);
       const cap = SHUFFLE_PACE * this.kh * dt;
       if (sm > cap) {
         sx *= cap / sm;
@@ -1855,11 +1996,11 @@ export class Stage {
       const bi = now - O[i].bonkAt < BONK_HOLD;
       for (let j = i + 1; j < n; j++) {
         if (M[j] <= 0 || (!V[i] && !V[j])) continue;
+        const d = hyp(X[j] - X[i], Z[j] - Z[i]);
+        if (d >= S) continue;
         if (V[i] && V[j] && this.sameWay(C[i].yaw, C[j].yaw)) continue;
         const bj = now - O[j].bonkAt < BONK_HOLD;
         if (bi && bj) continue; // bonking each other
-        const d = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
-        if (d >= S) continue;
         // just bonked: stepping round each other, so no hop unless they are still squarely in the way
         if ((O[i].pass === this.crowdK[j] || O[j].pass === this.crowdK[i]) && d > 0.7 * S && now - Math.max(O[i].bonkAt, O[j].bonkAt) < BONK_HOLD + BONK_PASS) continue;
         // round bodies: the hop rises as the two centres close in (a dome), so they never meet
@@ -1966,7 +2107,7 @@ export class Stage {
       if (M[i] <= 0 || L[i] > 0) continue;
       for (let j = i + 1; j < n; j++) {
         if (M[j] <= 0 || L[j] > 0) continue;
-        if (Math.hypot(X[j] - X[i], Z[j] - Z[i]) < S * 0.7) {
+        if (hyp(X[j] - X[i], Z[j] - Z[i]) < S * 0.7) {
           overlap = true;
           break;
         }
@@ -1986,7 +2127,7 @@ export class Stage {
           if (C[j].y > 0.05 || L[j] > 0) continue;
           // two bonking heads together are meant to touch
           if (now - O[i].bonkAt < BONK_HOLD && now - O[j].bonkAt < BONK_HOLD) continue;
-          const d = Math.hypot(C[j].x - C[i].x, C[j].z - C[i].z);
+          const d = hyp(C[j].x - C[i].x, C[j].z - C[i].z);
           if (d < 0.5 * kh) st.squish++;
           if (d < 0.3 * kh) {
             st.headOn++;
@@ -2043,7 +2184,7 @@ export class Stage {
       }
       let sx = ox - o.bx;
       let sz = oz - o.bz;
-      const sm = Math.hypot(sx, sz);
+      const sm = hyp(sx, sz);
       if (sm > cap) {
         sx *= cap / sm;
         sz *= cap / sm;
@@ -2076,7 +2217,7 @@ export class Stage {
         if (M[j] <= 0 || now - O[j].bonkAt < BONK_HOLD + BONK_PASS) continue;
         const oi = O[i];
         const oj = O[j];
-        const d = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
+        const d = hyp(X[j] - X[i], Z[j] - Z[i]);
         if (d > 1.6 * S) {
           if (oi.plan === K[j]) oi.plan = oj.plan = null;
           continue;
@@ -2222,7 +2363,7 @@ export class Stage {
     if (walking) this.dir!.hold(this.crowdB[a], this.crowdI[a], now, BONK_HOLD);
     const dx = this.crowdX[a] - this.crowdX[b];
     const dz = this.crowdZ[a] - this.crowdZ[b];
-    const d = Math.max(1e-6, Math.hypot(dx, dz));
+    const d = Math.max(1e-6, hyp(dx, dz));
     o.bonkAt = now;
     o.rx = dx / d;
     o.rz = dz / d;
@@ -2244,7 +2385,7 @@ export class Stage {
     // the kittens standing close by look round, eyes wide
     for (let i = 0; i < this.lastCrowd; i++) {
       if (i === a || i === b || this.crowdMove[i]) continue;
-      if (Math.hypot(this.crowdX[i] - c.x, this.crowdZ[i] - c.z) < 2.5 * this.kh) this.crowdOffs[i].wideUntil = this.time + 0.6;
+      if (hyp(this.crowdX[i] - c.x, this.crowdZ[i] - c.z) < 2.5 * this.kh) this.crowdOffs[i].wideUntil = this.time + 0.6;
     }
   }
 
@@ -2282,7 +2423,7 @@ export class Stage {
     const Z = this.crowdZ;
     const dx = X[j] - X[i];
     const dz = Z[j] - Z[i];
-    const d = Math.hypot(dx, dz);
+    const d = hyp(dx, dz);
     if (d >= S) return;
     // square to their mean heading; j goes to the side it is already on (or by number when exactly in line)
     const yaw = Math.atan2(Math.sin(this.crowd[i].yaw) + Math.sin(this.crowd[j].yaw), Math.cos(this.crowd[i].yaw) + Math.cos(this.crowd[j].yaw));
@@ -2359,6 +2500,7 @@ export class Stage {
     this.toys.mouse = false;
     this.toys.boxes = 0;
     this.toys.music = false;
+    let nh = 0;
 
     if (lv && ctrl && dir && (this.mode === 'play' || this.mode === 'win' || this.mode === 'jam')) {
       const lanes = lv.lanes.length;
@@ -2449,7 +2591,7 @@ export class Stage {
           const c = this.crowd[i];
           for (const b of dir.baskets) {
             const p = this.basketPos(b, now, this.bpos);
-            if (!p.on || Math.abs(Math.hypot(c.x - p.x, c.z - p.z) - BASKET_WALL) > KITTEN_RADIUS * this.kh * 0.5) continue;
+            if (!p.on || Math.abs(hyp(c.x - p.x, c.z - p.z) - BASKET_WALL) > KITTEN_RADIUS * this.kh * 0.5) continue;
             rs.over++;
             const dip = p.y + BASKET_RIM - c.y;
             if (dip > 0.02) {
@@ -2489,9 +2631,20 @@ export class Stage {
             const hops = this.hintHops;
             if (this.hintLane === lane && ht < 0.5 * hops) y = Math.abs(Math.sin((ht / 0.5) * Math.PI)) * 0.35 * (1 - Math.floor(ht / 0.5) * 0.25);
           }
+          // a sleepy basket (docs/02 section 2.10): how many more baskets it sleeps through
+          const nap = bk.nap ? (r === 0 ? ctrl.napLeft(lane) : Math.max(0, bk.nap - ctrl.state.taps)) : 0;
+          const rec = bk.nap ? this.napRecord(lane, head + r, nap, r === 0, x, v.z) : null;
+          const turned = rec ? this.time - rec.turnAt : 0;
+          const stir = nap > 0 && r === 0 && this.grumble.lane === lane ? (this.time - this.grumble.at) / 0.9 : 1;
+          if (stir < 1) x += Math.sin(stir * 14) * 0.05 * (1 - stir);
           this.baskets.set(nb++, x, y, v.z, bk.color, squash);
           const peeked = r === 0 && lane === this.peekLane;
           this.badges.basket(x, y + 0.5, v.z + 0.95, bk.cap, bk.color, 0.44, r < LANE_ROWS ? 1 : 0.5, peeked ? (this.peekWait ? 'hourglass' : 'tick') : undefined);
+          if (nap > 0 && rec) {
+            const pu = (this.time - rec.at) / 0.25;
+            // (at its right shoulder: over the middle it hid the number of the basket in front of it)
+            this.badges.nap(x + 0.84, y + 0.95, v.z - 0.12, nap, 0.42 * (1 + (pu >= 0 && pu < 1 ? 0.35 * Math.sin(Math.PI * pu) : 0) + (stir < 1 ? 0.2 * Math.sin(Math.PI * stir) : 0)), r < LANE_ROWS ? 1 : 0.5);
+          }
           // the whole pile (Fable: dozers below, the ones that sit up on top); all of it goes out once tapped (a peek
           // turns them all round)
           const n = pileShown(bk.cap, this.kh);
@@ -2506,9 +2659,9 @@ export class Stage {
             cs.yaw = peeked && k >= n - eaters ? Math.PI : ps.yaw;
             cs.scale = this.kh;
             cs.color = bk.color;
-            this.wear(cs, this.outfit(bk.color, lane * 64 + head + r, k));
+            this.wear(cs, this.poolSlot(bk.color, lane * 64 + head + r, k));
             // a new chapter: the kittens wave (hop) from their baskets while the camera glides in (juice 51)
-            const waving = this.time - this.introAt < 2.2;
+            const waving = nap === 0 && this.time - this.introAt < 2.2;
             cs.clip = this.mode === 'win' || waving ? 'hop_joy' : peeked && k >= n - eaters ? 'idle' : pileClip(k, n, awake);
             cs.time = this.time + ps.phase + (head + r) * 0.21 + lane * 0.5;
             if (waving) cs.time = (cs.time % 0.5);
@@ -2517,7 +2670,15 @@ export class Stage {
             cs.eyes = (cs.time * 0.71 + k * 1.3) % 3.7 < 0.13 ? 2 : undefined;
             cs.blend = 0;
             cs.clipB = undefined;
-            if (this.mode === 'play' && !waving && !(peeked && k >= n - eaters)) this.stir(cs, k * 3 + lane * 17 + (head + r) * 5);
+            if (rec && this.mode !== 'win' && this.napPose(cs, nap > 0, turned - (nap > 0 ? 0.05 : 0.07) * (n - 1 - k), stir)) {
+              // asleep, falling asleep or waking up
+            } else if (r === 0 && lane === this.yawnLane && k === n - 1 && this.time - this.yawnedAt < 1.6) {
+              // nobody has played for a while: the one on top yawns
+              cs.clip = 'yawn';
+              cs.time = this.time - this.yawnedAt;
+              cs.yaw = 0;
+              cs.eyes = undefined;
+            } else if (this.mode === 'play' && !waving && !(peeked && k >= n - eaters)) this.stir(cs, k * 3 + lane * 17 + (head + r) * 5);
             this.beans.set(nk++, cs);
           }
         }
@@ -2534,6 +2695,7 @@ export class Stage {
       // ---- the win: zoomies, then a cuddle pile ----
       if (this.mode === 'win') nk = this.celebrate(nk);
       this.cs.dress = 0;
+      this.cs.seed = undefined;
     } else if (this.mode === 'playroom' && this.playroom) {
       nk = this.roomScene(nk);
       // the room's baskets: a bounce when one lands, a little one when a kitten lands in it
@@ -2546,6 +2708,36 @@ export class Stage {
         // a cardboard box (docs/13 phase 3): drops in with a pop, a wobble when a kitten lands in it
         if (b.box) this.toys.setBox(nx++, b.x, b.z, 0, squash, backOut(u / 0.3));
         else this.baskets.set(nb++, b.x, 0, b.z, b.color, squash);
+      }
+      // someone at the door: a parcel that rocks now and then, two eyes over its rim; tapped, it jumps and someone leaps out
+      const door = this.playroom.door;
+      if (door) {
+        const u = rt - door.at;
+        const o = rt - door.openAt;
+        const beat = u % 1.7;
+        const rock = o < 0 && beat < 0.55 && !this.reducedMotion ? Math.sin(beat * 23) * 0.12 * (1 - beat / 0.55) : 0;
+        const squash = o >= 0 ? 1 - 0.3 * Math.sin(Math.PI * Math.min(1, o / DOOR_LEAP)) : 1 + (u < 1.5 ? 0.2 * Math.exp(-6 * u) * Math.cos(14 * u) : 0);
+        this.toys.setBox(nx++, door.x, door.z, rock, squash, 0.8 * (door.out ? 1 - smooth01((o - DOOR_LEAP - 0.2) / 0.5) : backOut(u / 0.3)));
+        if (!door.out && nk < this.beans.capacity) {
+          // it ducks, peeks, ducks
+          const cs = this.cs;
+          const peek = Math.min(smooth01((beat - 0.5) / 0.25), smooth01((1.7 - beat) / 0.2));
+          cs.x = door.x;
+          cs.z = door.z;
+          cs.y = -0.52 * this.playroom.kh + (o >= 0 ? -0.1 : 0.34 * this.playroom.kh * peek);
+          cs.yaw = 0;
+          cs.scale = this.playroom.kh * backOut(u / 0.3);
+          cs.color = FRIEND_COLOR + door.k;
+          cs.seed = POOL + door.k;
+          cs.full = 0;
+          cs.eyes = EYES.wide;
+          cs.clip = 'idle';
+          cs.time = this.time;
+          cs.clipB = undefined;
+          cs.blend = 0;
+          this.beans.set(nk++, cs);
+          cs.seed = undefined;
+        }
       }
       this.toys.boxes = nx;
       const m = this.playroom.music;
@@ -2567,8 +2759,11 @@ export class Stage {
       }
     } else if (this.mode === 'title' || this.mode === 'album') {
       if (this.mode === 'title') this.baskets.set(nb++, 0, 0, TITLE_Z, 10, 1 + 0.02 * Math.sin(this.time * 1.3), 2.6);
-      nk = this.titleScene(nk);
+      nh = this.titleScene(dt);
     }
+    this.heroes.object3d.visible = nh > 0;
+    this.heroes.count = nh;
+    if (nh) this.heroes.commit();
     this.baskets.count = nb;
     this.baskets.commit();
     this.cushions.commit();
@@ -2633,6 +2828,8 @@ export class Stage {
       this.camera.updateProjectionMatrix();
     }
 
+    // the table is painted once and only looked up (ground.ts); round the album's sculpture the camera never rests
+    this.ground.update(this.renderer, this.camera, dt, this.mode === 'album');
     this.look.render(this.scene, this.camera, time);
     // a photo: the picture just drawn, small, as a JPEG (no interface on it)
     if (this.shotCb) {
@@ -2696,7 +2893,7 @@ export class Stage {
     // where it is to the nearest point of the circle. Then kittens from the bowls that stay, evenly from the bowls, from
     // the top of each pile down (owner: "any cat still in a bowl can jump out and join the circle and cuddle pile").
     // The rest of the level's kittens run in from the sides, in the level's own colours.
-    const out: { color: number; x: number; z: number; dress: number }[] = [];
+    const out: { color: number; x: number; z: number; slot: number }[] = [];
     const bowls: { b: VBasket; x: number; n: number; seats: { seat: number; k?: VKitten; ki: number; asleep: boolean; land: number }[] }[] = [];
     if (dir) {
       const s = this.cs;
@@ -2717,12 +2914,12 @@ export class Stage {
             home.push({ seat: n - e + ki, k, ki, asleep: false, land: hop.t1 - dir.now });
             return;
           }
-          if (on && Math.hypot(s.x - bx, s.z - this.bpos.z) <= BASKET_WALL) {
+          if (on && hyp(s.x - bx, s.z - this.bpos.z) <= BASKET_WALL) {
             // in or at its basket: one at home in a bowl that stays may jump out and join
             if (this.staysAtWin(b) && this.atHome(k, dir.now)) home.push({ seat: n - e + ki, k, ki, asleep: s.clip === 'curl_sleep', land: 0 });
             return;
           }
-          out.push({ color: b.color, x: s.x, z: s.z, dress: this.outfit(b.color, this.basketKey(b), n - e + ki) });
+          out.push({ color: b.color, x: s.x, z: s.z, slot: this.poolSlot(b.color, this.basketKey(b), n - e + ki) });
           this.joined.add(k);
         });
         if (!on || !this.staysAtWin(b)) continue;
@@ -2770,7 +2967,7 @@ export class Stage {
         if (stay[k] === own) continue;
         const [bx, bz] = stayAt[k];
         const u = Math.max(0, Math.min(1, ((bx - x0) * dx + (bz - z0) * dz) / L2));
-        if (Math.hypot(x0 + dx * u - bx, z0 + dz * u - bz) < BASKET_WALL + 0.4 * kh) return false;
+        if (hyp(x0 + dx * u - bx, z0 + dz * u - bz) < BASKET_WALL + 0.4 * kh) return false;
       }
       return true;
     };
@@ -2779,11 +2976,11 @@ export class Stage {
     const nearest = (x: number, z: number, k: number): number[] => {
       const ids: number[] = [];
       for (let q = 0; q < spots.length; q++) if (!G.taken[q] && !kept.has(q)) ids.push(q);
-      ids.sort((p, q) => Math.hypot(spots[p].x - x, spots[p].z - z) - Math.hypot(spots[q].x - x, spots[q].z - z));
+      ids.sort((p, q) => hyp(spots[p].x - x, spots[p].z - z) - hyp(spots[q].x - x, spots[q].z - z));
       return ids.slice(0, k);
     };
     // (no clear way at all, which is rare: straight in all the same; the nudge in winFlush eases it round the others)
-    const anyway = (q: number, x0: number, z0: number, hold: number, t0: number): Run => ({ spot: q, hold, t0, x0, z0, t1: t0 + Math.hypot(spots[q].x - x0, spots[q].z - z0) / pace });
+    const anyway = (q: number, x0: number, z0: number, hold: number, t0: number): Run => ({ spot: q, hold, t0, x0, z0, t1: t0 + hyp(spots[q].x - x0, spots[q].z - z0) / pace });
     // a kitten still jumping into its bowl as the win begins (it lands, then jumps out with the others): nobody's way
     // in goes where it is on the way in
     if (dir) {
@@ -2817,7 +3014,7 @@ export class Stage {
         for (const q of nearest(cx, cz, out.length * 2)) if (!cand.includes(q)) cand.push(q);
       }
       const pair = hungarian(out.length, cand.length, (k, y) => (spots[cand[y]].x - out[k].x) ** 2 + (spots[cand[y]].z - out[k].z) ** 2);
-      const len = out.map((o, k) => Math.hypot(spots[cand[pair[k]]].x - o.x, spots[cand[pair[k]]].z - o.z));
+      const len = out.map((o, k) => hyp(spots[cand[pair[k]]].x - o.x, spots[cand[pair[k]]].z - o.z));
       for (const k of out.map((_, k) => k).sort((p, q) => len[q] - len[p])) {
         const o = out[k];
         let run = clearOfBowls(o.x, o.z, cand[pair[k]]) ? G.plan(cand[pair[k]], o.x, o.z, 0, 0, 3.0) : null;
@@ -2864,7 +3061,7 @@ export class Stage {
       // where it clears the wall (the end of the jump is low over the table)
       const runTo = (q: number, plan: boolean, until = 2.6, room = 1) => {
         const wu = crossAt(bx, bz, sx, sz, spots[q].x, spots[q].z, rW);
-        const lead = (wu * Math.hypot(spots[q].x - sx, spots[q].z - sz)) / pace;
+        const lead = (wu * hyp(spots[q].x - sx, spots[q].z - sz)) / pace;
         const x0 = sx + (spots[q].x - sx) * wu;
         const z0 = sz + (spots[q].z - sz) * wu;
         const run = !plan ? anyway(q, x0, z0, Infinity, from + lead) : clearOfBowls(x0, z0, q, bw.b) ? G.plan(q, x0, z0, Infinity, from + lead, until, room) : null;
@@ -2921,8 +3118,11 @@ export class Stage {
       // the level's colours, as many of each as its baskets had, well mixed round the rings
       const col = all.length ? all[Math.floor(((i * 0.618034) % 1) * all.length)] : list[i % list.length];
       const sp = spots[run.spot];
-      const c = celebrant(col, sp.a, sp.r, i);
-      c.dress = this.outfit(col, 8192 + i, 0);
+      // friends who live in the Playroom come to the party too, spread among the others
+      const every = Math.max(2, Math.floor(sideRuns.length / Math.max(1, this.guests.length)));
+      const g = i % every === 1 ? this.guests[(i - 1) / every] : undefined;
+      const c = celebrant(g === undefined ? col : FRIEND_COLOR + g, sp.a, sp.r, i);
+      c.slot = g === undefined ? this.poolSlot(col, 8192 + i, 0) : POOL + g;
       c.run = run;
       c.enter = go;
       this.celebrants.push(c);
@@ -2931,7 +3131,7 @@ export class Stage {
       const run = outRuns[k];
       const sp = spots[run.spot];
       const c = celebrant(o.color, sp.a, sp.r, this.celebrants.length);
-      c.dress = o.dress;
+      c.slot = o.slot;
       c.sx = o.x;
       c.sz = o.z;
       c.run = run;
@@ -2942,7 +3142,7 @@ export class Stage {
       const bw = bowls[h.bi];
       const sp = spots[h.run.spot];
       const c = celebrant(bw.b.color, sp.a, sp.r, this.celebrants.length);
-      c.dress = this.outfit(bw.b.color, this.basketKey(bw.b), h.pk.seat);
+      c.slot = this.poolSlot(bw.b.color, this.basketKey(bw.b), h.pk.seat);
       c.run = h.run;
       c.enter = go;
       this.hoppers.set(c, { b: bw.b, seat: h.pk.seat, n: bw.n, go: h.go, pts: h.pts, len: pathLength(h.pts), asleep: h.pk.asleep, jumped: false, k: h.pk.k, ki: h.pk.ki, land: h.pk.land });
@@ -3009,7 +3209,7 @@ export class Stage {
       this.winPart[i] = k && (rm ? t < 2.8 : t < k.go + k.len / (WIN_RUN * TUNING.runPace * kh)) ? 0 : t < enterTime(c) ? (rn && t < rn.t0 && t < rn.hold ? 7 : 2) : t < (rm ? 2.8 : ZE) ? 3 : t < ZE + c.D ? 4 : t < ZE + c.D + WALK ? 5 : 6;
       this.winStill[i] = (this.winPart[i] === 2 && (!rn || t >= rn.t1 || t < rn.t0)) || (this.winPart[i] === 4 && t >= ZE + c.Dw) ? 1 : 0;
       cs.color = c.color;
-      this.wear(cs, c.dress ?? 0);
+      this.wear(cs, c.slot ?? -1);
       cs.scale = kh;
       cs.full = 1;
       cs.eyes = undefined;
@@ -3035,7 +3235,7 @@ export class Stage {
         const x0 = rn ? rn.x0 : px;
         const z0 = rn ? rn.z0 : pz;
         const way = Math.atan2(px - x0, pz - z0);
-        const len = Math.hypot(px - x0, pz - z0);
+        const len = hyp(px - x0, pz - z0);
         if (rn && t < rn.t1) {
           const u = t < rn.t0 ? 0 : (t - rn.t0) / Math.max(1e-6, rn.t1 - rn.t0);
           cs.x = x0 + (px - x0) * u;
@@ -3267,7 +3467,7 @@ export class Stage {
                 const min = P[i] === 6 || P[j] === 6 || P[i] === 1 || P[j] === 1 ? near : S;
                 let dx = X[j] - X[i];
                 let dz = Z[j] - Z[i];
-                let d = Math.hypot(dx, dz);
+                let d = hyp(dx, dz);
                 if (d >= min) continue;
                 if (d < 1e-4) {
                   dx = Math.cos(i * 2.4 + j);
@@ -3299,14 +3499,14 @@ export class Stage {
       let tz = W[i] > 0 ? (Z[i] - c.z) * keep : 0;
       // racing round (in, the zoomies, winding in): gentler, so it never goes faster than a kitten runs
       const cap = SHUFFLE_PACE * kh * dt * (P[i] >= 2 && P[i] <= 4 ? 0.5 : 1);
-      const tm = Math.hypot(tx, tz);
+      const tm = hyp(tx, tz);
       if (tm > S) {
         tx *= S / tm;
         tz *= S / tm;
       }
       let sx = (tx - this.winOX[i]) * a;
       let sz = (tz - this.winOZ[i]) * a;
-      const sm = Math.hypot(sx, sz);
+      const sm = hyp(sx, sz);
       if (sm > cap) {
         sx *= cap / sm;
         sz *= cap / sm;
@@ -3316,7 +3516,7 @@ export class Stage {
       const bz = c.z - this.winBZ[i];
       this.winBX[i] = c.x;
       this.winBZ[i] = c.z;
-      const bm = Math.hypot(bx, bz);
+      const bm = hyp(bx, bz);
       if (bm > 1e-5 && bm < 1) {
         const ahead = (sx * bx + sz * bz) / bm;
         const room = Math.max(0, WIN_TOP * dt - bm);
@@ -3355,7 +3555,7 @@ export class Stage {
       if (dir) {
         for (const b of dir.baskets) {
           if (!this.staysAtWin(b) || !this.basketPos(b, dir.now, this.bpos).on) continue;
-          if (Math.hypot(this.winPX[i] - this.bpos.x, this.winPZ[i] - this.bpos.z) < BASKET_WALL + 0.1 * kh) {
+          if (hyp(this.winPX[i] - this.bpos.x, this.winPZ[i] - this.bpos.z) < BASKET_WALL + 0.1 * kh) {
             const key = names[this.winPart[i]] + ' in a bowl';
             W.set(key, (W.get(key) ?? 0) + 1);
           }
@@ -3363,7 +3563,7 @@ export class Stage {
       }
       for (let j = i + 1; j < m; j++) {
         if (!seen(j)) continue;
-        const d = Math.hypot(this.winPX[j] - this.winPX[i], this.winPZ[j] - this.winPZ[i]);
+        const d = hyp(this.winPX[j] - this.winPX[i], this.winPZ[j] - this.winPZ[i]);
         if (d >= 0.5 * kh) continue;
         const pile = this.winPart[i] === 6 && this.winPart[j] === 6;
         const key = pile ? 'pile' : this.winPart[i] === 0 || this.winPart[j] === 0 ? 'hop' : names[Math.max(this.winPart[i], this.winPart[j])];
@@ -3416,10 +3616,10 @@ export class Stage {
     cs.yaw = this.pt[2];
     // the wall jump of the game (Stage.sampleKitten, 'run'): k by its distance from the bowl's middle, 1 on its seat,
     // 0 at the foot of the wall
-    const r0 = Math.hypot(ps.x, ps.z);
+    const r0 = hyp(ps.x, ps.z);
     const span = Math.max(1e-3, BASKET_WALL + WALL_FOOT * kh - r0);
-    const k = 1 - (Math.hypot(cs.x - bp.x, cs.z - bp.z) - r0) / span;
-    if (k > 0 && d < Math.hypot(h.pts[2] - h.pts[0], h.pts[3] - h.pts[1]) + 1e-6) {
+    const k = 1 - (hyp(cs.x - bp.x, cs.z - bp.z) - r0) / span;
+    if (k > 0 && d < hyp(h.pts[2] - h.pts[0], h.pts[3] - h.pts[1]) + 1e-6) {
       const band = WALL_BAND * kh;
       const ka = 1 - (BASKET_WALL + band - r0) / span;
       const kb = 1 - (BASKET_WALL - band - r0) / span;
@@ -3429,173 +3629,189 @@ export class Stage {
     cs.time = (d / (TUNING.stride * kh)) * (this.beans.clips.scamper?.duration ?? 0.32) + i * 0.13;
   }
 
-  /** Title and album: a basket of sleeping kittens on the board; one wakes when tapped. */
-  private titleScene(nk: number): number {
-    const colours = [8, 3, 5, 1, 6, 12, 10];
-    const n = this.mode === 'album' ? 10 : 7;
-    for (let i = 0; i < n && nk < this.beans.capacity; i++) {
-      const cs = this.cs;
-      const [x, z, inBasket] = this.titleSpot(i, n);
-      cs.x = x;
-      cs.z = z;
-      cs.y = inBasket ? BASKET_FLOOR * 2.6 * 0.8 : 0;
-      cs.yaw = Math.atan2(-cs.x, 4);
-      cs.scale = this.mode === 'album' ? 1.0 : 1.35;
-      cs.color = colours[i % colours.length];
+  /** Who sleeps on the title and in the album: friends who have moved in, the flavours for the rest (main.ts). */
+  setCast(friends: readonly number[]): void {
+    this.cast = CAST.map((color, i) => (i < friends.length ? { color: FRIEND_COLOR + friends[i], slot: POOL + friends[i] } : { color, slot: -1 }));
+  }
+
+  /** Kitten i of the title or the album (asleep until something happens). */
+  private actor(i: number): Actor {
+    let a = this.actors[i];
+    if (!a) {
+      const s = this.titleSpot(i, this.mode === 'album' ? 10 : 7);
+      a = this.actors[i] = { p: posed('curl_sleep', -i * 0.7), steps: [], k: 0, until: Infinity, yaw: Math.atan2(-s.x, 4), walk: 0 };
+    }
+    return a;
+  }
+
+  /** Kitten i does `steps`, one after another (asleep it gets up first), then lies down again. */
+  private act(i: number, steps: readonly Step[]): void {
+    const a = this.actor(i);
+    a.steps = steps;
+    a.k = 0;
+    this.stepOn(a);
+  }
+
+  private stepOn(a: Actor): void {
+    const s = a.steps[a.k];
+    if (!s) a.steps = [];
+    a.until = this.time + poseTo(a.p, s ? s[0] : 'curl_sleep', this.time, a.p.clip === 'zoomies') + (s ? s[1] : Infinity);
+  }
+
+  /** Is kitten i asleep (nothing on, nobody asked it)? */
+  private asleep(i: number): boolean {
+    const a = this.actor(i);
+    return !a.steps.length && !a.p.via && this.chase?.i !== i;
+  }
+
+  /**
+   * Title and album: kittens asleep in a basket and round it; poked, one gets up, does something, sits a while and lies
+   * down again, every change joined (pose.ts). Drawn with the finely modelled kitten: here they are large.
+   */
+  private titleScene(dt: number): number {
+    const album = this.mode === 'album';
+    const n = album ? 10 : 7;
+    const t = this.time;
+    const cs = this.cs;
+    // now and then one wakes by itself
+    if (t > this.nextStir) {
+      this.nextStir = t + 3 + Math.random() * 4;
+      const j = Math.floor(Math.random() * n);
+      if (this.asleep(j)) this.act(j, STIRS[Math.floor(Math.random() * STIRS.length)]);
+    }
+    for (let i = 0; i < n; i++) {
+      const a = this.actor(i);
+      const p = a.p;
+      const s = this.titleSpot(i, n);
+      if (poseStep(p, t) && p.clip === 'curl_sleep') this.fxAt('fx.zzz', s.x, s.basket ? 1.5 : 1.0, s.z, 0xffffff, 1);
+      if (a.steps.length && t >= a.until) {
+        a.k++;
+        this.stepOn(a);
+      }
+      const who = this.cast[i % this.cast.length];
+      cs.x = s.x;
+      cs.z = s.z;
+      cs.y = s.basket ? BASKET_FLOOR * 2.6 * 0.8 : 0;
+      cs.scale = album ? 1.0 : TITLE_KH;
+      cs.color = who.color;
+      cs.seed = who.slot >= 0 ? who.slot : i;
       cs.full = 0.6;
       cs.eyes = undefined;
-      cs.blend = 0;
-      cs.clipB = undefined;
-      cs.clip = 'curl_sleep';
-      cs.time = this.time + i * 0.7;
-      const wake = this.time - this.titleWake;
-      if (this.mode === 'title' && i === 0 && wake < 2.2) {
-        cs.clip = wake < 0.9 ? 'stretch' : 'sad_mew';
-        cs.time = wake < 0.9 ? wake : wake - 0.9;
-        if (wake >= 0.9) cs.clip = 'look_up';
-        cs.yaw = 0;
+      // awake it turns to the player (in the album: to the camera that goes round)
+      let yaw = album ? this.albumAngle : 0;
+      if (this.chase?.i === i) yaw = this.titleChase(this.chase, a, cs);
+      else if (p.clip === 'zoomies' && !p.via) {
+        // a quick little loop round its own spot
+        const ang = Math.min(1, (t - p.clipAt) / 1.4) * Math.PI * 2;
+        cs.x += Math.sin(ang) * 0.38;
+        cs.z += (1 - Math.cos(ang)) * 0.3;
+        yaw = ang + Math.PI / 2;
       }
-      if (this.mode === 'title') this.titleKitten(i, cs);
-      const pet = this.pets.find((p) => p.i === i && this.time - p.at < 0.9);
-      if (pet) {
-        cs.clip = 'pet';
-        cs.time = this.time - pet.at;
+      // lying down, lying there and just getting up it does not turn
+      if (!(p.via === 'snuggle' || (p.via === 'get_up' && t - p.viaAt < 0.45) || (!p.via && p.clip === 'curl_sleep'))) {
+        const d = angleTo(a.yaw, yaw);
+        a.yaw += Math.sign(d) * Math.min(Math.abs(d) * Math.min(1, dt * 10), 10 * dt);
       }
-      this.beans.set(nk++, cs);
+      cs.yaw = a.yaw;
+      const q = poseAt(p, t);
+      cs.clip = q.clip;
+      cs.time = q.clip === 'scamper' || q.clip === 'waddle' ? a.walk : t - q.at;
+      cs.blend = q.blend;
+      cs.clipB = q.blend ? q.clipB : undefined;
+      cs.timeB = q.clipB === 'scamper' || q.clipB === 'waddle' ? a.walk : t - q.atB;
+      this.heroes.set(i, cs);
     }
-    return nk;
+    cs.seed = undefined;
+    return n;
   }
 
-  /** Title: a poked or stirring kitten, or the one fetching the treat (writes over the sleeping pose). */
-  private titleKitten(i: number, cs: CritterState): void {
-    const t = this.time;
-    // now and then a kitten stirs by itself
-    if (i === 0 && t > this.nextStir) {
-      this.nextStir = t + 3 + Math.random() * 4;
-      const j = Math.floor(Math.random() * 7);
-      const a = this.tAct[j];
-      if ((!a || t - a.at > a.dur) && this.chase?.i !== j) this.tAct[j] = { clip: ['stretch', 'look_up', 'peek_knead'][Math.floor(Math.random() * 3)], at: t, dur: 1.8 };
-    }
-    const c = this.chase;
-    if (c && c.i === i) {
-      this.titleChase(c, cs);
-      return;
-    }
-    const a = this.tAct[i];
-    if (!a || t - a.at > a.dur) return;
-    const u = t - a.at;
-    cs.time = u;
-    cs.clip = a.clip;
-    if (a.clip === 'hop_joy') cs.time = u % 0.5;
-    else if (a.clip === 'stretch' && u > 0.9) {
-      cs.clip = 'look_up';
-      cs.time = u - 0.9;
-    } else if (a.clip === 'zoomies') {
-      // a quick little loop round its own spot
-      const ang = (u / a.dur) * Math.PI * 2;
-      cs.x += Math.sin(ang) * 0.38;
-      cs.z += (1 - Math.cos(ang)) * 0.3;
-      cs.yaw = ang + Math.PI / 2;
-      cs.y = 0;
-      return;
-    }
-    cs.yaw = a.clip === 'look_up' || a.clip === 'pet' ? 0 : cs.yaw;
+  /** The kitten after the treat goes over into `clip` (`again`: over and over). */
+  private chaseTo(p: Posed, clip: string, again = false): void {
+    if (p.clip !== clip || (again && this.time - p.clipAt >= clipLength(clip))) poseTo(p, clip, this.time);
   }
 
-  /** The treat chase, sampled at this.time: perk up, trot over (round the basket), pounce, nibble, a happy hop, waddle back. */
-  private titleChase(c: Chase, cs: CritterState): void {
+  /**
+   * The treat on the title, at this.time: up and a hop for joy, over at a trot (round the basket), pounce, nibble, a
+   * happy hop, a waddle back, a sit. Places the kitten in cs; returns the way it faces.
+   */
+  private titleChase(c: Chase, a: Actor, cs: CritterState): number {
     let u = this.time - c.at;
-    const [sx, sz] = [c.pts[c.pts.length - 2], c.pts[c.pts.length - 1]];
-    const face = Math.atan2(c.tx - sx, c.tz - sz);
-    // its sleeping spot and pose (titleScene), for the frame it is back
-    const hx = cs.x;
-    const hz = cs.z;
-    const hyaw = cs.yaw;
+    const p = a.p;
+    const sx = c.pts[c.pts.length - 2];
+    const sz = c.pts[c.pts.length - 1];
     // the treat twinkles until it is eaten
     if (u < c.wake + c.run + 0.26 && this.time > c.spark) {
       c.spark = this.time + 0.3;
       this.fxAt('fx.sparkle', c.tx, 0.15, c.tz, 0xffe08a, 0.7);
     }
     cs.y = 0;
-    if (u < c.wake) {
-      cs.clip = 'hop_joy';
-      cs.time = u;
-      cs.yaw = Math.atan2(c.tx - cs.x, c.tz - cs.z);
-      return;
-    }
+    if (u < c.wake) return Math.atan2(c.tx - cs.x, c.tz - cs.z);
     u -= c.wake;
     if (u < c.run) {
+      this.chaseTo(p, 'scamper');
       alongPath(c.pts, u / c.run, this.pt);
       cs.x = this.pt[0];
       cs.z = this.pt[1];
-      cs.yaw = this.pt[2];
-      cs.clip = 'scamper';
-      cs.time = ((u * TITLE_TROT) / (TUNING.stride * TITLE_KH)) * (this.beans.clips.scamper?.duration ?? 0.32);
-      return;
+      a.walk = ((u * TITLE_TROT) / (TUNING.stride * TITLE_KH)) * clipLength('scamper');
+      return this.pt[2];
     }
     u -= c.run;
-    cs.x = sx;
-    cs.z = sz;
-    cs.yaw = face;
-    if (u < 0.26) {
-      cs.clip = 'pounce';
-      cs.time = u;
-      return;
-    }
-    u -= 0.26;
-    if (u < c.eat) {
-      if (!c.crumbs) {
-        c.crumbs = true;
-        this.fxAt('fx.crumbs', c.tx, 0.1, c.tz, 0xe8b878, 0.8);
+    const face = Math.atan2(c.tx - sx, c.tz - sz);
+    if (u < 0.26 + c.eat + c.joy) {
+      cs.x = sx;
+      cs.z = sz;
+      if (u < 0.26) this.chaseTo(p, 'pounce');
+      else if (u < 0.26 + c.eat) {
+        this.chaseTo(p, 'nibble');
+        if (!c.crumbs) {
+          c.crumbs = true;
+          this.fxAt('fx.crumbs', c.tx, 0.1, c.tz, 0xe8b878, 0.8);
+        }
+      } else {
+        this.chaseTo(p, 'hop_joy', true);
+        cs.full = 0.9;
+        if (!c.heart) {
+          c.heart = true;
+          this.fxAt('fx.heart', sx, 1.1, sz, 0xff7fb0, 1);
+        }
       }
-      cs.clip = 'nibble';
-      cs.time = u;
-      return;
+      return face;
     }
-    u -= c.eat;
-    if (u < c.joy) {
-      if (!c.heart) {
-        c.heart = true;
-        this.fxAt('fx.heart', sx, 1.1, sz, 0xff7fb0, 1);
-      }
-      cs.clip = 'hop_joy';
-      cs.time = u % 0.5;
-      cs.full = 0.9;
-      return;
-    }
-    u -= c.joy;
+    u -= 0.26 + c.eat + c.joy;
+    cs.full = 0.9;
     if (u < c.walk) {
       // the same way back
+      this.chaseTo(p, 'waddle');
       alongPath(c.pts, 1 - u / c.walk, this.pt);
       cs.x = this.pt[0];
       cs.z = this.pt[1];
-      cs.yaw = this.pt[2] + Math.PI;
-      cs.clip = 'waddle';
-      cs.time = ((u * TITLE_WADDLE) / (TUNING.stride * 0.6 * TITLE_KH)) * (this.beans.clips.waddle?.duration ?? 0.6);
-      cs.full = 0.9;
-      return;
+      a.walk = ((u * TITLE_WADDLE) / (TUNING.stride * 0.6 * TITLE_KH)) * clipLength('waddle');
+      return this.pt[2] + Math.PI;
     }
-    // home: drawn on its own spot (it used to be drawn asleep at the treat for this one frame: owner, 2026-11-27,
-    // "they teleport too")
-    cs.x = hx;
-    cs.z = hz;
-    cs.yaw = hyaw;
+    // home, on its own spot: it washes, sits a while and goes back to sleep
     this.chase = null;
+    this.act(c.i, [['groom', 2.9], ['loaf', 2.5]]);
+    return 0;
   }
 
   /** Title: the finger poked kitten i. It reacts (each poke the next reaction); returns the sound to play. */
   pokeTitle(i: number): string {
-    if (this.chase?.i === i) return 'vox.chirp';
-    // mid-zoomies it finishes its loop (cut short, it was back on its spot in a blink)
-    const was = this.tAct[i];
-    if (was && was.clip === 'zoomies' && this.time - was.at < was.dur) return 'vox.chirp';
+    // mid-zoomies, or after the treat, it finishes that first (cut short, it was back on its spot in a blink)
+    if (this.chase?.i === i || this.actor(i).p.clip === 'zoomies') return 'vox.chirp';
     const n = (this.tPokes[i] = (this.tPokes[i] ?? -1) + 1);
     const list = i < 3 ? POKES.filter((p) => p.basket) : POKES;
     const p = list[n % list.length];
-    this.tAct[i] = { clip: p.clip, at: this.time, dur: p.dur };
-    const [x, z] = this.titleSpot(i, 7);
-    this.fxAt(p.fx, x, 1.0, z, p.color, 1);
+    this.act(i, p.steps);
+    const s = this.titleSpot(i, 7);
+    this.fxAt(p.fx, s.x, 1.0, s.z, p.color, 1);
+    this.watch(s.x);
     return p.sound;
+  }
+
+  /** Title: a tap on the basket wakes the kitten in it. */
+  wakeTitle(): void {
+    this.act(0, [['stretch', 0.9], ['look_up', 1.3], ['loaf', 2]]);
+    this.watch(0);
   }
 
   /**
@@ -3609,27 +3825,30 @@ export class Stage {
     if (!p) return null;
     const tx = Math.max(-5, Math.min(5, p.x));
     const tz = Math.max(TITLE_Z - 2.6, Math.min(TITLE_Z + 3.2, p.z));
-    if (Math.hypot(tx, tz - TITLE_Z) < TITLE_BASKET_R + 0.3) return null;
+    if (hyp(tx, tz - TITLE_Z) < TITLE_BASKET_R + 0.3) return null;
     // the nearest kitten round the basket, and where it stands to eat (just short of the treat, on its own side)
     let best = -1;
     let bd = Infinity;
     for (let i = 3; i < 7; i++) {
-      const [x, z] = this.titleSpot(i, 7);
-      const d = Math.hypot(x - tx, z - tz);
-      const a = this.tAct[i];
-      if (d < bd && !(a && this.time - a.at < a.dur && a.clip === 'zoomies')) {
+      const s = this.titleSpot(i, 7);
+      const d = hyp(s.x - tx, s.z - tz);
+      if (d < bd && this.actor(i).p.clip !== 'zoomies') {
         bd = d;
         best = i;
       }
     }
     if (best < 0) return null;
-    const [kx, kz] = this.titleSpot(best, 7);
+    const { x: kx, z: kz } = this.titleSpot(best, 7);
     const reach = 0.55;
     const sx = bd > reach ? tx + ((kx - tx) / bd) * reach : kx;
     const sz = bd > reach ? tz + ((kz - tz) / bd) * reach : kz;
     // round the basket and the other kittens: a waypoint beside anything the straight line would cross
     const obstacles: [number, number, number][] = [[0, TITLE_Z, TITLE_BASKET_R + KITTEN_RADIUS * TITLE_KH]];
-    for (let j = 3; j < 7; j++) if (j !== best) obstacles.push([...this.titleSpot(j, 7).slice(0, 2), 2 * KITTEN_RADIUS * TITLE_KH + 0.1] as [number, number, number]);
+    for (let j = 3; j < 7; j++) {
+      if (j === best) continue;
+      const s = this.titleSpot(j, 7);
+      obstacles.push([s.x, s.z, 2 * KITTEN_RADIUS * TITLE_KH + 0.1]);
+    }
     const pts = [kx, kz, sx, sz];
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
@@ -3642,7 +3861,7 @@ export class Stage {
           const f = Math.max(0, Math.min(1, ((ox - ax) * lx + (oz - az) * lz) / l2));
           const cx = ax + lx * f;
           const cz = az + lz * f;
-          const d = Math.hypot(cx - ox, cz - oz);
+          const d = hyp(cx - ox, cz - oz);
           if (d >= r || f <= 0.02 || f >= 0.98) continue;
           // step round it on the side the line already passes
           let nx = cx - ox;
@@ -3651,7 +3870,7 @@ export class Stage {
             nx = -lz;
             nz = lx;
           }
-          const nl = Math.hypot(nx, nz) || 1;
+          const nl = hyp(nx, nz) || 1;
           pts.splice(i + 2, 0, ox + (nx / nl) * r * 1.2, oz + (nz / nl) * r * 1.2);
           changed = true;
           break;
@@ -3660,12 +3879,17 @@ export class Stage {
       if (!changed) break;
     }
     const len = pathLength(pts);
+    // asleep it gets up first, then a hop for joy
+    const a = this.actor(best);
+    a.steps = [];
+    a.until = Infinity;
+    const wake = poseTo(a.p, 'hop_joy', this.time) + 0.5;
     this.chase = {
-      i: best, tx, tz, pts, at: this.time, wake: 0.5, run: Math.max(0.3, len / TITLE_TROT), eat: 1.2, joy: 1.0,
+      i: best, tx, tz, pts, at: this.time, wake, run: Math.max(0.3, len / TITLE_TROT), eat: 1.2, joy: 1.0,
       walk: Math.max(0.5, len / TITLE_WADDLE), spark: 0, crumbs: false, heart: false,
     };
-    this.tAct[best] = { clip: '', at: -10, dur: 0 };
     this.fxAt('fx.tap', tx, 0.05, tz, 0xffffff, 0.8);
+    this.watch(tx);
     const c = this.chase;
     return { arrive: c.wake + c.run, eaten: c.wake + c.run + 0.26 + c.eat };
   }
@@ -3760,6 +3984,7 @@ export class Stage {
   /** The room's kittens, the yarn ball, the bubbles and the wand's sparkles. */
   private roomScene(nk: number): number {
     const room = this.playroom!;
+    this.beans.size = this.camZoom > 1.7 ? 'close' : 'normal';
     if (room.gridVersion !== this.roomVersion) this.roomPicture();
     const kh = room.kh;
     const scamper = this.beans.clips.scamper?.duration ?? 0.32;
@@ -3784,30 +4009,25 @@ export class Stage {
       if (!p.dress && du < 1) cs.dress = p.dressWas;
       cs.full = Math.min(1, p.tummy / TUMMY);
       cs.eyes = p.eyes >= 0 ? p.eyes : undefined;
-      // a change of clip cross-fades from the one it left (playroom.ts clipTo)
-      const u = p.fade > 0 && p.fromClip ? (room.time - p.fadeAt) / p.fade : 1;
-      if (u < 1) {
-        cs.clip = p.fromClip;
-        cs.time = this.roomClipTime(p, p.fromClip, p.fromAt, scamper, waddle);
-        cs.clipB = p.clip;
-        cs.timeB = this.roomClipTime(p, p.clip, p.clipAt, scamper, waddle);
-        cs.blend = smooth01(u);
-      } else {
-        cs.clip = p.clip;
-        cs.time = this.roomClipTime(p, p.clip, p.clipAt, scamper, waddle);
-        cs.clipB = undefined;
-        cs.blend = 0;
-      }
+      cs.seed = p.slot;
+      // a change of clip cross-fades from the one it left; between two poses plays the clip that joins them (pose.ts)
+      const q = poseAt(p, room.time);
+      cs.clip = q.clip;
+      cs.time = this.roomClipTime(p, q.clip, q.at, scamper, waddle);
+      cs.blend = q.blend;
+      cs.clipB = q.blend ? q.clipB : undefined;
+      if (q.blend) cs.timeB = this.roomClipTime(p, q.clipB, q.atB, scamper, waddle);
       this.beans.set(nk++, cs);
     }
     // the shared state is used for the level's kittens too: nobody else wears anything
+    cs.seed = undefined;
     cs.dress = 0;
     cs.tint = 0;
     cs.grow = 1;
     const b = room.ball;
     if (b && b.kind === BALL_MOUSE) {
       // the wind-up mouse: a waddle while it runs, a hop and a squash when a kitten bats it
-      const sp = Math.hypot(b.vx, b.vz);
+      const sp = hyp(b.vx, b.vz);
       const u = room.time - b.batAt;
       const hop = u < 0.45 ? Math.sin((u / 0.45) * Math.PI) * 0.16 : 0;
       const squash = 1 + (u < 0.8 ? 0.22 * Math.exp(-6 * u) * Math.cos(16 * u) : 0);
@@ -3816,7 +4036,7 @@ export class Stage {
     } else if (b) {
       this.toys.setColor(0xf29bc4);
       const r = 0.17 * backOut((room.time - b.at) / 0.3);
-      const sp = Math.hypot(b.vx, b.vz);
+      const sp = hyp(b.vx, b.vz);
       // it rolls about the axis across its way
       this.toys.setYarn(0, b.x, r, b.z, r, sp > 1e-3 ? b.vz / sp : 1, sp > 1e-3 ? -b.vx / sp : 0, b.spin);
       this.toys.count = 1;
@@ -3844,21 +4064,29 @@ export class Stage {
     if (!p) return -1;
     const n = this.mode === 'album' ? 10 : 7;
     for (let i = 0; i < n; i++) {
-      const [x, z] = this.titleSpot(i, n);
-      if (Math.hypot(p.x - x, p.z - z) < 0.9) return i;
+      const s = this.titleSpot(i, n);
+      if (hyp(p.x - s.x, p.z - s.z) < 0.9) return i;
     }
     return -1;
   }
 
   /** Where sleeping kitten i sits: title = three in the big basket, the rest curled up around it; album = a ring round the sculpture. */
-  private titleSpot(i: number, n: number): [number, number, boolean] {
+  private titleSpot(i: number, n: number): { x: number; z: number; basket: boolean } {
+    const s = this.spot; // one object, used again (no allocation per frame)
+    s.basket = this.mode !== 'album' && i < 3;
     if (this.mode === 'album') {
       const a = (i / n) * Math.PI * 2 + 0.4;
-      return [Math.cos(a) * 6.2, LAYOUT.pictureZ + Math.sin(a) * 6.2 * 0.8, false];
+      s.x = Math.cos(a) * 6.2;
+      s.z = LAYOUT.pictureZ + Math.sin(a) * 6.2 * 0.8;
+    } else if (i < 3) {
+      s.x = (i - 1) * 0.62;
+      s.z = TITLE_Z + (i === 1 ? -0.25 : 0.15);
+    } else {
+      const a = Math.PI * (0.12 + ((i - 3) / Math.max(1, n - 4)) * 0.76);
+      s.x = Math.cos(a) * 2.5;
+      s.z = TITLE_Z + 0.5 + Math.sin(a) * 1.3;
     }
-    if (i < 3) return [(i - 1) * 0.62, TITLE_Z + (i === 1 ? -0.25 : 0.15), true];
-    const a = Math.PI * (0.12 + ((i - 3) / Math.max(1, n - 4)) * 0.76);
-    return [Math.cos(a) * 2.5, TITLE_Z + 0.5 + Math.sin(a) * 1.3, false];
+    return s;
   }
 
   /** Shows a picture alone (title backdrop, album sculpture). */
@@ -3876,6 +4104,10 @@ export class Stage {
     }
     this.ground.setTray(0);
     this.ground.setLanes(0);
+    if (this.mode !== mode) {
+      this.actors = [];
+      this.chase = null;
+    }
     this.setMode(mode);
     this.albumAngle = 0;
   }

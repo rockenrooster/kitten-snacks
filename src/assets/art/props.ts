@@ -252,6 +252,8 @@ export interface Badges {
   basket(x: number, y: number, z: number, value: number, color: number, size?: number, alpha?: number, mark?: 'tick' | 'hourglass'): void;
   /** A thought bubble: the colour's symbol under a cross ("their food is buried"). */
   waiting(x: number, y: number, z: number, color: number, size?: number, alpha?: number): void;
+  /** A sleepy basket: a lilac plate with a Z over the number of baskets it still sleeps through. */
+  nap(x: number, y: number, z: number, left: number, size?: number, alpha?: number): void;
   /** One glyph, any atlas cell (see glyphs.ts atlasCell). */
   glyph(x: number, y: number, z: number, cell: number, tint: number, size: number, alpha?: number): void;
   end(): void;
@@ -302,6 +304,13 @@ export function createBadges(capacity = 256): Badges {
       put(x, y, z, size * 1.7, -1, 0, 0, 0xffffff, alpha * 0.92, 0);
       put(x, y, z, size, atlasCell.symbol(color), 0, 0, f.block, alpha);
       put(x, y, z, size * 1.15, atlasCell.cross, 0, 0, 0xff8a6b, alpha * 0.9);
+    },
+    nap(x, y, z, left, size = 0.5, alpha = 1) {
+      put(x, y, z, size * 1.95, -1, 0, 0, 0x8f7fe0, alpha, 1);
+      const s = String(Math.max(0, Math.round(left)));
+      [...s].forEach((ch, i) => put(x, y, z, size * 0.95, atlasCell.digit(Number(ch)), (i - (s.length - 1) / 2) * 0.6 - 0.12, -0.1, 0x5b3a8e, alpha));
+      put(x, y, z, size * 0.78, atlasCell.zed, 0.15, 1.35, 0xb9a8ff, alpha);
+      put(x, y, z, size * 0.52, atlasCell.zed, 1.25, 3.0, 0xc9bcff, alpha * 0.85);
     },
     glyph(x, y, z, cell, tint, size, alpha = 1) {
       put(x, y, z, size, cell, 0, 0, tint, alpha);

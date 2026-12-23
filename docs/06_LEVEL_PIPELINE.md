@@ -120,6 +120,11 @@ otherwise as drawn, so that their rings and sealed pockets survive.
 
 ## 3. Generator
 
+**Sleepy baskets** (2026-12-22, `02_GAME_DESIGN.md` 2.10): levels 41 to 60 are made as before, then `addNaps` puts one
+to three naps on baskets the stored order reaches in time, and `napsMatter` keeps the try only when the plain level has
+an easier order; the score, the band and the stars are measured with them. In `levels.json` a basket is
+`["C", 12, 6]`: colour, blocks, and (only on sleepers) how many must go before it wakes.
+
 ### 3.1 `generate(picture, { lanes, slots, baskets, hold, seed })`
 
 ```

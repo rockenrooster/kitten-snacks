@@ -18,6 +18,9 @@ export const KITTEN_BALLS = [
   { y: 0.23, z: -0.02, r: 0.22 },
 ] as const;
 
+/** Length of (a, b). (Math.hypot is many times slower, and this runs thousands of times a frame.) */
+export const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b);
+
 /**
  * Rest height (feet) of every seat. `here[i]`: the kitten of seat i is in the basket. `floor`: the height of the floor
  * seats. A kitten never rises above its own seat; when everyone is there, every kitten is on its seat.
@@ -43,7 +46,7 @@ export function settleHeights(seats: readonly SeatLike[], here: readonly boolean
           const bx = sj.x + Math.sin(sj.yaw) * b.z * kh;
           const bz = sj.z + Math.cos(sj.yaw) * b.z * kh;
           const reach = (a.r + b.r) * kh;
-          const dh = Math.hypot(ax - bx, az - bz);
+          const dh = hyp(ax - bx, az - bz);
           if (dh >= reach) continue;
           // feet height at which ball a sits on ball b
           const y = out[j] + b.y * kh + Math.sqrt(reach * reach - dh * dh) - a.y * kh;

@@ -22,6 +22,17 @@ export const OVERRIDES: Record<number, Partial<Pick<PictureDef, 'target' | 'slot
   305: { seed: 7 },
 };
 
+/**
+ * Sleepy baskets (GDD 2.10): the campaign's new idea after the boosters, tried on one chapter first (the Rainy Tea Room,
+ * levels 41 to 60). How many a level has, by its place in the chapter: one to meet it, then two, then three.
+ */
+export const SLEEPY_CHAPTER = 3;
+const napsOf = (n: number): number => {
+  if (Math.ceil(n / PER_CHAPTER) !== SLEEPY_CHAPTER) return 0;
+  const i = ((n - 1) % PER_CHAPTER) + 1;
+  return i <= 3 ? 1 : i <= 10 ? 2 : 3;
+};
+
 type Grid = string[][];
 const toGrid = (rows: string[]): Grid => rows.map((r) => [...r]);
 const toRows = (g: Grid): string[] => g.map((r) => r.join(''));
@@ -219,7 +230,7 @@ export function buildCampaign(): PictureDef[] {
     const used = colours(g);
     const materials: Record<string, FoodMaterial> = {};
     for (const c of used.keys()) materials[c] = mats[c] ?? DEFAULT_MATERIAL[c];
-    out.push({ id: `L${String(n).padStart(3, '0')}`, name, world: world as PictureDef['world'], rows, materials, ...numbers(n, total, blocksOf(rows), unique), ...OVERRIDES[n], ...(unique ? { unique: true } : {}) });
+    out.push({ id: `L${String(n).padStart(3, '0')}`, name, world: world as PictureDef['world'], rows, materials, ...numbers(n, total, blocksOf(rows), unique), ...(napsOf(n) ? { naps: napsOf(n) } : {}), ...OVERRIDES[n], ...(unique ? { unique: true } : {}) });
   };
 
   for (let chapter = 1; chapter <= CHAPTERS; chapter++) {

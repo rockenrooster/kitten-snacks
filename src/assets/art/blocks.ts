@@ -78,6 +78,34 @@ export function roundedBlockGeometry(arc: number, bevel = LAYOUT.bevel): THREE.B
   return g;
 }
 
+/**
+ * A block for big pictures on small phones (a block is a dozen pixels wide there): 12 corners instead of 80, its bevel
+ * in the way the light runs from the top over the edges, not in the shape.
+ */
+export function pillowBlockGeometry(bevel = LAYOUT.bevel): THREE.BufferGeometry {
+  const t = 0.5 - bevel * 0.7;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const rings: [half: number, y: number, up: number][] = [[t, 1, 1], [0.5, 1 - bevel * 0.7, 0.45], [0.5, 0, 0]];
+  for (const [h, y, up] of rings) {
+    for (const [sx, sz] of [[-1, -1], [-1, 1], [1, 1], [1, -1]]) {
+      const side = Math.sqrt((1 - up * up) / 2);
+      pos.push(sx * h, y, sz * h);
+      nor.push(sx * side, up, sz * side);
+    }
+  }
+  const idx = [0, 1, 2, 0, 2, 3];
+  for (const a of [0, 4]) for (let k = 0; k < 4; k++) {
+    const p = a + k, q = a + ((k + 1) % 4);
+    idx.push(p, p + 4, q + 4, p, q + 4, q);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 const VS = /* glsl */ `${GLSL_HEAD_VS}
 in vec3 position; in vec3 normal;
 in vec4 iPos;   // world x, y, z of the block's foot centre; cell size
@@ -233,12 +261,15 @@ export interface BlockField {
 export const MAX_BLOCKS = 40 * 40;
 /** Above this many blocks even the high tier draws the 90-triangle block. */
 export const LIGHT_MESH_ABOVE = 800;
+/** ... and above this many the low tier draws the 12-corner one. */
+export const PILLOW_ABOVE = 380;
 /** Side of the square occupancy texture, in cells. */
 export const OCC = 64;
 
 export function createBlockField(look: Look): BlockField {
   const base = roundedBlockGeometry(look.tier === 'high' ? 2 : 1);
-  const light = look.tier === 'high' ? roundedBlockGeometry(1) : base;
+  const light = look.tier === 'high' ? roundedBlockGeometry(1) : look.tier === 'low' ? pillowBlockGeometry() : base;
+  const lightAbove = look.tier === 'low' ? PILLOW_ABOVE : LIGHT_MESH_ABOVE;
   const geo = new THREE.InstancedBufferGeometry();
   const useMesh = (g: THREE.BufferGeometry) => {
     geo.index = g.index;
@@ -302,7 +333,8 @@ export function createBlockField(look: Look): BlockField {
       const t0 = opts.time ?? -10;
       const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? '.' : rows[y][x]);
       let n = 0;
-      for (let y = 0; y < h; y++) {
+      // the nearest row first: the sides hidden behind it are never shaded
+      for (let y = h - 1; y >= 0; y--) {
         for (let x = 0; x < w; x++) {
           const ch = rows[y][x];
           if (ch === '.') continue;
@@ -323,9 +355,11 @@ export function createBlockField(look: Look): BlockField {
           n++;
         }
       }
-      useMesh(n > LIGHT_MESH_ABOVE ? light : base);
+      useMesh(n > lightAbove ? light : base);
       geo.instanceCount = n;
       for (const a of [iPos, iCol, iDeep, iAnim, iMisc]) a.needsUpdate = true;
+      // (the table's shade under the new blocks: it used to stay the last picture's until the first block was eaten)
+      occDirty = true;
       field.update(t0);
     },
     pop(x, y, time) {

@@ -33,6 +33,8 @@ by need: `02` rules and design, `05` tech, `07` milestones, `03` art, `04` audio
 | Android debug APK into `apk\kitten-snacks-debug.apk` (JDK 17, Capacitor 6) | `build-apk.cmd` |
 | The GitHub release APK (every publish builds one; a release only once the key's secrets are set) and the in-app updater: `docs/RELEASE_PIPELINE.md`. Newest build: `https://github.com/rockenrooster/kitten-snacks/releases/latest/download/kitten-snacks.apk` | `gh release download -R rockenrooster/kitten-snacks -p kitten-snacks.apk` |
 | The release key (once; the owner runs it: keytool asks for the password) | `pwsh -File tools\release-key.ps1` |
+| Kittens drawn without a phone or a browser: clips over time, clips one after another, the friends' coats; the friends' portraits (`public/img/friends.webp`, needs ffmpeg) | `node tools/kitten_sheet.ts clips purr,yawn 8 out.png`, `blend`, `friends`, `portraits` |
+| The game measured on a phone (the debug app open in front, `ANDROID_SERIAL` names the phone; nothing is saved): frames a second by scene (tier low, mid or high), or 30 minutes of play for heat and memory | `node tools/phone_probe.mjs fps low title,l8,l380,room60`, `node tools/phone_probe.mjs soak 30` |
 | Playback lengths over every stored solution (moves, whole levels) | `node tools/settles.ts` |
 | How often two kittens stand in one spot (planning level; the stage also nudges them apart) | `node tools/crowd_probe.ts [nth level] [tap gap]` |
 | The Playroom headless at the game's size: how long each tray snack takes, the last pieces, stuck kittens | `node tools/room_probe.ts [kittens] [seconds] [seeds]` |
@@ -52,7 +54,7 @@ imports with the `.ts` extension.
 - **PC runs are silent and off screen.** Headless Chrome with `--mute-audio`; the lab never plays sound without a
   click. Phones keep their sound.
 - **Testing on the PC** (owner, 2026-11-28): when the owner's 12R is not available, test the APK on the PC's Android
-  emulator yourself (AVD Papermarch_API35, `-no-window -no-audio -gpu host -read-only`: the Radeon draws, the game picks
+  emulator yourself (AVD Papermarch_API35, gone from this PC by 2026-12-22, `-no-window -no-audio -gpu host -read-only`: the Radeon draws, the game picks
   the mid tier); the WebView can be driven through its debugger (`adb forward` to `webview_devtools_remote_<pid>`,
   `window.__game`). Never Chrome or web builds on the PC (they have crashed it). Test the 12R only when the owner says so.
 - **Shared phones.** Other sessions use the same devices (serials in the owner's notes, not in this public repository):
@@ -82,6 +84,9 @@ imports with the `.ts` extension.
   pictures in `pictures.ts` (100) and `pictures_more.ts` (40, shown from chapter 6 on); the game reads only `levels.json` and `daily.json`. The last five must keep exactly one winning order
   (`unique: true`; `npm test` proves it).
 - A change in the behaviour of `src/sim/rules.ts` needs `npm run levels -- --all` and a note in `docs/PROGRESS.md`.
+- Kittens change clips through `src/game/pose.ts` (or the crowd's own fades in `stage.ts`), never by a cut: it joins one
+  way to be with another (`kittenClips.ts transitionClip`). Every clip asked for must exist (`tests/clips.test.ts`).
+- A change to the look of the table (`ground.ts`) or its light must hold painted and in full (`docs/05` section 6.5).
 - Shaders: GLSL ES 3.00; no variable-indexed arrays in fragment shaders; no loops with non-constant bounds.
 - No allocation per frame in `update` paths.
 - Scripts that edit files are written with the Write tool, not shell heredocs.

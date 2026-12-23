@@ -10,6 +10,7 @@
  * (cream, pink) and aAo. Unit: the critter's standing height is 1. It faces +z.
  */
 import * as THREE from 'three';
+import { FRIENDS } from '../friends.ts';
 import { FLAVOURS, KITTEN } from '../palette.ts';
 import { type Clip, FPS, KITTEN_CLIPS, MAMA_CLIPS, PART, PART_COUNT, type Pose, type Xf, newPose, resetPose } from './kittenClips.ts';
 import { DRESS_FS, DRESS_KINDS, DRESS_STRIPED, DRESS_TINTS, DRESS_VS, buildDressGeometry } from './dress.ts';
@@ -37,7 +38,7 @@ export interface CritterSpec {
   clips: Clip[];
   /** face scale: eyes drawn this much larger */
   eyeScale: number;
-  /** draw nose and mouth */
+  /** draw nose, mouth and whiskers (they fade in as the head gets big enough on screen to hold them) */
   detail: boolean;
   /** fur shells: count and length in body units (0 = none) */
   shells: number;
@@ -51,18 +52,23 @@ export interface CritterSpec {
 const ss = THREE.MathUtils.smoothstep;
 const mirror = (v: V3): V3 => [-v[0], v[1], v[2]];
 
-/** `q` 0 = hero, 1 = bean (swarm), 2 = bean for the low tier. */
-function kittenSpec(q: 0 | 1 | 2): CritterSpec {
+/** Every coat: the twelve flavours (ids 1..12, 0 unused), then the friends (FRIEND_COLOR on). */
+const COATS = FLAVOURS.length + FRIENDS.length;
+
+/** `q` 0 = hero, 1 = bean (swarm), 2 = bean for the low tier, 3 = the same where kittens are tiny (big pictures). */
+export function kittenSpec(q: 0 | 1 | 2 | 3): CritterSpec {
   const bean = q > 0;
   const hr = bean ? 0.34 : 0.3;
   const headC: V3 = [0, bean ? 0.56 : 0.58, 0.14];
-  const seg = (hero: [number, number], mid: [number, number], low: [number, number]) => (q === 0 ? hero : q === 1 ? mid : low);
+  // (tiny: a ring less, a side less, never fewer than four round and two down)
+  const seg = (hero: [number, number], mid: [number, number], low: [number, number]): [number, number] =>
+    (q === 0 ? hero : q === 1 ? mid : q === 2 ? low : [Math.max(4, low[0] - 1), Math.max(2, low[1] - 1)]);
   const earH = bean ? 0.15 : 0.12;
   const earBase: V3 = [0.2, headC[1] + hr * 0.6, 0.07];
   const prims: Prim[] = [
     { part: PART.body, c: [0, bean ? 0.22 : 0.24, -0.02], r: bean ? [0.2, 0.185, 0.235] : [0.22, 0.2, 0.26], seg: seg([16, 12], [8, 6], [6, 5]),
       cream: (p) => ss(p.z, -0.02, 0.12) * ss(-p.y, -0.36, -0.2) },
-    { part: PART.head, c: headC, r: [hr * 1.08, hr * 0.92, hr], seg: seg([24, 16], [10, 8], [8, 6]),
+    { part: PART.head, c: headC, r: [hr * 1.08, hr * 0.92, hr], seg: seg([24, 16], [10, 8], [9, 6]),
       cream: (p) => ss(p.z, headC[2] + hr * 0.45, headC[2] + hr * 0.8) * ss(-p.y, -(headC[1] - hr * 0.05), -(headC[1] - hr * 0.5)) },
   ];
   if (!bean) {
@@ -97,7 +103,7 @@ function kittenSpec(q: 0 | 1 | 2): CritterSpec {
   pivots[PART.pawFR] = [-0.11, 0.15, 0.13];
   pivots[PART.pawBL] = [0.13, 0.15, -0.1];
   pivots[PART.pawBR] = [-0.13, 0.15, -0.1];
-  return { prims, pivots, rootPivot: [0, 0.24, 0], headC, headR: hr, clips: KITTEN_CLIPS, eyeScale: bean ? 1.3 : 1, detail: !bean, shells: 0, furLen: 0.03, blob: 0.34 };
+  return { prims, pivots, rootPivot: [0, 0.24, 0], headC, headR: hr, clips: KITTEN_CLIPS, eyeScale: bean ? 1.3 : 1, detail: true, shells: 0, furLen: 0.03, blob: 0.34 };
 }
 
 /**
@@ -106,7 +112,7 @@ function kittenSpec(q: 0 | 1 | 2): CritterSpec {
  * camera sees her face, larger ears, a round muzzle and cheek tufts, oval paws tucked under her chest, and one smooth
  * tail that tapers round her side to a cream tip.
  */
-function mamaSpec(): CritterSpec {
+export function mamaSpec(): CritterSpec {
   const headC: V3 = [0, 0.7, 0.56];
   const hr = 0.285;
   const earBase: V3 = [0.17, 0.9, 0.52];
@@ -229,7 +235,7 @@ export function buildCritterGeometry(spec: CritterSpec): THREE.BufferGeometry {
 export interface ClipInfo { row: number; frames: number; duration: number; loop: boolean }
 const TEX_W = PART_COUNT * 3 + 1;
 
-function bakeClips(spec: CritterSpec): { texture: THREE.DataTexture; clips: Record<string, ClipInfo> } {
+export function bakeClips(spec: CritterSpec): { texture: THREE.DataTexture; clips: Record<string, ClipInfo>; data: Float32Array } {
   const clips: Record<string, ClipInfo> = {};
   let rows = 0;
   for (const c of spec.clips) {
@@ -272,10 +278,13 @@ function bakeClips(spec: CritterSpec): { texture: THREE.DataTexture; clips: Reco
       data.set([pose.eyes, pose.mouth, 0, 0], (row * TEX_W + PART_COUNT * 3) * 4);
     }
   }
-  const texture = new THREE.DataTexture(data, TEX_W, rows, THREE.RGBAFormat, THREE.FloatType);
-  texture.minFilter = texture.magFilter = THREE.NearestFilter;
+  // half floats: exact to a fiftieth of a pixel, half the memory, and the graphics chip blends two frames in one look
+  const half = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(data[i]);
+  const texture = new THREE.DataTexture(half, TEX_W, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  return { texture, clips };
+  return { texture, clips, data };
 }
 
 // ---- shaders ------------------------------------------------------------------------------------
@@ -287,18 +296,15 @@ in vec4 iXform;   // world x, y, z, heading
 in vec4 iAnim;    // pose row A, pose row B, blend A -> B, size
 in vec4 iLook;    // colour id, belly fullness, eye override (-1 = from the clip), seed
 uniform sampler2D uPose;
-uniform vec3 uFur[13]; uniform vec3 uDeepC[13]; uniform vec4 uCoat[13];
+uniform vec3 uFur[${COATS}]; uniform vec3 uDeepC[${COATS}]; uniform vec4 uCoat[${COATS}];
+uniform vec4 uMarkC[${COATS}];   // the second colour, and how it lies (friends.ts PATTERN; 0: a flavour's plain coat)
 uniform float uShell, uFurLen, uTime;
 out vec3 vWorld; out vec3 vNormal; out vec3 vRest; out vec3 vFace; out vec2 vMark; out float vAo; out float vPart;
-out vec3 vFur; out vec3 vDeepC; out vec4 vCoat; out vec4 vLook;
-void fetchRow(float row, int part, out vec4 a, out vec4 b, out vec4 c){
-  int r = int(row); int x = part * 3;
-  a = texelFetch(uPose, ivec2(x, r), 0); b = texelFetch(uPose, ivec2(x + 1, r), 0); c = texelFetch(uPose, ivec2(x + 2, r), 0);
-}
+out vec3 vFur; out vec3 vDeepC; out vec4 vCoat; out vec4 vLook; flat out vec4 vMarkC;
 void poseAt(float row, int part, out vec4 a, out vec4 b, out vec4 c){
-  vec4 a0, b0, c0, a1, b1, c1; float f = fract(row);
-  fetchRow(row, part, a0, b0, c0); fetchRow(row + 1.0, part, a1, b1, c1);
-  a = mix(a0, a1, f); b = mix(b0, b1, f); c = mix(c0, c1, f);
+  // between two frames of the clip: the texture is blended down its rows, each matrix row in the middle of its texel
+  vec2 t = 1.0 / vec2(textureSize(uPose, 0)); vec2 p = (vec2(float(part * 3), row) + 0.5) * t;
+  a = textureLod(uPose, p, 0.0); b = textureLod(uPose, p + vec2(t.x, 0.0), 0.0); c = textureLod(uPose, p + vec2(2.0 * t.x, 0.0), 0.0);
 }
 void main(){
   int part = int(aPart + 0.5);
@@ -321,7 +327,7 @@ void main(){
   vWorld = wp; vNormal = vec3(cy * n.x + sy * n.z, n.y, -sy * n.x + cy * n.z);
   vRest = position; vFace = aFace; vMark = aMark; vAo = aAo; vPart = aPart;
   int id = int(iLook.x + 0.5);
-  vFur = uFur[id]; vDeepC = uDeepC[id]; vCoat = uCoat[id];
+  vFur = uFur[id]; vDeepC = uDeepC[id]; vCoat = uCoat[id]; vMarkC = uMarkC[id];
   vec4 fc = texelFetch(uPose, ivec2(${PART_COUNT * 3}, int(iAnim.x)), 0);
   // blinking: each kitten on its own clock
   float blink = step(0.965, fract(uTime / (2.6 + fract(iLook.w * 0.37) * 3.2) + iLook.w));
@@ -333,26 +339,60 @@ void main(){
 const FS = /* glsl */ `${GLSL_HEAD_FS}
 ${GLSL_LIGHT}
 in vec3 vWorld; in vec3 vNormal; in vec3 vRest; in vec3 vFace; in vec2 vMark; in float vAo; in float vPart;
-in vec3 vFur; in vec3 vDeepC; in vec4 vCoat; in vec4 vLook;
+in vec3 vFur; in vec3 vDeepC; in vec4 vCoat; in vec4 vLook; flat in vec4 vMarkC;
 uniform vec3 uCream, uPink, uBlush, uEye, uPoint, uMouth;
 uniform float uEyeScale, uDetail, uShell;
 void main(){
   vec3 n = normalize(vNormal);
   float isHead = step(0.5, vPart) * step(vPart, 1.5);
+  float px = max(fwidth(vFace.x), fwidth(vFace.y));               // how much of the face one pixel covers
+  vec3 glow = vec3(0.0);
   // ---- coat ----
   vec3 fur = vFur;
   float back = smoothstep(0.26, 0.42, vRest.y + abs(vRest.x) * 0.25 - vRest.z * 0.12);
-  float st = smoothstep(0.3, 0.7, sin(vRest.z * 46.0 + vRest.x * 7.0 + sin(vRest.y * 21.0) * 0.7) * 0.5 + 0.5);
-  fur = mix(fur, fur * 0.66, st * back * vCoat.x * 0.85);
+  if (vCoat.x > 0.0) {
+    float st = smoothstep(0.3, 0.7, sin(vRest.z * 46.0 + vRest.x * 7.0 + sin(vRest.y * 21.0) * 0.7) * 0.5 + 0.5);
+    fur = mix(fur, fur * 0.66, st * back * vCoat.x * 0.85);
+  }
   float cream = vMark.x * min(vCoat.w, 1.0);
   cream = max(cream, vMark.x * step(1.01, vCoat.w));
-  cream = max(cream, smoothstep(0.5, 0.58, vnoise3(vRest * 5.5 + vLook.w * 3.1)) * vCoat.y);
+  if (vCoat.y > 0.0) cream = max(cream, smoothstep(0.5, 0.58, vnoise3(vRest * 5.5 + vLook.w * 3.1)) * vCoat.y);
   float ext = step(1.5, vPart);                                   // ears, tail, paws
   float maskZone = isHead * step(0.0, vFace.z) * (1.0 - smoothstep(0.35, 0.8, length(vFace.xy - vec2(0.0, -0.12))));
+  int pat = int(vMarkC.a + 0.5);
+  if (pat > 0) {                                                  // a friend's coat (src/assets/friends.ts)
+    vec3 mk = vMarkC.rgb, r = vRest;
+    if (pat == 1) {                                               // calico: patches of two kinds
+      fur = mix(fur, mk, smoothstep(0.5, 0.55, vnoise3(r * 4.6 + vLook.w * 9.0)));
+      fur = mix(fur, mk * 0.2, smoothstep(0.58, 0.63, vnoise3(r * 4.6 + vLook.w * 9.0 + 19.7)));
+    } else if (pat == 2) {                                        // round spots
+      fur = mix(fur, mk, smoothstep(0.6, 0.67, vnoise3(r * 10.5 + vLook.w * 9.0)));
+    } else if (pat == 3) {                                        // bold stripes over the back and the brow
+      fur = mix(fur, mk, smoothstep(0.52, 0.66, sin(r.z * 31.0 + sin(r.x * 11.0) * 0.9 + sin(r.y * 17.0) * 0.6) * 0.5 + 0.5) * back);
+    } else if (pat == 4) {                                        // from the ears down to the paws
+      fur = mix(mk, fur, smoothstep(0.1, 0.74, r.y - r.z * 0.12));
+    } else if (pat == 5) {                                        // dipped: ears, tail and paws
+      fur = mix(fur, mk, ext);
+    } else if (pat == 6) {                                        // little lights, each on its own clock
+      vec3 g = r * 11.0 + 5.3, c = floor(g); float h = hash13(c * vec3(1.0, 1.7, 2.3) + 3.7);
+      vec3 o = vec3(fract(h * 91.7), fract(h * 47.3), fract(h * 23.9)) * 0.5 + 0.25;  // each cell's light in its own place
+      float on = smoothstep(0.24, 0.05, length(fract(g) - o)) * step(0.62, h);
+      glow = mk * on * (0.3 + 0.9 * (0.5 + 0.5 * sin(uTime * (1.4 + 3.0 * fract(h * 17.0)) + h * 60.0)));
+    } else if (pat == 7) {                                        // every colour in turn
+      fur = mix(vec3(1.0), 0.5 + 0.5 * cos(6.2832 * (r.y * 1.1 - r.z * 0.6 + vec3(0.0, 0.33, 0.67))), 0.62);
+    } else if (pat == 8) {                                        // one half and the other
+      fur = mix(fur, mk, smoothstep(-0.012, 0.012, r.x + 0.018 * sin(r.y * 34.0 + r.z * 21.0)));
+    } else if (pat == 9) {                                        // three bands
+      float b = r.z + (r.y - 0.42) * 0.3;
+      fur = mix(mix(mk, uCream, smoothstep(-0.07, -0.05, b)), fur, smoothstep(0.12, 0.14, b));
+    } else {                                                      // a panda: as dipped, but a patch round each eye
+      vec2 e = vec2(abs(vFace.x) - 0.42, vFace.y + 0.09) / vec2(0.36, 0.42);
+      fur = mix(fur, mk, max(ext, isHead * step(0.0, vFace.z) * smoothstep(1.08, 0.94, length(e))));
+    }
+  }
   fur = mix(fur, uPoint, max(ext, maskZone * 0.9) * vCoat.z);
   vec3 alb = mix(fur, uCream, clamp(cream, 0.0, 1.0) * (1.0 - vCoat.z * ext));
   alb = mix(alb, uPink, vMark.y);
-  vec3 glow = vec3(0.0);
   float gloss = 0.0;
   // ---- face ----
   if (isHead > 0.5 && vFace.z > 0.02) {
@@ -387,20 +427,23 @@ void main(){
       alb = mix(alb, ecol, m);
       glow = vec3(1.0) * (smoothstep(0.3 + aa, 0.3 - aa, length(e - vec2(-0.2, -0.05))) + smoothstep(0.17 + aa, 0.17 - aa, length(e - vec2(0.3, -0.4)))) * m; gloss = m;
     }
-    if (uDetail > 0.5) {
+    // nose, mouth and whiskers: only where the head is big enough on screen to hold them (a tiny kitten's would be a
+    // shimmer of single pixels); a head 40 pixels across begins to show them, one of 80 has them all
+    float det = uDetail * smoothstep(0.05, 0.026, px);
+    if (det > 0.0) {
       float nose = smoothstep(1.0 + aa, 1.0 - aa, length((q - vec2(0.0, -0.33)) / vec2(0.075, 0.05)));
-      alb = mix(alb, uPink * 0.85, nose);
+      alb = mix(alb, uPink * 0.85, nose * det);
       float open = vLook.z;
-      if (open > 0.05) alb = mix(alb, uMouth, smoothstep(1.0 + aa, 1.0 - aa, length((q - vec2(0.0, -0.47 - 0.03 * open)) / vec2(0.07, 0.03 + 0.08 * open))));
+      if (open > 0.05) alb = mix(alb, uMouth, det * smoothstep(1.0 + aa, 1.0 - aa, length((q - vec2(0.0, -0.47 - 0.03 * open)) / vec2(0.07, 0.03 + 0.08 * open))));
       else {
         float w = min(abs(length(q - vec2(0.07, -0.4)) - 0.07), abs(length(q - vec2(-0.07, -0.4)) - 0.07));
-        alb = mix(alb, uMouth, smoothstep(0.03, 0.012, w) * step(q.y, -0.4));
+        alb = mix(alb, uMouth, det * smoothstep(0.03, 0.012, w) * step(q.y, -0.4));
       }
       // whiskers: three fine pale lines on each cheek
       float ax = abs(q.x);
       float wl = 1.0;
       for (int k = 0; k < 3; k++) { float kk = float(k) - 1.0; wl = min(wl, abs(q.y + 0.4 - kk * 0.085 - (ax - 0.5) * kk * 0.45)); }
-      alb = mix(alb, vec3(1.0, 0.99, 0.96), smoothstep(0.016, 0.006, wl) * smoothstep(0.5, 0.56, ax) * smoothstep(1.02, 0.9, ax) * 0.85);
+      alb = mix(alb, vec3(1.0, 0.99, 0.96), det * smoothstep(0.016, 0.006, wl) * smoothstep(0.5, 0.56, ax) * smoothstep(1.02, 0.9, ax) * 0.85);
     }
   }
 #ifdef SHELLS
@@ -468,6 +511,8 @@ export interface CritterState {
   /** dress-up (the bean crowd only): DRESS kind 1..DRESS_KINDS and its tint 0..5 (dress.ts); 0 or undefined: none */
   dress?: number;
   tint?: number;
+  /** which kitten it is, any whole number: its patches and its blinking go by it (left out: its place in the list) */
+  seed?: number;
 }
 
 export interface Critters {
@@ -475,6 +520,11 @@ export interface Critters {
   readonly capacity: number;
   readonly clips: Record<string, ClipInfo>;
   readonly spec: CritterSpec;
+  /** clips asked for that the model does not have (always empty: tests/clips.test.ts) */
+  readonly missing: ReadonlySet<string>;
+  /** how large the crowd is on screen: the low tier draws a tiny one (a big picture) with fewer corners, and one seen
+   * from close by (the Playroom's magnifier) with as many as the mid tier */
+  size: 'tiny' | 'normal' | 'close';
   /** instances 0 .. count-1 are drawn */
   count: number;
   set(i: number, s: CritterState): void;
@@ -489,10 +539,18 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
   const spec = kind === 'mama' ? mamaSpec() : kittenSpec(kind === 'hero' ? 0 : look.tier === 'low' ? 2 : 1);
   const shells = look.tier === 'high' && kind !== 'bean' ? (kind === 'mama' ? 16 : 12) : 0;
   const base = buildCritterGeometry(spec);
+  const swarm = kind === 'bean' && look.tier === 'low';
+  const shapes = { normal: base, tiny: swarm ? buildCritterGeometry(kittenSpec(3)) : base, close: swarm ? buildCritterGeometry(kittenSpec(1)) : base };
   const { texture, clips } = bakeClips(spec);
   const geo = new THREE.InstancedBufferGeometry();
-  geo.index = base.index;
-  for (const k of ['position', 'normal', 'aPart', 'aFace', 'aMark', 'aAo']) geo.setAttribute(k, base.getAttribute(k));
+  let shape: THREE.BufferGeometry | null = null;
+  const useShape = (g: THREE.BufferGeometry) => {
+    if (g === shape) return;
+    shape = g;
+    geo.index = g.index;
+    for (const k of ['position', 'normal', 'aPart', 'aFace', 'aMark', 'aAo']) geo.setAttribute(k, g.getAttribute(k));
+  };
+  useShape(base);
   const inst = (name: string) => {
     const a = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     a.setUsage(THREE.DynamicDrawUsage);
@@ -503,11 +561,16 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
   geo.instanceCount = 0;
 
   const col = (hex: number) => new THREE.Color(hex);
+  const mark = (hex: number, pattern: number) => {
+    const c = col(hex);
+    return new THREE.Vector4(c.r, c.g, c.b, pattern);
+  };
   const own = {
     uPose: { value: texture },
-    uFur: { value: FLAVOURS.map((f) => col(f.fur)) },
-    uDeepC: { value: FLAVOURS.map((f) => col(f.deep)) },
-    uCoat: { value: FLAVOURS.map((f) => new THREE.Vector4(f.coat.stripes, f.coat.patches, f.coat.points, f.coat.socks)) },
+    uFur: { value: [...FLAVOURS.map((f) => col(f.fur)), ...FRIENDS.map((f) => col(f.fur))] },
+    uDeepC: { value: [...FLAVOURS.map((f) => col(f.deep)), ...FRIENDS.map((f) => col(f.deep))] },
+    uCoat: { value: [...FLAVOURS.map((f) => new THREE.Vector4(f.coat.stripes, f.coat.patches, f.coat.points, f.coat.socks)), ...FRIENDS.map((f) => new THREE.Vector4(...f.coat))] },
+    uMarkC: { value: [...FLAVOURS.map(() => new THREE.Vector4(0, 0, 0, 0)), ...FRIENDS.map((f) => mark(f.mark, f.pattern))] },
     uCream: { value: col(KITTEN.cream) }, uPink: { value: col(KITTEN.pink) }, uBlush: { value: col(KITTEN.blush) },
     uEye: { value: col(KITTEN.eye) }, uPoint: { value: col(KITTEN.pointBrown) }, uMouth: { value: col(KITTEN.mouth) },
     uEyeScale: { value: spec.eyeScale }, uDetail: { value: spec.detail ? 1 : 0 },
@@ -532,7 +595,7 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
   }
   const depthMaterial = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: GLSL_DEPTH_FS,
-    uniforms: { uPose: own.uPose, uFur: own.uFur, uDeepC: own.uDeepC, uCoat: own.uCoat, uShell: { value: 0 }, uFurLen: own.uFurLen, uTime: look.uniforms.uTime },
+    uniforms: { uPose: own.uPose, uFur: own.uFur, uDeepC: own.uDeepC, uCoat: own.uCoat, uMarkC: own.uMarkC, uShell: { value: 0 }, uFurLen: own.uFurLen, uTime: look.uniforms.uTime },
     colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3,
   });
   look.addCaster(mesh, depthMaterial);
@@ -587,24 +650,41 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
   }
 
   const row = (id: string, time: number): number => {
-    const c = clips[id] ?? clips[spec.clips[0].id];
+    let c = clips[id];
+    if (!c) {
+      // a clip this model does not have (tests/clips.test.ts keeps the game from asking): said once, drawn at rest
+      if (!missing.has(id)) {
+        missing.add(id);
+        console.warn(`no ${kind} clip "${id}"`);
+      }
+      c = clips[spec.clips[0].id];
+    }
     const f = time * FPS;
     return c.row + (c.loop ? ((f % c.frames) + c.frames) % c.frames : Math.min(Math.max(f, 0), c.frames - 0.001));
   };
 
+  const missing = new Set<string>();
+  // this frame's kittens as they are set, twelve numbers each; commit() puts them in the order they are drawn in
+  const now = new Float32Array(capacity * 12);
+  const near = new Float32Array(capacity);
+  const order = Array.from({ length: capacity }, (_, i) => i);
+  let sorted = 0;
   const crowd: Critters = {
     object3d: group,
     capacity,
     clips,
     spec,
+    missing,
+    size: 'normal',
     count: 0,
     set(i, s) {
-      iXform.setXYZW(i, s.x, s.y, s.z, s.yaw);
       const blend = s.clipB && s.blend ? s.blend : 0;
       const ra = row(s.clip, s.time);
       const rb = blend ? row(s.clipB!, s.timeB ?? 0) : 0;
-      iAnim.setXYZW(i, ra, rb, blend, s.scale);
-      iLook.setXYZW(i, s.color, s.full ?? 0, s.eyes ?? -1, (i * 0.6180339) % 1 + 0.07);
+      const o = i * 12;
+      now[o] = s.x; now[o + 1] = s.y; now[o + 2] = s.z; now[o + 3] = s.yaw;
+      now[o + 4] = ra; now[o + 5] = rb; now[o + 6] = blend; now[o + 7] = s.scale;
+      now[o + 8] = s.color; now[o + 9] = s.full ?? 0; now[o + 10] = s.eyes ?? -1; now[o + 11] = ((s.seed ?? i) * 0.6180339) % 1 + 0.07;
       const w = s.dress ? wear[s.dress] : undefined;
       if (w && w.n < capacity) {
         w.iX.setXYZW(w.n, s.x, s.y, s.z, s.yaw);
@@ -615,6 +695,34 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
     },
     commit() {
       const n = Math.min(crowd.count, capacity);
+      useShape(shapes[crowd.size]);
+      // nearest the camera first: in a basket ten kittens deep, what the upper ones hide is never shaded. The order of
+      // the last frame is almost right again, so a few steps of an insertion sort do
+      for (let i = 0; i < n; i++) near[i] = now[i * 12 + 1] * 0.83 + now[i * 12 + 2] * 0.56;
+      if (n !== sorted) {
+        for (let i = 0; i < n; i++) order[i] = i;
+        sorted = n;
+      }
+      for (let i = 1; i < n; i++) {
+        const k = order[i];
+        const d = near[k];
+        let j = i - 1;
+        while (j >= 0 && near[order[j]] < d) {
+          order[j + 1] = order[j];
+          j--;
+        }
+        order[j + 1] = k;
+      }
+      const X = iXform.array, A = iAnim.array, L = iLook.array;
+      for (let i = 0; i < n; i++) {
+        const o = order[i] * 12;
+        const to = i * 4;
+        for (let k = 0; k < 4; k++) {
+          X[to + k] = now[o + k];
+          A[to + k] = now[o + 4 + k];
+          L[to + k] = now[o + 8 + k];
+        }
+      }
       geo.instanceCount = n;
       blobGeo.instanceCount = n;
       iXform.needsUpdate = iAnim.needsUpdate = iLook.needsUpdate = true;
@@ -627,7 +735,7 @@ export function createCritters(look: Look, kind: CritterKind, capacity: number):
     },
     dispose() {
       look.removeCaster(mesh);
-      geo.dispose(); base.dispose(); blobGeo.dispose(); texture.dispose();
+      geo.dispose(); shapes.normal.dispose(); shapes.tiny.dispose(); shapes.close.dispose(); blobGeo.dispose(); texture.dispose();
       (mesh.material as THREE.Material).dispose();
       shellMeshes.forEach((m) => (m.material as THREE.Material).dispose());
       depthMaterial.dispose(); blobMat.dispose();

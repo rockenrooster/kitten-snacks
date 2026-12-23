@@ -17,7 +17,8 @@ import zlib from 'node:zlib';
 import { CAMPAIGN as CAMPAIGN_ALL, MAX_SIZE, PER_CHAPTER, buildDaily } from '../src/assets/levels/campaign.ts';
 import type { PictureDef } from '../src/assets/levels/pictures.ts';
 import { FLAVOURS, LETTERS } from '../src/assets/palette.ts';
-import { generate, toLevel, tune, tuneUnique } from '../src/sim/generator.ts';
+import { addNaps, generate, napsMatter, toLevel, tune, tuneUnique } from '../src/sim/generator.ts';
+import { mulberry32 } from '../src/sim/rng.ts';
 import { type Basket, type LevelDef, createState, hashState, tap, validateLevel } from '../src/sim/rules.ts';
 import { type Difficulty, bandOf, countWins, measure, minSlots, replay, solve } from '../src/sim/solver.ts';
 
@@ -58,8 +59,8 @@ export interface LevelFile {
   rows: string[];
   materials: Record<string, string>;
   slots: number;
-  /** [letter, cap] pairs, front basket first */
-  lanes: [string, number][][];
+  /** [letter, cap] pairs, front basket first; a sleepy basket has a third number: the baskets sent before it wakes */
+  lanes: [string, number, number?][][];
   target: number;
   difficulty: Difficulty;
   /** fewest baskets a perfect player ever leaves waiting */
@@ -81,7 +82,7 @@ const fnv = (s: string): number => {
   return h >>> 0;
 };
 const srcOf = (d: PictureDef): string =>
-  fnv(JSON.stringify([d.rows, d.slots, d.lanes, d.baskets, d.target, !!d.unique, d.hold ?? null, d.seed ?? null])).toString(16);
+  fnv(JSON.stringify([d.rows, d.slots, d.lanes, d.baskets, d.target, !!d.unique, d.hold ?? null, d.seed ?? null, ...(d.naps ? [d.naps] : [])])).toString(16);
 
 const cellsOf = (rows: string[]): number[] => rows.flatMap((r) => [...r].map((ch) => LETTERS.indexOf(ch)));
 
@@ -91,7 +92,7 @@ export function toLevelDef(f: Pick<LevelFile, 'id' | 'w' | 'h' | 'rows' | 'lanes
     w: f.w,
     h: f.h,
     cells: cellsOf(f.rows),
-    lanes: f.lanes.map((l) => l.map(([letter, cap]): Basket => ({ color: LETTERS.indexOf(letter), cap }))),
+    lanes: f.lanes.map((l) => l.map(([letter, cap, nap]): Basket => ({ color: LETTERS.indexOf(letter), cap, ...(nap ? { nap } : {}) }))),
     slots: f.slots,
   };
 }
@@ -164,12 +165,18 @@ function build(d: PictureDef): LevelFile {
     for (let a = 0; a < (d.target < 12 ? 16 : 10); a++) {
       const seed = seed0 + a;
       const g = generate(pic, { lanes: d.lanes, slots: d.slots, baskets: d.baskets, hold: d.hold ?? 0.5, seed });
-      const t = tune(toLevel(d.id, pic, g.lanes, d.slots), {
+      const plain = toLevel(d.id, pic, g.lanes, d.slots);
+      // sleepy baskets: put in along the generator's own winning order, then tuned with the rest (a basket keeps its nap
+      // as it moves; only arrangements where every nap still matters are kept)
+      const start = d.naps ? addNaps(plain, g.solution, d.naps, mulberry32(seed * 31 + 7)) : plain;
+      if (d.naps && start.lanes.flat().filter((b) => b.nap).length < d.naps) continue;
+      const t = tune(start, {
         target: aim,
         seed,
         iterations: 500,
-        accept: numberOf(d.id) <= PER_CHAPTER ? firstTapSafe : undefined,
+        accept: d.naps ? napsMatter : numberOf(d.id) <= PER_CHAPTER ? firstTapSafe : undefined,
       });
+      if (d.naps && !napsMatter(t.level)) continue;
       if (numberOf(d.id) <= PER_CHAPTER && !firstTapSafe(t.level)) continue;
       const diff = measure(t.level, 1, 300, 120);
       let err = Math.abs(diff.score - d.target);
@@ -205,7 +212,7 @@ function build(d: PictureDef): LevelFile {
     rows: d.rows,
     materials: d.materials,
     slots: d.slots,
-    lanes: level.lanes.map((l) => l.map((b): [string, number] => [LETTERS[b.color], b.cap])),
+    lanes: level.lanes.map((l) => l.map((b): [string, number, number?] => (b.nap ? [LETTERS[b.color], b.cap, b.nap] : [LETTERS[b.color], b.cap]))),
     target: d.target,
     difficulty: best.diff,
     par: m - 1,
@@ -245,6 +252,9 @@ export function checkLevels(levels: LevelFile[] = JSON.parse(fs.readFileSync(OUT
       if (c.count !== 1 || !c.proven) bad.push(`${d.id}: must have exactly one winning order, found ${c.proven ? c.count : 'no proof'}`);
     }
     if (numberOf(d.id) <= PER_CHAPTER && !firstTapSafe(lv)) bad.push(`${d.id}: a first tap can lose the level`);
+    const naps = lv.lanes.flat().filter((b) => b.nap).length;
+    if (naps !== (d.naps ?? 0)) bad.push(`${d.id}: ${naps} sleepy baskets, expected ${d.naps ?? 0}`);
+    if (!napsMatter(lv)) bad.push(`${d.id}: a sleepy basket is awake before it can be tapped`);
   }
   if (levels.length !== CAMPAIGN.length) bad.push(`levels.json has ${levels.length} levels, the campaign has ${CAMPAIGN.length}`);
   return bad;
@@ -274,7 +284,8 @@ function writeReport(levels: LevelFile[]): void {
     for (const l of ls) {
       const blocks = l.rows.join('').replace(/\./g, '').length;
       const colours = new Set(l.rows.join('').replace(/\./g, '')).size;
-      const notes = [l.unique ? 'one order' : '', l.offTarget ? 'off target' : ''].filter(Boolean).join(', ');
+      const naps = l.lanes.flat().filter((b) => b[2]).length;
+      const notes = [l.unique ? 'one order' : '', naps ? `${naps} sleepy` : '', l.offTarget ? 'off target' : ''].filter(Boolean).join(', ');
       md += `| ${l.n} | ${l.name} | ${l.w}x${l.h} | ${blocks} | ${colours} | ${l.slots} | ${l.lanes.length} | ${l.difficulty.baskets} | ${l.target} | ${l.difficulty.score} | ${l.difficulty.band} | ${Math.round(l.difficulty.pRandom * 100)}% | ${Math.round(l.difficulty.pGreedy * 100)}% | ${l.par} | ${notes} |\n`;
     }
   }

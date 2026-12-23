@@ -17,7 +17,8 @@ export interface LevelData {
   rows: string[];
   materials: Record<string, FoodMaterial>;
   slots: number;
-  lanes: [string, number][][];
+  /** [letter, blocks it eats, and for a sleepy basket how many baskets must be sent before it wakes] */
+  lanes: [string, number, number?][][];
   target: number;
   difficulty: { baskets: number; minSlots: number; pRandom: number; pGreedy: number; score: number; band: string };
   par: number;
@@ -39,7 +40,7 @@ export function toLevelDef(l: LevelData, extraSlots = 0): LevelDef {
     w: l.w,
     h: l.h,
     cells,
-    lanes: l.lanes.map((lane) => lane.map(([letter, cap]): Basket => ({ color: LETTERS.indexOf(letter), cap }))),
+    lanes: l.lanes.map((lane) => lane.map(([letter, cap, nap]): Basket => ({ color: LETTERS.indexOf(letter), cap, ...(nap ? { nap } : {}) }))),
     slots: l.slots + extraSlots,
   };
 }

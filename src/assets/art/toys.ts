@@ -313,7 +313,7 @@ export interface Toys {
   setYarn(i: number, x: number, y: number, z: number, r: number, ax: number, az: number, angle: number): void;
   /** The yarn's colour (one at a time: the Playroom's pink ball, Yarn Rewind's lilac one). */
   setColor(hex: number): void;
-  /** Cardboard boxes drawn this frame (up to three). */
+  /** Cardboard boxes drawn this frame (up to three, and the parcel of someone at the door). */
   boxes: number;
   /** A box: its middle on the table, heading, squash (1 at rest), size (0..1 as it lands). */
   setBox(i: number, x: number, z: number, yaw: number, squash: number, size: number): void;
@@ -433,7 +433,7 @@ export function createToys(look: Look, capacity = 4): Toys {
     look.addCaster(mm, dm);
     return { base, g, p, m, mat, dm, mm };
   };
-  const box = kit(buildBox(), 3);
+  const box = kit(buildBox(), 4);
   const musicBox = kit(buildMusicBox(), 1);
   const tint = new THREE.Color();
   const group = new THREE.Group();
@@ -487,7 +487,7 @@ export function createToys(look: Look, capacity = 4): Toys {
       bGeo.instanceCount = Math.min(toys.bubbles, BUBBLES);
       bowl.g.instanceCount = milk.g.instanceCount = Math.min(toys.bowls, BOWLS);
       mouseMesh.visible = toys.mouse;
-      box.g.instanceCount = Math.min(toys.boxes, 3);
+      box.g.instanceCount = Math.min(toys.boxes, 4);
       if (toys.boxes) box.p.needsUpdate = box.m.needsUpdate = true;
       musicBox.g.instanceCount = toys.music ? 1 : 0;
       if (toys.music) musicBox.p.needsUpdate = musicBox.m.needsUpdate = true;

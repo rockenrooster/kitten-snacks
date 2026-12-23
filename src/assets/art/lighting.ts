@@ -110,6 +110,8 @@ export function createLightUniforms() {
     uFogDensity: U(0.05),
     uDapple: U(0),
     uTime: U(0),
+    /** the firelight now (1 = its middle): in uKeyCol already; the painted table (ground.ts) needs it by itself */
+    uFlick: U(1),
     uShadowMap: U<THREE.Texture | null>(null),
     uShadowMat: U(new THREE.Matrix4()),
     uShadowTexel: U(1 / 1024),
@@ -134,6 +136,7 @@ export function applyRig(u: LightUniforms, rig: WorldRig, time = 0): void {
   u.uKeyTx.value.crossVectors(u.uKeyDir.value, new THREE.Vector3(0, 0, 1)).normalize();
   u.uKeyTy.value.crossVectors(u.uKeyTx.value, u.uKeyDir.value).normalize();
   lin(u.uKeyCol.value, rig.keyCol, rig.keyStrength * flick * LIGHT_SCALE);
+  u.uFlick.value = flick;
   u.uFillDir.value.set(...rig.fillDir).normalize();
   lin(u.uFillCol.value, rig.fillCol, rig.fillStrength * LIGHT_SCALE);
   lin(u.uSky.value, rig.sky, rig.skyK * LIGHT_SCALE);
@@ -187,16 +190,18 @@ uniform float uExposure, uSaturation, uVignette;
 uniform vec3 uLift, uGain;
 uniform vec2 uRes;
 vec3 toneMap(vec3 x){ x *= uExposure; vec3 a = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); return mix(clamp(a, 0.0, 1.0), clamp(x, 0.0, 1.0), 0.2); }
-vec3 gradeColor(vec3 c, vec2 uv){
+vec3 gradeFlat(vec3 c){
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, uSaturation);
   c = c * uGain + uLift * (1.0 - c) * 1.5;
-  c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);          // a gentle S-curve: pastel, not washed out
+  return mix(c, c * c * (3.0 - 2.0 * c), 0.22);       // a gentle S-curve: pastel, not washed out
+}
+vec3 vignetteAt(vec2 uv){
   vec2 q = (uv - 0.5) * vec2(1.0, uRes.y / max(uRes.x, 1.0) * 0.62);
   float v = smoothstep(0.42, 1.05, length(q) * 1.55);
-  c *= mix(vec3(1.0), uLift * 6.0 + 0.32, v * uVignette * 2.2);
-  return c;
+  return mix(vec3(1.0), uLift * 6.0 + 0.32, v * uVignette * 2.2);
 }
+vec3 gradeColor(vec3 c, vec2 uv){ return gradeFlat(c) * vignetteAt(uv); }
 vec3 toSRGB(vec3 c){ return pow(clamp(c, 0.0, 1.0), vec3(0.4545)); }
 `;
 
@@ -204,6 +209,9 @@ vec3 toSRGB(vec3 c){ return pow(clamp(c, 0.0, 1.0), vec3(0.4545)); }
  * Lighting. Defines:
  *   struct Surf { albedo, n, wrap, shin, spec, refl, trans, rim, ao, transCol }
  *   vec3 shade(Surf s, vec3 worldPos)     lit colour, linear
+ *   vec3 shadeVis(Surf s, vec3 wp, float vis)  the same with the key light's visibility given (0 in shadow .. 1 lit); the
+ *                                         colour is linear in it, which is what the painted table (ground.ts) rests on
+ *   vec3 hazed(vec3 col, vec3 worldPos)   haze toward the back
  *   vec4 finish(vec3 col, vec3 worldPos)  haze, and on the low tier tone + grade + sRGB
  * Switches: USE_SHADOW, SHADOW_TAPS (4 or 9), DIRECT_OUT (low tier: no post-processing).
  */
@@ -264,9 +272,8 @@ float keyDapple(vec3 wp){
   return 1.0 - uDapple * smoothstep(0.38, 0.62, d);
 }
 
-vec3 shade(Surf s, vec3 wp){
+vec3 shadeVis(Surf s, vec3 wp, float vis){
   vec3 v = normalize(cameraPosition - wp);
-  float vis = shadowAt(wp, s.n) * keyDapple(wp);
   float nl = dot(s.n, uKeyDir);
   float diff = clamp((nl + s.wrap) / (1.0 + s.wrap), 0.0, 1.0);
   vec3 amb = mix(uBounce, uSky, s.n.y * 0.5 + 0.5) * s.ao;
@@ -278,17 +285,22 @@ vec3 shade(Surf s, vec3 wp){
   float nv = clamp(dot(s.n, v), 0.0, 1.0);
   vec3 h = normalize(uKeyDir + v);
   col += uKeyCol * pow(max(dot(s.n, h), 0.0), s.shin) * s.spec * vis;
-  float fres = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
-  col += envColor(reflect(-v, s.n)) * fres * s.refl * (0.45 + 0.55 * vis) * s.ao;
+  if (s.refl > 0.0) {                                      // (fur, bread and cloth mirror nothing)
+    float fres = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
+    col += envColor(reflect(-v, s.n)) * fres * s.refl * (0.45 + 0.55 * vis) * s.ao;
+  }
   float back = pow(clamp(dot(v, -uKeyDir) * 0.5 + 0.5, 0.0, 1.0), 2.0) + clamp(-nl, 0.0, 1.0) * 0.35;
   col += uKeyCol * s.transCol * back * s.trans * (0.4 + 0.6 * vis);
   col += uRimCol * pow(1.0 - nv, 2.4) * s.rim * (0.35 + 0.65 * clamp(nl * 0.5 + 0.6, 0.0, 1.0));
   return col;
 }
 
+vec3 shade(Surf s, vec3 wp){ return shadeVis(s, wp, shadowAt(wp, s.n) * keyDapple(wp)); }
+
+vec3 hazed(vec3 col, vec3 wp){ return mix(col, uFogCol, 1.0 - exp(-max(0.0, -wp.z - 10.5) * uFogDensity)); }
+
 vec4 finish(vec3 col, vec3 wp){
-  float haze = 1.0 - exp(-max(0.0, -wp.z - 10.5) * uFogDensity);
-  col = mix(col, uFogCol, haze);
+  col = hazed(col, wp);
 #ifdef DIRECT_OUT
   vec2 uv = gl_FragCoord.xy / uRes;
   return vec4(toSRGB(gradeColor(toneMap(col), uv)), 1.0);

@@ -199,6 +199,19 @@ start jitter of up to 12 ms, and a pan from the screen position (-0.5 to 0.5). L
 One 16-bar loop per world, four mono stems each, bar-aligned, seamless (the tail of the loop is folded onto its
 start). A small room reverb is baked into every stem and every voice, so the game needs no reverb of its own.
 
+**Two parts and four melodies a world (2026-12-22).** The loop described here is the theme (part A). Part B has other
+chords, melodies, broken-chord and twinkle patterns in the same key and time, and each part has a second melody over it
+(a softer voice under its long notes): `MusicDef.parts` a, a2, b, b2, about three minutes a world instead of 45 seconds.
+A level begins with the theme; past the middle of a part the next one is fetched (at random, never the same twice
+running) and takes over on the last bar line with a 40 ms cross-fade, each stem as loud as it was. B's chords: world 1
+`Fmaj7 G Em7 Am7 | Dm7 G7 C Gsus`; world 2 `Em7 Cmaj7 G D/F# | Em7 Cmaj7 Am7 D7`; world 3 `Gm7 C7 Fmaj7 Dm7 | Gm7 C7
+Am7 Dm7`; world 4 `Abmaj7 Gm7 Fm7 Ebmaj7 | Abmaj7 Gm7 Fm7 Bb9`; world 5 `Bm G D A | Bm G Em7 Asus`. The melodies use
+eight more shapes (G to N). Files: `w1_lead2.ogg`, `w1b_bed.ogg` ... (30 new ones, 6.4 MB; the old ones are untouched).
+Baked with `node tools/audio/bake.ts --missing`. **Unheard**, like all of it before the owner played it.
+
+**Memory.** Only the part that plays and the one that comes next are kept decoded, at 32 kHz (`audio.ts`): every world
+once visited used to stay, 35 MB each, 184 MB after five.
+
 | Stem | Enters at | What it holds |
 |---|---|---|
 | `bed` | level start | slow pad chords and a bass note with strong harmonics; world 3 adds rain, world 4 vinyl crackle, tape wobble and 12-bit grit |

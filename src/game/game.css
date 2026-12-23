@@ -16,6 +16,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 #bar .ck-btn.is-armed { box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--ck-butter-deep), 0 6px 0 var(--d); }
 #bar .ck-btn.is-on, #top .ck-btn.is-on { --c: var(--ck-butter); --d: var(--ck-butter-deep); color: var(--ck-cocoa); }
 #bar .spacer { flex: 1; }
+/* the level's buttons, each in a gap between the lanes (main.ts placeBar): size --bs, `left` its middle */
+#bar.placed { box-sizing: border-box; height: calc(var(--bs) + var(--ck-unit) * 1.2 + env(safe-area-inset-bottom)); }
+#bar.placed .spacer { display: none; }
+#bar.placed .ck-btn { position: absolute; bottom: calc(var(--ck-unit) * 0.6 + env(safe-area-inset-bottom)); width: var(--bs); height: var(--bs); min-width: 0; min-height: 0; margin-left: calc(var(--bs) / -2); }
+#bar.placed .ck-btn .ck-count { left: 50%; right: auto; top: -0.75em; transform: translateX(-50%); }
 #bar .ck-btn.is-spent { opacity: 0.5; }
 
 /* ---- full screens: title, shelf, album ---- */
@@ -94,9 +99,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6dcc4; ove
 #paw.on::after { animation: paw-ring 1.5s ease-out infinite; }
 @keyframes paw-tap { 0%, 100% { transform: translateY(-14px); } 40% { transform: translateY(0) scale(0.94); } 55% { transform: translateY(-4px); } }
 @keyframes paw-ring { 0%, 35% { opacity: 0; transform: scale(0.4); } 42% { opacity: 1; } 100% { opacity: 0; transform: scale(4.5); } }
-#toast { position: absolute; left: 50%; top: 18%; transform: translate(-50%, -20px) scale(0.8); opacity: 0; transition: transform 0.3s var(--ck-ease), opacity 0.25s; }
-#toast.on { transform: translate(-50%, 0) scale(1); opacity: 1; }
+#toast { position: absolute; left: 0; right: 0; top: 18%; padding: 0 16px; display: flex; justify-content: center; transform: translateY(-20px) scale(0.8); opacity: 0; transition: transform 0.3s var(--ck-ease), opacity 0.25s; }
+#toast.on { transform: none; opacity: 1; }
 #toast .ck-pill { font-size: calc(var(--ck-unit) * 1.1); padding: 0.4em 1em; }
+#toast .ck-pill svg { flex: none; }
 #toast svg { width: 1.6em; height: 1.6em; }
 
 /* ---- debug panel ---- */
@@ -210,9 +216,88 @@ body.reduced .room-tray.rise { animation: none; }
 #bar .ck-btn.is-picked { transform: translateY(-6px) scale(1.08); box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--d), 0 9px 0 var(--d), 0 12px 16px var(--ck-shadow); }
 #bar .ck-btn.is-picked:active { transform: translateY(-3px) scale(1.04); }
 .room-any { font-weight: 900; font-size: calc(var(--ck-unit) * 1.6); color: var(--ck-pink-deep); }
-/* nap time in the Playroom: the lights go down to a warm dusk (under the bars and buttons) */
-#ui::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.6s ease; background: radial-gradient(ellipse at 50% 45%, rgba(60, 30, 80, 0.05) 0%, rgba(40, 20, 70, 0.34) 70%, rgba(25, 12, 50, 0.5) 100%); }
-#ui.dusk::before { opacity: 1; }
+/* nap time in the Playroom: the lights go down to a warm dusk (under the bars and buttons). An element of its own: it
+   used to be the same ::before as the jam's warm dim above, and a jam turned purple */
+#dusk { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.6s ease; background: radial-gradient(ellipse at 50% 45%, rgba(60, 30, 80, 0.05) 0%, rgba(40, 20, 70, 0.34) 70%, rgba(25, 12, 50, 0.5) 100%); }
+#ui.dusk #dusk { opacity: 1; }
+
+/* ---- from one screen to the next (main.ts go): a cream circle grows from the finger, and opens again ---- */
+#veil { position: absolute; inset: 0; display: none; --x: 50%; --y: 50%; background: #fff2df; }
+#veil.close, #veil.open { display: block; pointer-events: auto; }
+#veil::after { content: ""; position: absolute; left: 50%; top: 50%; width: calc(var(--ck-unit) * 5); height: calc(var(--ck-unit) * 5); margin: calc(var(--ck-unit) * -2.5); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23ffb6d2'%3E%3Cellipse cx='12' cy='15.4' rx='4.6' ry='3.9'/%3E%3Ccircle cx='5.6' cy='10.6' r='2'/%3E%3Ccircle cx='9.6' cy='6.8' r='2.1'/%3E%3Ccircle cx='14.4' cy='6.8' r='2.1'/%3E%3Ccircle cx='18.4' cy='10.6' r='2'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
+#veil.close { animation: veil-close 0.23s cubic-bezier(0.5, 0, 0.8, 0.6) both; }
+#veil.open { animation: veil-open 0.3s cubic-bezier(0.2, 0.4, 0.4, 1) both; }
+#veil.open::after { animation: veil-paw 0.3s ease-in both; }
+@keyframes veil-close { from { clip-path: circle(0% at var(--x) var(--y)); } to { clip-path: circle(150% at var(--x) var(--y)); } }
+@keyframes veil-open { from { opacity: 1; } to { opacity: 0; } }
+@keyframes veil-paw { to { transform: scale(1.5); opacity: 0; } }
+/* a page of the map or the album turned: it comes in from its side */
+.grid.from-left > * { animation: page-left 0.24s var(--ck-ease) both; }
+.grid.from-right > * { animation: page-right 0.24s var(--ck-ease) both; }
+@keyframes page-left { from { transform: translateX(-26px); opacity: 0; } }
+@keyframes page-right { from { transform: translateX(26px); opacity: 0; } }
+/* the title's logo and buttons settle in */
+.title .logo { animation: logo-in 0.55s 0.05s var(--ck-ease) both; }
+.title-go > * { animation: rise-in 0.4s 0.12s var(--ck-ease) both; }
+.title-go > *:nth-child(2) { animation-delay: 0.18s; }
+.title-go > *:nth-child(3) { animation-delay: 0.24s; }
+.title-go > *:nth-child(4) { animation-delay: 0.3s; }
+@keyframes logo-in { from { transform: rotate(-9deg) scale(0.8); opacity: 0; } }
+@keyframes rise-in { from { transform: translateY(18px); opacity: 0; } }
+
+/* ---- the picture's name as a level opens, and on the win card ---- */
+#sign { position: absolute; left: 0; right: 0; top: 22%; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; animation: sign 2.8s ease both; }
+#sign .ck-pill { font-size: calc(var(--ck-unit) * 1.25); padding: 0.45em 1.1em; text-align: center; white-space: normal; line-height: 1.15; }
+@keyframes sign { 0% { transform: translateY(-14px) scale(0.85); opacity: 0; } 10% { transform: translateY(2px) scale(1.04); opacity: 1; } 15%, 82% { transform: none; opacity: 1; } 100% { transform: translateY(-10px); opacity: 0; } }
+.win-name { font-size: calc(var(--ck-unit) * 1.05); font-weight: 800; margin-bottom: calc(var(--ck-unit) * 0.25); }
+.finale h3 { margin: 0; font-size: calc(var(--ck-unit) * 1.5); }
+.finale p { margin: calc(var(--ck-unit) * 0.3) 0 calc(var(--ck-unit) * 0.5); font-size: calc(var(--ck-unit) * 0.95); line-height: 1.35; font-weight: 700; }
+.finale svg, .logo-crown svg { color: var(--ck-butter); filter: drop-shadow(0 3px 0 var(--ck-butter-deep)); }
+.finale svg { animation: ck-breathe 1.8s ease-in-out infinite; }
+.logo-crown { display: block; line-height: 0.6; }
+
+/* ---- friends (docs/02_GAME_DESIGN.md section 16) ---- */
+.friend-pic { display: inline-block; flex: none; width: calc(var(--ck-unit) * 2.4); height: calc(var(--ck-unit) * 2.4); background: url("/img/friends.webp") 0 0 / 600% 500% no-repeat; }
+.friend-pic.big { display: block; width: calc(var(--ck-unit) * 9); height: calc(var(--ck-unit) * 9); margin: calc(var(--ck-unit) * -0.2) auto 0; animation: friend-in 0.5s 0.15s var(--ck-ease) both; }
+.friend-pic.unmet { filter: brightness(0) opacity(0.32); }
+@keyframes friend-in { from { transform: translateY(30px) scale(0.6); opacity: 0; } }
+.friend-name { margin: calc(var(--ck-unit) * 0.2) 0 0; font-size: calc(var(--ck-unit) * 1.55); }
+.friend-line { margin: calc(var(--ck-unit) * 0.2) auto calc(var(--ck-unit) * 0.5); font-size: calc(var(--ck-unit) * 1); font-weight: 700; line-height: 1.35; max-width: 22em; }
+.friend-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--ck-unit) * 0.4); font-size: calc(var(--ck-unit) * 0.85); font-weight: 700; }
+.friend-ways > span { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.3em 0.75em; border-radius: 999px; background: #fff3d6; }
+.friend-ways svg { color: var(--ck-pink-deep); }
+.fav-pic.small { width: calc(var(--ck-unit) * 1.4); height: calc(var(--ck-unit) * 1.4); }
+.friend-row { display: flex; align-items: center; justify-content: center; gap: calc(var(--ck-unit) * 0.4); width: min(100%, 420px); box-sizing: border-box; margin: 0 auto; padding: 0 calc(var(--ck-unit) * 0.6); color: var(--ck-cocoa); font: inherit; font-weight: 800; font-size: calc(var(--ck-unit) * 0.85); }
+.friend-row .friend-pic { width: calc(var(--ck-unit) * 1.9); height: calc(var(--ck-unit) * 1.9); }
+.friend-bar { position: relative; flex: 1; height: calc(var(--ck-unit) * 1.25); border-radius: 999px; background: #ecdabd; box-shadow: inset 0 2px 3px rgba(90, 50, 30, 0.18); overflow: hidden; }
+.friend-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(180deg, #ffa9ca, var(--ck-pink)); transition: width 0.7s var(--ck-ease); }
+.friend-bar b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.3em; font-size: calc(var(--ck-unit) * 0.76); }
+.friend-row.door { border: 0; cursor: pointer; justify-content: center; min-height: calc(var(--ck-unit) * 2.5); border-radius: 999px; background: linear-gradient(180deg, #ffe9f2, #ffd0e2); box-shadow: inset 0 2px 0 #fff, 0 3px 0 var(--ck-pink-deep); margin-bottom: 4px; }
+.friend-row.door:hover, .friend-row.door:focus-visible { outline: none; box-shadow: inset 0 2px 0 #fff, 0 3px 0 var(--ck-pink-deep), 0 0 0 3px #fff, 0 0 0 5px var(--ck-cocoa); }
+.friend-row.door:active { transform: translateY(2px) scale(0.98); box-shadow: inset 0 2px 5px rgba(120, 30, 70, 0.25), 0 1px 0 var(--ck-pink-deep); }
+.friend-row.door.knock { animation: ck-shake 0.4s linear 2; }
+.medal.friend { aspect-ratio: 1 / 1.25; }
+.medal.friend .friend-pic { width: 88%; height: auto; aspect-ratio: 1; }
+.medal.friend .n { font-size: calc(var(--ck-unit) * 0.68); font-weight: 800; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.medal.friend.locked { filter: none; }
+.dot { position: absolute; top: -0.55em; right: -0.35em; min-width: 1.6em; padding: 0.15em 0.3em; box-sizing: border-box; border-radius: 999px; background: var(--ck-pink-deep); color: #fff; font-size: 0.72em; font-weight: 800; line-height: 1.3; text-align: center; animation: ck-breathe 1.4s ease-in-out infinite; }
+.room-go { position: relative; }
+
+/* the settings button: on the title in the corner, in the Playroom under the way back (never over Mama, on the right) */
+.title { position: relative; }
+.title-set { position: absolute; left: calc(var(--ck-unit) * 0.8); top: calc(var(--ck-unit) * 0.6 + env(safe-area-inset-top)); }
+#top .under { position: absolute; left: calc(var(--ck-unit) * 0.8); top: calc(100% + var(--ck-unit) * 0.5); }
+
+/* the first sleepy basket */
+.nap-sign { display: inline-flex; align-items: center; gap: 0.4em; font-size: calc(var(--ck-unit) * 1.9); color: #7c6ad0; }
+.nap-sign b { animation: ck-breathe 2.2s ease-in-out infinite; }
+
+/* no picture any more (the graphics were taken away), or no way to draw one */
+#lost { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6em; border: 0; padding: 24px; background: #fff2df; color: var(--ck-cocoa); font: inherit; font-weight: 800; font-size: calc(var(--ck-unit) * 1.3); text-align: center; cursor: pointer; }
+#lost svg { color: var(--ck-pink); }
+#lost.sorry { cursor: default; }
+#lost.sorry h2 { margin: 0; }
+#lost.sorry p { margin: 0; max-width: 24em; font-size: 0.75em; font-weight: 700; line-height: 1.45; }
 /* the in-app updater's button on the title: gold, hard to miss, pressed state clear */
 .update { border: 0; font: inherit; font-weight: 800; font-size: calc(var(--ck-unit) * 0.95); color: #4a2a0c; background: linear-gradient(180deg, #ffe58a, #ffc23d); box-shadow: inset 0 2px 0 #fff6c8, 0 3px 0 #c98a12, 0 6px 12px var(--ck-shadow); margin-top: calc(var(--ck-unit) * 0.9); padding: 0.45em 1.1em; cursor: pointer; }
 .update:hover { filter: brightness(1.06); }
@@ -232,5 +317,6 @@ body.reduced .room-tray.rise { animation: none; }
   .card-wrap { transition-duration: 0.01s; }
   .room-tray.rise { animation: none; }
 }
-body.reduced #paw.on, body.reduced .medal.next, body.reduced .ck-btn.is-breathing { animation: none; }
+body.reduced #paw.on, body.reduced .medal.next, body.reduced .ck-btn.is-breathing, body.reduced .grid > *, body.reduced .title .logo, body.reduced .title-go > *, body.reduced .friend-pic.big, body.reduced .dot, body.reduced .finale svg, body.reduced .nap-sign b, body.reduced .friend-row.door { animation: none; }
+body.reduced #sign { animation-timing-function: step-end; }
 body.reduced .card-wrap { transition-duration: 0.01s; }

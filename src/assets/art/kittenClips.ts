@@ -440,7 +440,250 @@ export const KITTEN_CLIPS: Clip[] = [
       p.eyes = wake > 0.5 ? EYES.sleepy : EYES.happy;
     },
   },
+
+  // ---- the review of 2026-12-22: clips the Playroom asked for and the kittens did not have ----
+  {
+    // Held by the scruff: long and limp, the belly to the front, front paws curled at the chest, hind legs and tail
+    // hanging and swinging after the hand; now and then a little kick. The head looks down at the table far below.
+    id: 'dangle', duration: 2.4, loop: true,
+    pose(t, p) {
+      const w = (t * TAU) / 1.2;
+      const kick = window(t, 1.35, 1.95, 0.1);
+      const paddle = sin((t - 1.35) * TAU * 3.4) * kick;
+      p.root.rx = -0.95 + 0.05 * sin(w * 0.5 + 1); p.root.rz = 0.13 * sin(w);
+      stretch(p, 1.1);
+      p.parts[head].rx = 0.72 + 0.06 * sin(w * 0.5); p.parts[head].rz = -0.1 * sin(w - 0.6); p.parts[head].y = 0.03;
+      p.parts[pawFL].rx = -0.25 + 0.08 * sin(w); p.parts[pawFR].rx = -0.25 - 0.08 * sin(w); p.parts[pawFL].y = 0.05; p.parts[pawFR].y = 0.05;
+      p.parts[pawBL].rx = 0.55 + 0.5 * paddle; p.parts[pawBR].rx = 0.55 - 0.5 * paddle;
+      p.parts[pawBL].rz = -0.16 * sin(w - 0.8); p.parts[pawBR].rz = -0.16 * sin(w - 0.8);
+      p.parts[tail].rx = 1.15 + 0.1 * sin(w - 0.9); p.parts[tail].rz = -0.4 * sin(w - 1.2);
+      ears(p, 0.28, 0.12 + 0.06 * sin(w));
+      p.eyes = EYES.wide;
+    },
+  },
+  {
+    // Purring under a hand: leaning into it, head tilted and turning, eyes shut, front paws kneading, the whole kitten
+    // humming.
+    id: 'purr', duration: 1.6, loop: true,
+    pose(t, p) {
+      const k = (t * TAU) / 1.6;
+      const l = Math.max(0, sin(k * 2)), r = Math.max(0, -sin(k * 2));
+      const hum = sin(t * TAU * 7.5) * 0.012;
+      p.root.rz = 0.09 + 0.03 * sin(k); p.root.x = 0.02;
+      p.root.sy = 0.95 + hum; p.root.sx = 1.03 - hum;
+      p.parts[head].rx = -0.2 - 0.05 * sin(k); p.parts[head].rz = 0.2 + 0.1 * sin(k); p.parts[head].ry = 0.14 * sin(k + 0.8);
+      p.parts[pawFL].y = l * 0.05; p.parts[pawFL].rx = -0.35 * l; p.parts[pawFR].y = r * 0.05; p.parts[pawFR].rx = -0.35 * r;
+      p.parts[tail].rx = -0.5; p.parts[tail].rz = 0.45 * sin(k - 0.5);
+      ears(p, 0.16, 0.12);
+      p.eyes = EYES.happy;
+    },
+  },
+  {
+    // The loaf: every paw tucked away, the tail wrapped round, a slow breath, an ear that keeps listening, one long blink.
+    id: 'loaf', duration: 4.2, loop: true,
+    pose(t, p) {
+      breathe(p, t, 1 / 2.1, 0.045);
+      p.root.sy = 0.86; p.root.sx = 1.07; p.root.sz = 1.03;
+      p.parts[head].rx = -0.24; p.parts[head].rz = 0.05 * sin((t * TAU) / 4.2); p.parts[head].y = -0.035;
+      for (const i of [pawFL, pawFR]) { p.parts[i].sy = 0.5; p.parts[i].z = -0.05; }
+      for (const i of [pawBL, pawBR]) { p.parts[i].sy = 0.45; p.parts[i].z = 0.05; }
+      p.parts[tail].rx = 1.7; p.parts[tail].ry = -1.1; p.parts[tail].y = -0.1; p.parts[tail].sy = 1.4;
+      p.parts[tail].rz = 0.06 * sin((t * TAU) / 2.1);
+      const swivel = window(t, 1.15, 1.5, 0.08);
+      p.parts[earL].rz = 0.08; p.parts[earR].rz = -0.08 - 0.32 * swivel; p.parts[earR].ry = 0.5 * swivel;
+      const lid = window(t, 2.5, 3.3, 0.22);
+      p.eyes = lid > 0.75 ? EYES.happy : lid > 0.2 ? EYES.sleepy : EYES.open;
+    },
+  },
+  {
+    // Something tickles an ear: two quick flicks and a small shake of the head.
+    id: 'ear_flick', duration: 0.7, loop: false,
+    pose(t, p) {
+      breathe(p, t);
+      const f = window(t, 0.1, 0.15, 0.05) + window(t, 0.28, 0.33, 0.05);
+      const shake = window(t, 0.42, 0.6, 0.05) * sin((t - 0.42) * TAU * 7);
+      p.parts[head].rx = -0.26 + 0.04 * f; p.parts[head].rz = -0.1 * f + 0.14 * shake;
+      p.parts[tail].rz = sin(t * TAU) * 0.35; p.parts[tail].rx = 0.1;
+      p.parts[earL].rz = 0.75 * f; p.parts[earL].rx = 0.25 * f; p.parts[earR].rz = -0.08 * f;
+      p.eyes = f > 0.4 ? EYES.happy : EYES.open;
+    },
+  },
+  {
+    // Washing: it sits, up comes a front paw, four licks, two wipes over the ear and down the face, and down again.
+    id: 'groom', duration: 2.9, loop: false,
+    pose(t, p) {
+      breathe(p, t);
+      const sit = ramp(t, 0, 0.25) * (1 - ramp(t, 2.6, 2.88));
+      const up = ramp(t, 0.18, 0.45) * (1 - ramp(t, 2.42, 2.75));
+      const lick = window(t, 0.5, 1.4, 0.1);
+      const lk = 0.5 - 0.5 * cos((t - 0.5) * TAU * 3.6);
+      const wipe = window(t, 1.52, 2.4, 0.1);
+      const wp = 0.5 - 0.5 * cos((t - 1.52) * TAU * 2.2);
+      p.root.rx = -0.2 * sit; p.root.sy = 1 - 0.05 * sit; p.root.rz = -0.05 * up;
+      const pw = p.parts[pawFR];
+      pw.y = 0.2 * up + 0.24 * wipe * wp; pw.z = 0.3 * up - 0.04 * wipe * wp; pw.x = 0.06 * lick - 0.1 * wipe * wp; pw.rx = -0.9 * up; pw.rz = 0.5 * wipe * wp;
+      const h = p.parts[head];
+      h.rx = -0.1 * (1 - up) + 0.12 * lick + 0.16 * lick * lk + 0.2 * wipe; h.ry = -0.2 * up; h.rz = 0.05 * lick - 0.3 * wipe * wp;
+      p.parts[earR].rz = -0.6 * wipe * wp; p.parts[earR].rx = 0.3 * wipe * wp; p.parts[earL].rx = -0.1 * up;
+      p.parts[tail].rx = 0.5 * sit; p.parts[tail].rz = 0.3 * sin(t * TAU * 0.7);
+      p.mouth = 0.45 * lick * lk;
+      p.eyes = up > 0.4 ? EYES.happy : EYES.open;
+    },
+  },
+  {
+    // A real yawn: a breath in, chin up, mouth wide, eyes squeezed shut, a shiver, two smacks of the lips.
+    id: 'yawn', duration: 1.6, loop: false,
+    pose(t, p) {
+      const inh = ramp(t, 0.02, 0.4) * (1 - ramp(t, 0.95, 1.15));
+      const o = window(t, 0.36, 0.86, 0.18);
+      const shiver = window(t, 0.62, 0.92, 0.06) * sin(t * TAU * 11) * 0.03;
+      const smack = window(t, 1.15, 1.45, 0.04) * Math.abs(sin((t - 1.15) * TAU * 3.2));
+      stretch(p, 1 + 0.07 * inh - 0.05 * window(t, 1.02, 1.12, 0.06));
+      p.root.rz = shiver;
+      p.parts[head].rx = -0.14 - 0.44 * o; p.parts[head].y = 0.025 * o; p.parts[head].rz = 0.07 * o + shiver;
+      p.parts[pawFL].z = 0.05 * o; p.parts[pawFR].z = 0.05 * o;
+      p.parts[tail].rx = 0.1 - 0.7 * o; p.parts[tail].rz = 0.15 * sin(t * TAU);
+      ears(p, 0.45 * o, 0.2 * o);
+      p.eyes = o > 0.25 ? EYES.happy : t > 0.9 || t < 0.2 ? EYES.sleepy : EYES.open;
+      p.mouth = o + 0.3 * smack;
+    },
+  },
+  {
+    // Lapping milk: head low over the bowl, quick little dips, the tail up and content.
+    id: 'lap', duration: 0.54, loop: true,
+    pose(t, p) {
+      const k = (t / 0.54) * TAU;
+      const dip = 0.5 - 0.5 * cos(k * 2);
+      p.root.rx = 0.26; p.root.sy = 0.96;
+      p.parts[head].rx = 0.36 + 0.13 * dip; p.parts[head].y = -0.06 - 0.03 * dip; p.parts[head].z = 0.04 + 0.01 * dip;
+      p.parts[tail].rx = -0.75; p.parts[tail].rz = 0.3 * sin(k);
+      ears(p, 0.05 + 0.06 * dip, 0.05);
+      p.eyes = EYES.happy; p.mouth = 0.25 + 0.5 * dip;
+    },
+  },
+
+  // ---- between two poses (owner, 2026-12-22: "transition animations are missing") ----
+  {
+    // Waking up: out of `curl_sleep` (it begins on that clip's first frame) the head comes up, sleepy; the front paws
+    // push, then the hind ones with the rump in the air; a shake, and it stands.
+    id: 'get_up', duration: 0.85, loop: false,
+    pose(t, p) {
+      const c = 1 - ramp(t, 0.24, 0.6);                  // 1 curled .. 0 standing
+      const lift = ramp(t, 0.02, 0.26);                  // the head, first
+      const push = window(t, 0.34, 0.44, 0.12);
+      const rump = window(t, 0.52, 0.6, 0.1);
+      const shake = window(t, 0.66, 0.8, 0.04) * sin((t - 0.66) * TAU * 8);
+      p.root.sy = 1 - 0.28 * c; p.root.sx = 1 + 0.14 * c; p.root.sz = 1 + 0.1 * c + 0.08 * rump;
+      p.root.ry = 0.5 * c; p.root.rx = -0.22 * push + 0.26 * rump; p.root.rz = 0.03 * shake;
+      const h = p.parts[head];
+      h.rx = 0.75 * c * (1 - lift) - 0.12 * lift - 0.2 * rump; h.y = -0.2 * c * (1 - 0.55 * lift); h.z = 0.02 * c;
+      h.rz = 0.35 * c * (1 - 0.6 * lift) + 0.16 * shake; h.ry = 0.5 * c * (1 - 0.6 * lift);
+      p.parts[tail].rx = 1.9 * c - 0.7 * rump; p.parts[tail].ry = -1.2 * c; p.parts[tail].y = -0.1 * c; p.parts[tail].sy = 1 + 0.5 * c;
+      for (const i of [pawFL, pawFR, pawBL, pawBR]) { p.parts[i].sy = 1 - 0.5 * c; p.parts[i].y = 0.02 * c; }
+      p.parts[pawFL].z = 0.07 * rump; p.parts[pawFR].z = 0.07 * rump;
+      ears(p, 0.25 * c, 0.1 * c + 0.2 * Math.abs(shake));
+      p.eyes = t < 0.12 ? EYES.happy : t < 0.68 ? EYES.sleepy : EYES.open;
+      p.mouth = 0.5 * rump;
+    },
+  },
+  {
+    // Sitting (or loafing) down: the rump first, then the front settles after it with a little bounce.
+    id: 'sit_down', duration: 0.36, loop: false,
+    pose(t, p) {
+      const rear = window(t, 0.06, 0.16, 0.07);
+      const low = ramp(t, 0.04, 0.24);
+      const bounce = window(t, 0.22, 0.27, 0.05);
+      p.root.rx = -0.26 * rear; p.root.sy = 1 - 0.13 * low - 0.06 * bounce; p.root.sx = 1 + 0.06 * low + 0.04 * bounce;
+      p.parts[head].rx = -0.18 + 0.2 * rear; p.parts[head].y = -0.03 * low - 0.02 * bounce;
+      p.parts[tail].rx = 0.2 + 0.9 * low; p.parts[tail].rz = 0.5 * sin(t * TAU * 2.6) * (1 - low);
+      ears(p, 0.2 * bounce, 0.05);
+      p.eyes = EYES.open;
+    },
+  },
+  {
+    // ... and up again from there: the front lifts, a little spring, the rump follows.
+    id: 'rise', duration: 0.32, loop: false,
+    pose(t, p) {
+      const low = 1 - ramp(t, 0.02, 0.2);
+      const spring = window(t, 0.16, 0.2, 0.07);
+      p.root.rx = -0.14 * window(t, 0.05, 0.1, 0.06) + 0.14 * spring; p.root.sy = 1 - 0.13 * low + 0.06 * spring; p.root.sx = 1 + 0.06 * low - 0.03 * spring;
+      p.parts[head].rx = -0.2 - 0.06 * spring; p.parts[head].y = -0.03 * low;
+      p.parts[tail].rx = 0.9 * low - 0.4 * spring;
+      ears(p, -0.1 * spring);
+      p.eyes = EYES.open;
+    },
+  },
+  {
+    // Stopping from a run: front paws braced, weight thrown back, then it tips forward over its toes and stands.
+    id: 'skid', duration: 0.34, loop: false,
+    pose(t, p) {
+      const brake = 1 - ramp(t, 0.03, 0.17);
+      const tip = window(t, 0.17, 0.21, 0.08);
+      p.root.rx = -0.38 * brake + 0.2 * tip; p.root.sz = 1 + 0.12 * brake; p.root.sy = 1 - 0.1 * brake + 0.05 * tip;
+      p.parts[pawFL].rx = -0.75 * brake; p.parts[pawFR].rx = -0.75 * brake; p.parts[pawFL].z = 0.06 * brake; p.parts[pawFR].z = 0.06 * brake;
+      p.parts[pawBL].rx = -0.35 * brake; p.parts[pawBR].rx = -0.35 * brake;
+      p.parts[head].rx = 0.2 * brake - 0.24 * (1 - brake) + 0.14 * tip;
+      p.parts[tail].rx = -0.9 * brake + 0.15 * (1 - brake) - 0.35 * tip;
+      ears(p, -0.35 * brake + 0.2 * tip);
+      p.eyes = brake > 0.2 ? EYES.wide : EYES.open;
+    },
+  },
+  {
+    // Winding up to run: it drops back on its haunches, tail lashing, and goes.
+    id: 'dash', duration: 0.2, loop: false,
+    pose(t, p) {
+      const k = ramp(t, 0, 0.1);
+      p.root.rx = 0.16 * k; p.root.z = -0.09 * k; p.root.sy = 1 - 0.15 * k; p.root.sz = 1 + 0.07 * k;
+      p.parts[head].rx = -0.3 * k; p.parts[head].z = 0.03 * k;
+      p.parts[tail].rx = -0.4 * k; p.parts[tail].rz = 0.8 * k * sin(t * TAU * 5);
+      ears(p, -0.15 * k);
+      p.eyes = EYES.wide;
+    },
+  },
+  {
+    // A start: straight up on four stiff legs, back arched, tail like a bottle brush; down again, looking round.
+    id: 'startle', duration: 0.5, loop: false,
+    pose(t, p) {
+      const k = clamp01((t - 0.02) / 0.26);
+      const arc = sin(k * Math.PI);
+      const land = window(t, 0.28, 0.34, 0.04);
+      const puff = window(t, 0.03, 0.36, 0.08);
+      p.root.y = 0.26 * arc; p.root.sy = 1 + 0.14 * arc - 0.14 * land; p.root.sz = 1 - 0.12 * arc + 0.06 * land; p.root.sx = 1 + 0.05 * land;
+      for (const i of [pawFL, pawFR]) p.parts[i].rx = -0.3 * arc;
+      for (const i of [pawBL, pawBR]) p.parts[i].rx = 0.3 * arc;
+      p.parts[head].rx = -0.26 - 0.1 * arc; p.parts[head].ry = 0.35 * window(t, 0.36, 0.46, 0.05);
+      p.parts[tail].rx = -1.0 * puff; p.parts[tail].sx = 1 + 0.7 * puff; p.parts[tail].sz = 1 + 0.7 * puff; p.parts[tail].sy = 1 + 0.15 * puff;
+      ears(p, 0.6 * arc, 0.2 * arc);
+      p.eyes = EYES.wide;
+    },
+  },
 ];
+
+/**
+ * How a pose goes over into another (owner, 2026-12-22: "transition animations are missing"). Every clip stands for one
+ * of five ways to be; between two of them a short clip plays that ends where the next begins. Clips not listed stand on
+ * their feet; the ones in the air (a pounce, a tumble, a hop) take off and land by themselves.
+ */
+export type Stance = 'stand' | 'run' | 'low' | 'curl' | 'air';
+const STANCE: Record<string, Stance> = {
+  scamper: 'run', zoomies: 'run', waddle: 'run',
+  loaf: 'low', doze: 'low', full_sit: 'low', peek_knead: 'low',
+  curl_sleep: 'curl',
+  pounce: 'air', tumble: 'air', hop_in: 'air', dangle: 'air', startle: 'air', hop_joy: 'air', snuggle: 'air', get_up: 'air',
+};
+export const stanceOf = (clip: string): Stance => STANCE[clip] ?? 'stand';
+/** The clip between two others, or '' when a cross-fade will do. `fast`: from or into a real run (not a trot). */
+export function transitionClip(from: string, to: string, fast = false): KittenClipId | '' {
+  const a = stanceOf(from), b = stanceOf(to);
+  if (from === to || (a === b && a !== 'air') || (from === 'snuggle' && b === 'curl')) return '';
+  if (a === 'curl') return 'get_up';
+  if (b === 'air') return '';
+  if (b === 'curl') return 'snuggle';
+  if (a === 'run' && fast && b !== 'run') return 'skid';
+  if (b === 'low') return 'sit_down';
+  if (a === 'low') return 'rise';
+  return b === 'run' && a === 'stand' && fast ? 'dash' : '';
+}
 
 // ---- Mama (a loafing grown cat; the same nine parts, her own pivots) ---------------------------
 /** Mama's tail tip: her rig gives the part `pawBL` to the last two puffs of her tail, riding on `tail` (critters.ts). */
@@ -749,6 +992,7 @@ function headTilt(id: string, dir: number): Clip {
 }
 
 export type KittenClipId = 'idle' | 'look_up' | 'peek_knead' | 'tumble' | 'scamper' | 'wiggle' | 'pounce' | 'nibble' | 'sneeze'
-  | 'full_sit' | 'waddle' | 'hop_in' | 'curl_sleep' | 'zoomies' | 'hop_joy' | 'cuddle' | 'cuddle_l' | 'droop' | 'sad_mew' | 'stretch' | 'pet' | 'bonk' | 'snuggle' | 'doze';
+  | 'full_sit' | 'waddle' | 'hop_in' | 'curl_sleep' | 'zoomies' | 'hop_joy' | 'cuddle' | 'cuddle_l' | 'droop' | 'sad_mew' | 'stretch' | 'pet' | 'bonk' | 'snuggle' | 'doze'
+  | 'dangle' | 'purr' | 'loaf' | 'ear_flick' | 'groom' | 'yawn' | 'lap' | 'get_up' | 'sit_down' | 'rise' | 'skid' | 'dash' | 'startle';
 export type MamaClipId = 'loaf' | 'look_down' | 'look_up' | 'look_left' | 'look_right' | 'worry' | 'purr' | 'comfort' | 'ear_flick' | 'perk' | 'nod'
   | 'tail_swish' | 'yawn' | 'groom' | 'slow_blink' | 'stretch' | 'head_tilt' | 'head_tilt2' | 'tail_thump' | 'sniff' | 'sneeze' | 'doze';

@@ -34,6 +34,9 @@ And the **Playroom**: no goal, just kittens. Up to 300 of them on the table; dro
 whole room swarm and nibble them down, roll a ball of yarn, wave a sparkle wand, pet them (they purr and line up for
 more), pick one up, and put everyone down for a nap in one big cuddle pile.
 
+Every treat you earn brings the next **friend** closer: thirty special kittens, each with a coat, a name and ways of its
+own, knock at the Playroom's door one after another, the last one after level 500.
+
 ## Get it
 
 - **In a browser:** https://rockenrooster.github.io/kitten-snacks/ (on a phone the game goes full screen on the first

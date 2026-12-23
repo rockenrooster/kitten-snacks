@@ -52,6 +52,8 @@ export const TUNING = {
   // ---- progression (GDD sections 5 and 6) ----
   jarSize: 6,
   boosterMax: 9,
+  /** a full jar when every booster is at its most: this many more treats toward the next friend (friends.ts) */
+  jarExtra: 3,
   boosterIntro: { rewind: 5, cushion: 8, whistle: 11 } as Record<'rewind' | 'cushion' | 'whistle', number>,
   boosterIntroCharges: 2,
   kindnessFails: 3,

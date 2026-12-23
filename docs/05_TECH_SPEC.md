@@ -102,9 +102,14 @@ interface Bite { slot: number; color: number; x: number; y: number; cause: numbe
   "flags": { "tutPeek": true },
   "settings": { "music": 0.7, "sfx": 0.8, "haptics": true, "symbols": false, "cvdPalette": false,
                 "reducedMotion": null, "hints": false, "keep2x": false, "tier": "auto" },
-  "perf": { "tier": "mid", "scale": 0.8 }
+  "perf": { "tier": "mid", "scale": 0.8, "learn": { "scenes": { "menu": [1, 0, 1] }, "up": [0, 1] } },
+  "treats": 34, "friends": [0, 1]
 }
 ```
+
+Since then also (each checked where it is read): `room` (the Playroom), `stickers`, `daily`, `dailyHints`; since
+2026-12-22 `treats` (every treat ever earned; missing: counted from the stars and goals) and `friends` (those who have
+moved in, places in `src/assets/friends.ts`, in the order they came); flags `intro.naps`, `goal.*`, `set.w*`, `seen.*`.
 
 Unknown fields are kept, missing fields get defaults, a parse error falls back to `.bak`, then to a fresh save.
 
@@ -117,7 +122,8 @@ SOUNDS: { id: 'sfx.eat.frosting', files: ['sfx_eat_frosting_0.ogg', ...], bus: '
           seconds: 0.11, peakDb: -9, loudDb: -24, centroidHz: 1100 }
         // `root` (a MIDI note) marks a pitched sound: it follows the world's key and the streak scale; `loop` marks loops
 MUSIC:  { id: 'music.w1', world: 1, key: 'C', bpm: 84, bars: 16, seconds: 45.714, shift: 0,
-          stems: { bed: 'w1_bed.ogg', lead: 'w1_lead.ogg', counter: 'w1_counter.ogg', sparkle: 'w1_sparkle.ogg' } }
+          parts: [ { id: 'a', stems: { bed: 'w1_bed.ogg', lead: 'w1_lead.ogg', counter: 'w1_counter.ogg', sparkle: 'w1_sparkle.ogg' } },
+                   { id: 'a2', ... }, { id: 'b', ... }, { id: 'b2', ... } ] }   // the audio bible, 5.5
 STREAK_SCALE: [0, 2, 4, 7, 9, 12, 14, 16, 19, 21]
 ```
 
@@ -161,8 +167,9 @@ and `setWorld(grade)`.
 |---|---|---|---|
 | Shadow map | none: blob shadows and analytic contact shade | 1024, 4-tap hardware PCF | 2048, 9-tap rotated PCF |
 | Main pass target | the canvas | RGBA16F (RGBA8 if float targets are missing), 2x MSAA | RGBA16F, 4x MSAA |
-| Block mesh | rounded box, 90 triangles | rounded box, 90 | rounded box, 250 (90 when the picture has more than 800 blocks) |
-| Kitten mesh | bean, 216 triangles | bean 442, hero 2 372 for close-ups | same, plus fur shells: 12 on hero kittens, 16 on Mama |
+| The table | painted once into textures, looked up (6.5) | same, mixed by the shadow map each frame | same |
+| Block mesh | rounded box, 90 triangles; above 380 blocks a pillow of 18 (its bevel in the normals) | rounded box, 90 | rounded box, 250 (90 when the picture has more than 800 blocks) |
+| Kitten mesh | bean, 226 triangles; 134 where kittens are small (kh under 0.68: big pictures), 442 up close in the Playroom (zoom over 1.7); hero 2 372 on the title and in the album | bean 442, hero 2 372 | same, plus fur shells: 12 on hero kittens, 16 on Mama |
 | Ambient occlusion | per-block neighbour mask (in the block shader) | same | same, plus contact shadows under kittens in the shadow map |
 | Reflections | analytic: sky gradient and a window highlight (no texture) | same | same |
 | Blur chain | none | scene to 1/2 and 1/4 (dual filter), bright pass at 1/4, bloom down to 1/16 and back | same, bloom down to 1/32 |
@@ -177,10 +184,14 @@ the colour grade, all of which survive.
 
 - **Blocks**: one instanced mesh for the whole picture (the food material is a per-instance attribute). Per instance:
   cell position and size, colour, material, neighbour mask (8 bits), variation seed, pop / wobble / drop-in start times.
-- **Kittens**: one `InstancedMesh` for the bean mesh (capacity 320), one for the hero mesh (capacity 16). Per instance:
-  position and yaw, scale, colour id, two clip rows and a blend factor, belly fullness, eye state, seed. Poses come from
-  one float **pose texture**: 28 texels a row (9 parts x a 3x4 matrix, plus the face), one row per frame of every clip,
-  baked from code at start-up. Fur shells are 12 or 16 extra draws of the hero mesh.
+- **Kittens**: one `InstancedMesh` for the bean mesh (capacity 400), one for the hero mesh (capacity 12: the title, the
+  album). Per instance: position and yaw, scale, colour id (12 flavours, then 30 friends), two clip rows and a blend
+  factor, belly fullness, eye state, seed (which kitten it is: its markings stay its own). Poses come from one half-float
+  **pose texture**: 28 texels a row (9 parts x a 3x4 matrix, plus the face), one row per frame of every clip, baked from
+  code at start-up; the sampler blends two frames. Fur shells are 12 or 16 extra draws of the hero mesh.
+- **Order** (2026-12-22): kittens are drawn nearest the camera first (an insertion sort of last frame's order), blocks
+  from the near row to the far one, the table last: what is hidden is never shaded.
+- **Faces**: nose, mouth and whiskers fade in with the size of the head on screen, from about 40 pixels across.
 - **Baskets, cushions, badges (numbers and symbols), blob shadows, particles**: one instanced mesh each.
 - Worst case: about 75 draw calls on HIGH including the shells and the post passes; about 25 on LOW.
 
@@ -191,23 +202,48 @@ objects, audio voice gains, DOM cards. No allocation per frame in any `update`.
 
 ### 6.4 Quality tiers and dynamic resolution (`src/game/tier.ts`)
 
-- **First start**: read the GPU name (`WEBGL_debug_renderer_info`): Adreno 7xx/8xx, Mali-G7xx, Immortalis -> HIGH;
-  Adreno 61x-66x, Mali-G5x/G6x -> MID; anything else or unknown -> MID; PowerVR, Adreno 5xx and older, Mali-G3x/T -> LOW.
-  Then render the title diorama for 90 frames: average frame time above 15 ms steps one tier down.
-- **While playing**: over the last 120 frames, if the 90th percentile frame time is above 18.5 ms, lower the render
-  scale by 0.1 (not more often than once a second). At the tier's floor (HIGH 0.70, MID 0.60, LOW 0.50) drop one tier
-  instead (at most once per 10 s). If the 90th percentile stays below 13 ms for 10 s, raise the scale by 0.05. The tier
-  itself is only raised when a level loads.
-- Drawing buffer = CSS size x min(devicePixelRatio, cap) x scale; cap: HIGH 2.5, MID 2.0, LOW 1.5.
-- The settled tier and scale are stored in the save. Settings offers Auto / Low / Medium / High.
+Rebuilt 2026-12-22 (a 60 Hz phone never reports fewer than 16.7 ms a frame, so the scale went down once and stayed down
+for good, in the save too).
+
+- **First start**: read the GPU name (`WEBGL_debug_renderer_info`): Adreno 730+/820+, Mali-G710+, Immortalis, Xclipse 940+
+  and desktop GPUs -> HIGH; Adreno 63x to 72x and 80x/81x, Mali-G68, G76 to G78, G610+, other Xclipse, PowerVR DXT, and
+  anything unknown -> MID; Adreno 62x and older, the smaller Malis, older PowerVR -> LOW (measured: the Adreno 619 of the
+  Motorola runs MID at 18 to 50 fps).
+- **Within a scene it only steps down, quickly**: over the last 60 frames, if the 90th percentile is above 18.5 ms, the
+  render scale goes down by 0.1 (0.2 above 45 ms), not more often than once a second. At the tier's floor (HIGH 0.70, MID
+  0.60, LOW 0.40) one tier down instead (at most once per 10 s). The first 1.5 s of a scene do not count. (A 90 or 120 Hz
+  screen can show that there is time to spare: under 13 ms for 10 s it goes up by 0.05.)
+- **Between scenes it comes back up.** Six kinds of scene (menu, small, medium and large level, win, Playroom) each
+  remember their own scale. One that ran 8 s and was smooth to its end starts 0.1 sharper the next time; where that
+  proves too much it waits 1, 2, 4 ... 32 visits before it tries again.
+- **A tier it had to leave** is tried again at a later start, after 1, 2, 4 ... 32 starts.
+- Drawing buffer = CSS size x min(devicePixelRatio, cap) x scale; cap: HIGH 2.5, MID 2.0, LOW 2.0.
+- What was learned is in the save (`perf.learn`). Settings offers Auto / Low / Medium / High. `tests/governor.test.ts`.
+
+### 6.5 The painted table (`src/assets/art/ground.ts`, 2026-12-22)
+
+The table (wood, gingham, linen, marble or planks, the board, the doily, the mats) was one shader worked out for every
+pixel of every frame: the most expensive thing in the game. Now the part in view is painted into two RGBA8 textures, the
+table fully lit and fully in the shade; the lighting is linear between them (`lighting.ts shadeVis`), so each frame only
+looks both up and mixes them by the shadow map, the leaves (world 2) and the firelight (world 5). On LOW they hold the
+finished colour, tone curve and all, but in worlds 2 and 5, where the light moves: mixed first, toned after. The vignette
+is worked out at the corners of a 40 x 88 grid. Compared with the full shader on the Motorola, the same frozen moment in
+all five worlds on LOW and MID: 46 to 59 dB alike, 0.1 to 0.4 of 255 apart on average (nothing an eye can see).
+
+- Painted a little finer than the screen, for the play camera; again when the world, the picture, the lanes, the tray or
+  the screen's size change (one frame, under the veil between two screens).
+- A block eaten or put back: only the 3 x 3 cells round it are painted again (at most 24 such squares a frame).
+- A camera that comes more than 1.4 times closer, or looks beyond the painting: the old shader draws the table in full, or
+  the ring round the painting, until the camera has rested 0.25 s (or drifts slowly); then what it sees is painted.
+- The album's camera never rests: always in full. `ground.stats` says what is on screen; `tests/table.test.ts`.
 
 ## 7. Performance budget (worst case: a 40x40 picture of 1 596 blocks, for example level 380, 1080x2400 screen)
 
 | | LOW | MID | HIGH |
 |---|---|---|---|
-| Reference device | Galaxy Tab A11+ | **Motorola One 5G Ace (Adreno 619)** | OnePlus 12R, Galaxy S25 Ultra |
+| Reference device (since 2026-12-22 the Motorola plays on LOW: on MID it reaches 18 to 50) | **Motorola One 5G Ace (Adreno 619)**, Galaxy Tab A11+ | none of ours | OnePlus 12R, Galaxy S25 Ultra |
 | Frame rate | 60 | 60 | 60 |
-| Internal resolution range | 540x1200 - 810x1800 | 648x1440 - 864x1920 | 756x1680 - 1080x2400 |
+| Internal resolution range | 346x768 - 864x1920 | 518x1152 - 864x1920 | 756x1680 - 1080x2400 |
 | Draw calls | 25 | 45 | 75 |
 | Triangles (the largest picture alone is 1 596 x 90 = 144 000) | 200 000 | 280 000 | 500 000 |
 | Particles alive | 320 | 768 | 1 536 |
@@ -217,7 +253,29 @@ objects, audio voice gains, DOM cards. No allocation per frame in any `update`.
 | Start to title | 2.5 s | 2.0 s | 1.5 s |
 | Level load | 0.4 s | 0.3 s | 0.3 s |
 
-Download size of the APK: under 15 MB (the art is code: about 0.3 MB of script with three.js and 0.3 MB of level data, both compressed; audio is 5.6 MB).
+Download size of the APK: 19.6 MB since 2026-12-22 (12.5 before; the plan said under 15). The art is code: about 0.3 MB of
+script with three.js and 0.3 MB of level data, both compressed; audio is 12 MB, 6.4 of them the music's second part and
+melodies.
+
+**Measured on the Motorola One 5G Ace** (Adreno 619, 1080x2400 at 60 Hz, debug build, the level playing itself at double
+speed; frames a second):
+
+| | Title | Level 8 | Level 100 | Level 200 | Level 380 | Playroom, 12 / 120 kittens |
+|---|---|---|---|---|---|---|
+| LOW before, 648x1440 | 57 | 43 | | | 34 | 53 / 44 |
+| LOW now, 648x1440 | 60 | 60 | 60 | 60 | 59 | 60 / 60 |
+| LOW now, 864x1920 (its cap) | 60 | 60 | 60 | 60 | 53 (the governor settles at 0.9) | 60 / 60 |
+| MID before, 864x1920 | 25 | 18 | | | 12 | |
+| MID now, 864x1920 | 50 | 35 | | 24 | 18 | 54 / 38 |
+
+Level 380 on LOW costs the graphics chip 14.7 ms a frame (23.6 before the lighter meshes and the drawing order).
+
+**Half an hour of play by itself** on the same phone, on the charger (`tools/phone_probe.mjs soak 30`: ten levels of all
+sizes at normal speed with their wins, the Playroom with 60 kittens, music on): 59 to 60 frames a second in every single
+minute; the battery between 33.9 and 34.2 °C, no thermal warning; the app 159 to 170 MB from the first minute to the last,
+its script memory 18 to 26 MB, decoded sound 40 to 69 MB, the same number of geometries and textures; no error. Cold start
+to the title 1.6 s. Twenty times to the home screen and back in the middle of a level: the same state every time, sound and
+frames running.
 
 ## 8. Runtime behaviour
 
@@ -267,6 +325,8 @@ debug builds so both can be installed). Android SDK: `%LOCALAPPDATA%\Android\Sdk
 | Loop | What | Where |
 |---|---|---|
 | Unit tests | rules, generator, solver, level gates and golden hashes, save round-trip, director invariants (no bite before its cause, every bite played, a settle never longer than 3.5 s at 1x) | `tests/`, `npm test` |
+| Tests over all levels | two promises of the director are checked on every one of the 500 levels, spread over worker threads (`tests/director_rig.ts everyLevel`); the whole suite takes about a minute and a half (six and a half before) | `npm test` |
+| Kittens without a phone | any clip over time, clips one after another, the friends' coats, drawn in software with the game's own mesh, poses, coat and light; also bakes the friends' portraits (`public/img/friends.webp`) | `node tools/kitten_sheet.ts` |
 | Asset lab | kitten turntable, animation viewer, material swatches, effects sandbox, sets, soundboard, UI kit, beauty shot | `lab.html` |
 | Scripted screenshots | the game is put into fixed key moments by URL (`?shot=<name>&tier=<t>&seed=1`), headless Chrome saves a PNG, the engineer reads the PNG and compares it with the art bible and with the lab's beauty shot | `tools/shots.mjs`, `captures/` |
 | Sound numbers | every baked sound has peak, loudness and spectral centroid in the manifest; spectrogram PNGs for the kitten voices | `tools/audio/bake.ts`, `captures/audio/` |

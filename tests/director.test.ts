@@ -1,107 +1,26 @@
 // Controller and director promises (docs/07_MILESTONES.md, milestone 1, acceptance 1 to 3).
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { test } from 'node:test';
 import { Controller, type Move } from '../src/game/controller.ts';
 import { LAYOUT, basketFit, basketSeat } from '../src/assets/art/layout.ts';
 import { BASKET_RIM, BASKET_WALL, CORRIDOR_Z, type DirEvent, Director, type VBasket, WALL_BAND, hopAhead, hopAheadAt, hopTime, wallCross, wallFoot, wallJump, wallOut } from '../src/game/director.ts';
 import { alongPath, pathLength } from '../src/game/paths.ts';
-import type { LevelData } from '../src/game/levels.ts';
 import { TUNING } from '../src/game/tuning.ts';
 import { mulberry32 } from '../src/sim/rng.ts';
+import { LEVELS, everyLevel, rig } from './director_rig.ts';
 
 /** the near edge of a basket sitting on a cushion */
 const BASKET_EDGE = LAYOUT.trayZ - LAYOUT.basketSize / 2;
-const LEVELS: LevelData[] = JSON.parse(fs.readFileSync(new URL('../src/assets/levels/levels.json', import.meta.url), 'utf8'));
-
-/** A level, its controller, a director, and a fake view: the set of blocks on screen, changed only by pop events. */
-function rig(lv: LevelData) {
-  const c = new Controller(lv);
-  const d = new Director(lv.w, lv.h, c.def.cells, c.slots, lv.lanes.length);
-  d.record = true;
-  const view = new Set<number>();
-  for (let i = 0; i < lv.w * lv.h; i++) if (c.def.cells[i]) view.add(i);
-  const pops = new Map<number, number>();
-  const apply = (ev: DirEvent[]) => {
-    for (const e of ev) {
-      if (e.type !== 'pop') continue;
-      const i = e.y * lv.w + e.x;
-      assert.ok(view.has(i), `bite ${e.gid} pops a block that is not there`);
-      view.delete(i);
-      pops.set(e.gid, (pops.get(e.gid) ?? 0) + 1);
-    }
-  };
-  const sameAsRules = () => {
-    const { cells, geo } = c.state;
-    for (let y = 0; y < lv.h; y++) for (let x = 0; x < lv.w; x++) {
-      const has = cells[(y + 1) * geo.pw + x + 1] !== 0;
-      if (has !== view.has(y * lv.w + x)) return false;
-    }
-    return true;
-  };
-  return { c, d, view, pops, apply, sameAsRules };
-}
-
-test('every stored solution wins through controller and director; every bite pops once, never before its cause', () => {
-  let longest = 0;
-  for (const lv of LEVELS) {
-    const r = rig(lv);
-    for (const lane of lv.solution) {
-      const m = r.c.tap(lane);
-      assert.ok(m, `${lv.id}: tap ${lane} refused`);
-      r.d.play(m);
-      // let a little of this settle play before the next tap (baskets leave early, their kittens trot off)
-      r.apply(r.d.update(0.05));
-    }
-    assert.equal(r.c.status, 'won', `${lv.id} not won`);
-    const ev = r.d.drain();
-    r.apply(ev);
-    assert.ok(ev.some((e) => e.type === 'clear'), `${lv.id}: no clear event`);
-    assert.equal(r.view.size, 0, `${lv.id}: blocks left on screen`);
-    assert.equal(r.d.viewBlocks, 0);
-    for (const [gid, n] of r.pops) assert.equal(n, 1, `${lv.id}: bite ${gid} popped ${n} times`);
-    const popAt = new Map(r.d.log.map((l) => [l.gid, l.pop]));
-    for (const l of r.d.log) {
-      const cause = popAt.get(l.gcause);
-      if (l.gcause >= 0 && cause !== undefined) assert.ok(l.bite >= cause - 1e-9, `${lv.id}: bite ${l.gid} starts at ${l.bite} before its cause pops at ${cause}`);
-    }
-    for (const l of r.d.log) longest = Math.max(longest, l.pop);
-  }
-  assert.ok(longest > 0);
+// (both on all 500 levels, spread over worker threads: director_rig.ts)
+test('every stored solution wins through controller and director; every bite pops once, never before its cause', async () => {
+  const n = await everyLevel('solution');
+  assert.equal(n.levels, 500);
+  assert.ok(n.bites > 100000);
 });
 
-test('kittens never move faster than a kitten and two baskets never share a cushion, however fast the player taps', () => {
-  let segs = 0;
-  let offs = 0;
-  for (const lv of LEVELS) {
-    const r = rig(lv);
-    const d = r.d;
-    // every tap of the solution 20 ms after the last: the fastest a thumb goes
-    for (const lane of lv.solution) {
-      d.play(r.c.tap(lane)!);
-      r.apply(d.update(0.02));
-    }
-    r.apply(d.drain());
-    assert.equal(r.view.size, 0, `${lv.id}: blocks left on screen`);
-    for (const b of d.baskets) {
-      b.kittens.forEach((k) => {
-        for (const sg of k.segs) {
-          if (sg.k !== 'run' && sg.k !== 'back' && sg.k !== 'off') continue;
-          const len = pathLength(d.fullPath(sg));
-          const pace = sg.k === 'run' ? TUNING.runPace : TUNING.waddlePace;
-          const v = len / (d.kittenH * Math.max(1e-9, sg.t1 - sg.t0));
-          assert.ok(len < 1e-6 || v <= pace * (1 + 1e-6), `${lv.id}: a kitten ${sg.k}s at ${v.toFixed(2)} kitten heights per second (top pace ${pace})`);
-          segs++;
-          if (sg.k === 'off') offs++;
-        }
-      });
-      // a basket lands only once the one before it on the cushion has started to leave
-      for (const o of d.baskets) {
-        if (o === b || o.slot !== b.slot || o.landAt > b.landAt) continue;
-        assert.ok(o.leaveAt <= b.landAt + 1e-9, `${lv.id}: baskets ${o.id} and ${b.id} sit on cushion ${b.slot} at once`);
-      }
-    }
-  }
+test('kittens never move faster than a kitten and two baskets never share a cushion, however fast the player taps', async () => {
+  const { levels, segs, offs } = await everyLevel('pace');
+  assert.equal(levels, 500);
   assert.ok(segs > 10000 && offs > 0, `${segs} walks checked, ${offs} kittens trotted off after their basket`);
 });
 
